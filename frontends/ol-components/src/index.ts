@@ -53,8 +53,8 @@ export type { DividerProps } from "@mui/material/Divider"
 export { default as Drawer } from "@mui/material/Drawer"
 export type { DrawerProps } from "@mui/material/Drawer"
 
-export { default as Grid2 } from "@mui/material/Grid2"
-export type { Grid2Props } from "@mui/material/Grid2"
+export { default as Grid } from "@mui/material/Grid"
+export type { GridProps } from "@mui/material/Grid"
 
 export { default as List } from "@mui/material/List"
 export type { ListProps } from "@mui/material/List"
@@ -184,7 +184,7 @@ export {
   HEADER_HEIGHT_MD,
 } from "./components/ThemeProvider/MITLearnGlobalStyles"
 
-export { AppRouterCacheProvider as NextJsAppRouterCacheProvider } from "@mui/material-nextjs/v15-appRouter"
+export { AppRouterCacheProvider as NextJsAppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter"
 
 export { default as useMediaQuery } from "@mui/material/useMediaQuery"
 export type { Theme } from "@mui/material/styles"

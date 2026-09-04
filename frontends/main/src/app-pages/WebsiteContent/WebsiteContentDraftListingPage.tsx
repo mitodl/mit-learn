@@ -5,7 +5,7 @@ import {
   Container,
   styled,
   theme,
-  Grid2,
+  Grid,
   Card,
   Pagination,
   PaginationItem,
@@ -207,16 +207,16 @@ const WebsiteContentDraftListingPage: React.FC<
             </LoadingContainer>
           ) : draftItems && draftItems.length > 0 ? (
             <>
-              <Grid2 container columnSpacing="24px" rowSpacing="28px">
+              <Grid container columnSpacing="24px" rowSpacing="28px">
                 {draftItems.map((contentItem) => (
-                  <Grid2
+                  <Grid
                     key={contentItem.id}
                     size={{ xs: 12, sm: 6, md: 4, lg: 3, xl: 3 }}
                   >
                     <DraftItem contentItem={contentItem} type={type} />
-                  </Grid2>
+                  </Grid>
                 ))}
-              </Grid2>
+              </Grid>
 
               {totalPages > 1 && (
                 <PaginationContainer>

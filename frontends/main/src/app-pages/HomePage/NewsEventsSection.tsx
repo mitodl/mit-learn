@@ -4,7 +4,7 @@ import {
   styled,
   theme,
   Typography,
-  Grid2,
+  Grid,
   Card,
   TypographyProps,
 } from "ol-components"
@@ -312,14 +312,14 @@ const NewsEventsSection: React.FC = () => {
               <Typography component="h3" variant="h4">
                 News
               </Typography>
-              <Grid2
+              <Grid
                 container
                 columnSpacing="24px"
                 rowSpacing="28px"
                 sx={{ width: "100%" }}
               >
                 {newsList.map((item, index) => (
-                  <Grid2
+                  <Grid
                     key={item.id}
                     size={{ xs: 12, sm: 12, md: 6, lg: 4, xl: 4 }}
                   >
@@ -330,9 +330,9 @@ const NewsEventsSection: React.FC = () => {
                     ) : (
                       <Story item={item as NewsFeedItem} mobile={false} />
                     )}
-                  </Grid2>
+                  </Grid>
                 ))}
-              </Grid2>
+              </Grid>
               <HeadingContainer>
                 <SeeAllButton href="/news/" size="large" responsive>
                   See all news

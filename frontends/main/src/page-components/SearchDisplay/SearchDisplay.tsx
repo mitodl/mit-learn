@@ -11,7 +11,7 @@ import {
   css,
   Drawer,
   Stack,
-  Grid2 as Grid,
+  Grid,
 } from "ol-components"
 import {
   Button,

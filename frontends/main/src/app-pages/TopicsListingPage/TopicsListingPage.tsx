@@ -6,7 +6,7 @@ import {
   Container,
   Typography,
   styled,
-  Grid2 as Grid,
+  Grid,
   PlainList,
   ChipLink,
   linkStyles,

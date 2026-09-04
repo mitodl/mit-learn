@@ -10,7 +10,7 @@ import {
   BannerBackground,
   Typography,
   HEADER_HEIGHT,
-  Grid2,
+  Grid,
   Chip,
 } from "ol-components"
 import { DEFAULT_RESOURCE_IMG, useImageWithFallback } from "ol-utilities"
@@ -339,8 +339,8 @@ const ProductPageTemplate: React.FC<ProductPageTemplateProps> = ({
     <Page>
       <GradientBanner>
         <TopContainer data-testid="banner-container">
-          <Grid2 container spacing={{ xs: 2, sm: 2, md: 8 }}>
-            <Grid2 size={{ xs: 12, sm: 6, md: 6.5 }}>
+          <Grid container spacing={{ xs: 2, sm: 2, md: 8 }}>
+            <Grid size={{ xs: 12, sm: 6, md: 6.5 }}>
               <MainCol>
                 <StyledBreadcrumbs
                   variant="dark"
@@ -399,8 +399,8 @@ const ProductPageTemplate: React.FC<ProductPageTemplateProps> = ({
                   </ContentStack>
                 </TitleBox>
               </MainCol>
-            </Grid2>
-            <Grid2
+            </Grid>
+            <Grid
               size={{ xs: 12, sm: 6, md: 5.5 }}
               style={{ display: "flex", alignSelf: "center" }}
             >
@@ -412,8 +412,8 @@ const ProductPageTemplate: React.FC<ProductPageTemplateProps> = ({
                   priority
                 />
               </SidebarCol>
-            </Grid2>
-          </Grid2>
+            </Grid>
+          </Grid>
         </TopContainer>
       </GradientBanner>
       <BottomContainer>

@@ -9,7 +9,7 @@ import {
   styled,
   theme,
   Typography,
-  Grid2,
+  Grid,
   Pagination,
   PaginationItem,
   css,
@@ -631,13 +631,13 @@ const NewsListingPage: React.FC = () => {
                 {/* Grid Section: Other news */}
                 {gridStories.length > 0 ? (
                   <GridContainer>
-                    <Grid2 container rowSpacing="16px" component={PlainList}>
+                    <Grid container rowSpacing="16px" component={PlainList}>
                       {gridStories.map((item) => (
-                        <Grid2 key={item.id} size={12} component="li">
+                        <Grid key={item.id} size={12} component="li">
                           <RegularStory item={item as NewsFeedItem} />
-                        </Grid2>
+                        </Grid>
                       ))}
-                    </Grid2>
+                    </Grid>
                   </GridContainer>
                 ) : null}
               </AboveMdOnly>
