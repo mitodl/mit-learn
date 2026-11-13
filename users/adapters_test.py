@@ -130,3 +130,18 @@ def test_scim_patch_replace_full_name(scim_client, full_name, expected):
     assert response.status_code == 200
     user.profile.refresh_from_db()
     assert user.profile.name == expected
+
+
+@pytest.mark.django_db
+def test_null_username_replace_keeps_the_username():
+    """
+    scim-for-keycloak sends a removed userName as a replace with null; username
+    is NOT NULL, so the stored value stays instead of the save failing
+    """
+    user = UserFactory.create(username="kept")
+    adapter = LearnUserAdapter(user)
+
+    adapter.handle_replace(adapter.split_path("userName"), None, {"op": "replace"})
+
+    user.refresh_from_db()
+    assert user.username == "kept"
