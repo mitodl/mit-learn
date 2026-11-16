@@ -1062,6 +1062,11 @@ CREDENTIAL_METADATA_LLM_TIMEOUT = get_int(
 # return tens of claims with evidence, so they take minutes, not seconds.
 RESOURCE_PROFILE_LLM_TIMEOUT = get_int(name="RESOURCE_PROFILE_LLM_TIMEOUT", default=600)
 
+# The tiktoken encoding resource profile token budgets are counted in.
+RESOURCE_PROFILE_TOKEN_ENCODING = get_string(
+    name="RESOURCE_PROFILE_TOKEN_ENCODING", default="o200k_base"
+)
+
 # OpenTelemetry configuration (consumed by mitol-django-observability).
 # Telemetry turns on when any of OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
 # OTEL_EXPORTER_OTLP_METRICS_ENDPOINT or OTEL_EXPORTER_OTLP_ENDPOINT is set in
