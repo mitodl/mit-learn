@@ -29,6 +29,7 @@ from learning_resources.etl.olx_test import (
     _dated_olx,
     _reference_olx,
     _start,
+    _video_olx,
     _write_html,
     _write_olx,
 )
@@ -292,6 +293,7 @@ def test_transform_content_files(  # noqa: PLR0913
                 "source_path": f"root/{folder}/uuid{file_extension}",
                 "edx_module_id": edx_module_id,
                 "url": test_url,
+                "content_language": None,
             }
         ]
     else:
@@ -1437,6 +1439,43 @@ def test_process_olx_path_filters_by_the_runs_platform(
         for result in utils.process_olx_path(str(olx), run, overwrite=True)
     ]
     assert any(path.endswith("about/overview.html") for path in paths) is ingested
+
+
+@pytest.mark.parametrize(
+    ("language", "content_language"),
+    [
+        ("en", "en"),
+        # normalized as the archive compares codes
+        ("zh_HANS", "zh-hans"),
+        # unset, or too long for the column, is None, so a load clears the
+        # language an earlier one set
+        (None, None),
+        ("x" * 25, None),
+    ],
+)
+def test_process_olx_path_records_the_transcript_language(
+    mocker, tmp_path, language, content_language
+):
+    """A transcript is yielded with its video's title and its own language"""
+    run = LearningResourceRunFactory.create(run_id="course-v1:test_run")
+    olx = _video_olx(
+        tmp_path, [(language, "vid.srt")], video_attrs='display_name="Lecture 1"'
+    )
+    mocker.patch(
+        "learning_resources.etl.utils._extract_content",
+        return_value={"content": "text", "content_title": ""},
+    )
+
+    results = {
+        pathlib.Path(result["source_path"]).name: result
+        for result in utils.process_olx_path(str(olx), run, overwrite=True)
+    }
+
+    transcript = results["vid.srt"]
+    assert transcript["title"] == "Lecture 1"
+    assert transcript["url"].endswith("/jump_to_id/vid")
+    assert transcript["content_language"] == content_language
+    assert results["h.html"]["content_language"] is None
 
 
 def test_extract_content_invalid_pdf_raises(mocker, settings, tmp_path):
