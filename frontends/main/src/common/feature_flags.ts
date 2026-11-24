@@ -20,6 +20,7 @@ export enum FeatureFlags {
   CyberSaleBanner = "cyber-sale-banner",
   /** The redesigned home page and its header. Off: the current ones. */
   HomePageRedesign = "home-page-redesign",
+  ProgramCourseStartDialog = "program-course-start-dialog",
 }
 
 /** Flag values the Next.js server evaluated for this document. */
