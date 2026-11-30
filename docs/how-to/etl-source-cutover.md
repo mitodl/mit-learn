@@ -110,7 +110,17 @@ For a webhook source:
 1. In Django admin, create a row per resource type from the table above with `owner` set to `webhook`.
 2. In Dagster, materialize the source's delivery asset by hand (e.g. `mit_learn_delivery/mitpe_webhook`). That's the first write, so it happens while you're watching.
 3. Once it checks out (below), start the source's delivery sensor (e.g. `mitpe_delivery_sensor`).
-4. The webhook refuses a batch that would unpublish more than 10% of the source's published resources of a type, the limit the warehouse tasks apply. It answers `422`, writes nothing from the batch, its other groups included, and the Dagster run fails. A `sync` pair with no resources counts as unpublishing all of it, and so does a delivered resource with `published: false`, or a delivered course or program with no runs. A `test_mode` course a batch leaves out doesn't count, because the prune skips it. If you have explained a larger difference, send `"allow_mass_unpublish": true` in the request. The delivery assets send it from a hand materialization with `allow_mass_unpublish: true` in the asset's run config (see the data platform's `dg_projects/delivery/CONTRIBUTING.md`, "When MIT Learn refuses a batch"). A type with fewer than ten published resources is over the limit as soon as one is removed. `mitpe` programs are like that today, and `mitpe` delivers courses and programs in one batch, so a program leaving the feed stops its courses updating too until the batch is sent that way.
+4. The webhook refuses a batch that would unpublish more than 10% of the source's published resources of a type, the limit the warehouse tasks apply. It answers `422`, writes nothing from the batch, its other groups included, and the Dagster run fails. A `sync` pair with no resources counts as unpublishing all of it, and so does a delivered resource with `published: false`, or a delivered course or program with no runs. A `test_mode` course a batch leaves out doesn't count, because the prune skips it. If you have explained a larger difference, send `"allow_mass_unpublish": true` in the request. To send it from Dagster, materialize the delivery asset by hand with the run config below. It applies to that run only, so the sensor's next run is limited again (the data platform's `dg_projects/delivery/CONTRIBUTING.md`, "When MIT Learn refuses a batch", has the rest). A type with fewer than ten published resources is over the limit as soon as one is removed. `mitpe` programs are like that today, and `mitpe` delivers courses and programs in one batch, so a program leaving the feed stops its courses updating too until the batch is sent that way.
+
+   ```yaml
+   ops:
+     # or mit_learn_delivery__mit_climate_webhook / mit_learn_delivery__oll_webhook
+     mit_learn_delivery__mitpe_webhook:
+       config:
+         allow_mass_unpublish: true
+   ```
+
+   The op key is the asset key joined with `__`, and the Open Learning Library asset is `oll_webhook`, not `open_learning_library_webhook`.
 
 For a warehouse source:
 
