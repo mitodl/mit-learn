@@ -549,7 +549,10 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
 
   const hasError = query.isError || coursesFailed
   const isRetrying = query.isFetching || coursesFetching
-  const isEmpty = !query.isPending && !!columns && learners.length === 0
+  /** Placeholder rows are the last filter's, so with none there's nothing to say about this one yet. */
+  const awaitingRows =
+    query.isPending || (query.isPlaceholderData && learners.length === 0)
+  const isEmpty = !awaitingRows && !!columns && learners.length === 0
 
   /** The scroll region comes back at its left edge, with no scroll event to say so. */
   useEffect(() => {
@@ -563,7 +566,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
     restoreFocus.current = false
     if (!hasError) regionRef.current?.focus()
   }, [hasError, isRetrying])
-  const liveMessage = query.isPending
+  const liveMessage = awaitingRows
     ? "Loading learners"
     : hasError
       ? isRetrying
@@ -675,7 +678,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
                   </HeaderRow>
                 </div>
                 <TableBody $stale={isStale} role="rowgroup">
-                  {query.isPending || !columns
+                  {awaitingRows || !columns
                     ? [1, 2, 3].map((key) => (
                         <GridRow key={key} role="row">
                           <div role="cell" style={{ width: "100%" }}>

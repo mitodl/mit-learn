@@ -1306,6 +1306,52 @@ describe("ContractLearnersPage", () => {
         screen.queryByRole("list", { name: "Legend" }),
       ).not.toBeInTheDocument()
     })
+
+    /** The last filter's empty result is still on screen, but its message no longer applies. */
+    test("says it's loading, not that the contract is empty, while a cleared filter loads", async () => {
+      const everyone =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      const { contractId } = renderGrid("/?status=not_started", oneModule())
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_started"] },
+      )
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+        }),
+        everyone.promise,
+      )
+
+      await screen.findByText("No learners match this filter.", {
+        ignore: "[role=status]",
+      })
+      await pickStatus("All learners")
+
+      expect(await screen.findByText("Loading learners")).toHaveAttribute(
+        "role",
+        "status",
+      )
+      expect(screen.queryByText("No learners found.")).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("No learners match this filter."),
+      ).not.toBeInTheDocument()
+
+      await act(async () => {
+        everyone.resolve(
+          analyticsFactories.learnersEnvelope(
+            analyticsFactories.learnersFromRows([learnerNamed("Ada Lovelace")]),
+          ),
+        )
+      })
+      await screen.findByText("Ada Lovelace")
+    })
   })
 
   describe("the not started or inactive filter", () => {
