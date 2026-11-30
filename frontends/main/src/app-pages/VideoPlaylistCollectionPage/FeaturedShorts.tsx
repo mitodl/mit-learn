@@ -8,6 +8,7 @@ import type { VideoResource } from "api/v1"
 import { addExternalLinkTargets } from "@/common/utils"
 import VideoContainer from "./VideoContainer"
 import { ShortImage } from "./ShortsGrid"
+import ShortRow from "./ShortRow"
 import { richTextDescription } from "./shared.styled"
 
 /** The newest short, then how many more are listed beside it. */
@@ -170,6 +171,11 @@ const MoreList = styled.ul(({ theme }) => ({
   "li + li": {
     borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
+  // In the column: flush with the heading's gap, 8px above the panel's end.
+  [theme.breakpoints.up("lg")]: {
+    "li:first-of-type a": { paddingTop: 0 },
+    "li:last-of-type a": { paddingBottom: "8px" },
+  },
   [theme.breakpoints.down("lg")]: {
     display: "grid",
     gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
@@ -185,46 +191,6 @@ const MoreList = styled.ul(({ theme }) => ({
       borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
     },
   },
-}))
-
-const MoreLink = styled(Link)(({ theme }) => ({
-  display: "flex",
-  alignItems: "center",
-  gap: "16px",
-  padding: "16px 12px",
-  textDecoration: "none",
-  "&:hover .more-title, &:focus-visible .more-title": {
-    color: theme.custom.colors.red,
-  },
-}))
-
-const MoreThumbnail = styled.span(({ theme }) => ({
-  position: "relative",
-  flexShrink: 0,
-  width: "72px",
-  height: "128px",
-  overflow: "hidden",
-  borderRadius: "8px",
-  backgroundColor: theme.custom.colors.black,
-}))
-
-const MoreText = styled.span({
-  flex: "1 0 0",
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-})
-
-const MoreTitle = styled.span(({ theme }) => ({
-  ...theme.typography.subtitle3,
-  color: theme.custom.colors.darkGray2,
-  transition: "color 0.2s",
-}))
-
-const MoreDuration = styled.span(({ theme }) => ({
-  ...theme.typography.subtitle3,
-  color: theme.custom.colors.silverGrayDark,
 }))
 
 type FeaturedShortsProps = {
@@ -290,24 +256,11 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
           <More>
             <MoreHeading>Also new this month</MoreHeading>
             <MoreList>
-              {others.map((video) => {
-                const time = duration(video)
-                return (
-                  <li key={video.id}>
-                    <MoreLink href={getHref(video)}>
-                      <MoreThumbnail aria-hidden>
-                        <ShortImage video={video} sizes="72px" eager />
-                      </MoreThumbnail>
-                      <MoreText>
-                        <MoreTitle className="more-title">
-                          {video.title}
-                        </MoreTitle>
-                        {time && <MoreDuration>{time}</MoreDuration>}
-                      </MoreText>
-                    </MoreLink>
-                  </li>
-                )
-              })}
+              {others.map((video) => (
+                <li key={video.id}>
+                  <ShortRow video={video} href={getHref(video)} />
+                </li>
+              ))}
             </MoreList>
           </More>
         )}

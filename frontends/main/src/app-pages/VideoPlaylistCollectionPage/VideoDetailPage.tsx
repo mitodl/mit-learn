@@ -19,6 +19,7 @@ import type { VideoPlayerHandle } from "@/page-components/VideoPlayer/VideoResou
 import { addExternalLinkTargets, isOcwPlaylist } from "@/common/utils"
 import * as Styled from "./VideoDetailPage.styled"
 import { isShortsList } from "./ShortsGrid"
+import ShortRow from "./ShortRow"
 import {
   VIDEO_PLAYLIST_PAGE_SIZE,
   VIDEO_SHORT_CATEGORY,
@@ -28,6 +29,8 @@ import {
 const MORE_FROM_LIMIT = 5
 /** Shorts show as cards: one row of 4 on desktop, two rows of 2 on phones. */
 const MORE_FROM_SHORTS_LIMIT = 4
+/** How many videos a short lists under "Up next", after the playing one. */
+const UP_NEXT_LIMIT = 3
 
 type VideoDetailPageProps = {
   videoId: number
@@ -79,8 +82,25 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
   // playlist (the current video included), so both pages agree on the layout.
   const isShortsPlaylist =
     !isOcwPlaylist(playlist) && isShortsList(playlistVideos)
+
+  // A vertical short gets its player beside the description, not above it.
+  const isShort = video?.resource_category === VIDEO_SHORT_CATEGORY
+
+  // In a shorts playlist, a short lists the videos after it (from the start
+  // once it reaches the end) beside its player.
+  const currentIndex = playlistVideos.findIndex((item) => item.id === videoId)
+  const upNext =
+    isShort && isShortsPlaylist
+      ? [
+          ...playlistVideos.slice(currentIndex + 1),
+          ...playlistVideos.slice(0, Math.max(currentIndex, 0)),
+        ]
+          .filter((item) => item.id !== videoId)
+          .slice(0, UP_NEXT_LIMIT)
+      : []
+  const upNextIds = new Set(upNext.map((item) => item.id))
   const otherVideos = playlistVideos
-    .filter((item) => item.id !== videoId)
+    .filter((item) => item.id !== videoId && !upNextIds.has(item.id))
     .slice(0, isShortsPlaylist ? MORE_FROM_SHORTS_LIMIT : MORE_FROM_LIMIT)
 
   const isLoading = videoLoading || (!!playlistId && playlistLoading)
@@ -89,9 +109,6 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
     .map((t) => t.name)
     .filter(Boolean)
     .join(" · ")
-
-  // A vertical short gets its player beside the description, not above it.
-  const isShort = video?.resource_category === VIDEO_SHORT_CATEGORY
 
   const videoTitleLabel = video?.title?.trim() || "Untitled video"
   const durationLabel = duration || "Unknown duration"
@@ -209,27 +226,45 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
               style={{ marginBottom: 12 }}
             />
           ) : (
-            <Styled.VideoTitle ref={titleRef} tabIndex={-1}>
+            <Styled.VideoTitle
+              ref={titleRef}
+              tabIndex={-1}
+              // A short's metadata is 16px below its title.
+              $compact={isShort}
+            >
               {video?.title}
             </Styled.VideoTitle>
           )}
 
           <Styled.VideoShareSection>
-            {!isLoading && (duration || topicNames) && (
-              <Styled.MetaRow>
-                <Styled.DurationText>
-                  {duration && <span>{duration}</span>}
-                </Styled.DurationText>
-                <Styled.TopicText $short={isShort}>
-                  {isShort
-                    ? topics
-                        .map((t) => t.name)
-                        .filter(Boolean)
-                        .join(" - ")
-                    : topicNames}
-                </Styled.TopicText>
-              </Styled.MetaRow>
-            )}
+            {!isLoading &&
+              (duration || topicNames) &&
+              (isShort ? (
+                <Styled.ShortMetaRow>
+                  {duration && (
+                    <Styled.DurationText>{duration}</Styled.DurationText>
+                  )}
+                  {topicNames && (
+                    <Styled.ShortTopics>
+                      {topics
+                        .filter((topic) => topic.name)
+                        .map((topic, i) => (
+                          <React.Fragment key={topic.id}>
+                            {i > 0 && <span aria-hidden>-</span>}
+                            <span>{topic.name}</span>
+                          </React.Fragment>
+                        ))}
+                    </Styled.ShortTopics>
+                  )}
+                </Styled.ShortMetaRow>
+              ) : (
+                <Styled.MetaRow>
+                  <Styled.DurationText>
+                    {duration && <span>{duration}</span>}
+                  </Styled.DurationText>
+                  <Styled.TopicText>{topicNames}</Styled.TopicText>
+                </Styled.MetaRow>
+              ))}
 
             {!isLoading && video && (
               <VideoShareButton
@@ -250,13 +285,35 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
             )}
           </Styled.VideoShareSection>
           {isShort ? (
-            <Styled.ShortBody>
+            <Styled.ShortBody $upNext={upNext.length > 0}>
               {player}
               {description && (
                 <Styled.ShortAbout>
                   <Styled.AboutHeading>About this video</Styled.AboutHeading>
                   {description}
                 </Styled.ShortAbout>
+              )}
+              {video && upNext.length > 0 && playlistId && (
+                <Styled.UpNext aria-labelledby="up-next-heading">
+                  <Styled.UpNextHeading id="up-next-heading">
+                    Up next in this collection
+                  </Styled.UpNextHeading>
+                  <Styled.UpNextList>
+                    {[video, ...upNext].map((item) => (
+                      <li key={item.id}>
+                        <ShortRow
+                          video={item}
+                          href={videoDetailPath(
+                            item.id,
+                            playlistId,
+                            item.url_slug,
+                          )}
+                          current={item.id === video.id}
+                        />
+                      </li>
+                    ))}
+                  </Styled.UpNextList>
+                </Styled.UpNext>
               )}
             </Styled.ShortBody>
           ) : (
@@ -285,7 +342,8 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
                 }
                 videos={otherVideos}
                 shorts={isShortsPlaylist}
-                totalVideos={totalPlaylistVideos}
+                // Not counting "Up next", which these never repeat.
+                totalVideos={totalPlaylistVideos - upNext.length}
                 isLoading={itemsLoading}
               />
             </section>

@@ -7,6 +7,7 @@ import { videoDetailPath } from "@/common/urls"
 import { stripAnchorTags } from "@/common/utils"
 import * as Styled from "./VideoDetailPage.styled"
 import { ShortCards } from "./ShortsGrid"
+import { RiArrowRightLine } from "@remixicon/react"
 
 type MoreFromPlaylistProps = {
   playlistId: number
@@ -121,29 +122,47 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
   // `videos` — without it a fully-listed playlist would still offer "View all".
   const hasMore = totalVideos > videos.length + 1
 
-  return (
-    <>
-      {/* A heading, so the cards aren't listed under "About this video". */}
-      <Styled.MoreFromTitle component="h2">
-        More from {playlistLabel}
-      </Styled.MoreFromTitle>
-      {shorts ? (
+  if (shorts) {
+    return (
+      <>
+        <Styled.ShortsMoreFromHeader>
+          <Styled.MoreFromTitle component="h2">
+            More from {playlistLabel}
+          </Styled.MoreFromTitle>
+          {hasMore && (
+            <Styled.ShortsSeeAllLink
+              href={playlistHref}
+              aria-label={`View all videos in ${playlistLabel}`}
+            >
+              View all in {playlistLabel}
+              <RiArrowRightLine aria-hidden />
+            </Styled.ShortsSeeAllLink>
+          )}
+        </Styled.ShortsMoreFromHeader>
         <ShortCards
           videos={videos}
           getHref={(video) =>
             videoDetailPath(video.id, playlistId, video.url_slug)
           }
         />
-      ) : (
-        <Styled.MoreFromList>
-          {videos.map((video) => (
-            <React.Fragment key={video.id}>
-              <MoreFromPlaylistItem video={video} playlistId={playlistId} />
-              <Styled.SpacerBlock className="spacer-block" />
-            </React.Fragment>
-          ))}
-        </Styled.MoreFromList>
-      )}
+      </>
+    )
+  }
+
+  return (
+    <>
+      {/* A heading, so the cards aren't listed under "About this video". */}
+      <Styled.MoreFromTitle component="h2">
+        More from {playlistLabel}
+      </Styled.MoreFromTitle>
+      <Styled.MoreFromList>
+        {videos.map((video) => (
+          <React.Fragment key={video.id}>
+            <MoreFromPlaylistItem video={video} playlistId={playlistId} />
+            <Styled.SpacerBlock className="spacer-block" />
+          </React.Fragment>
+        ))}
+      </Styled.MoreFromList>
       {hasMore && (
         <Styled.SeeAllLink
           href={playlistHref}
