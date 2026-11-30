@@ -269,13 +269,16 @@ describe("EngagementTrendChart", () => {
    * month first, since that is the one a reader looks for.
    */
   test("lists months newest first in the table", () => {
-    renderWithTheme(<EngagementTrendChart rows={months} isLoading={false} />)
+    const unordered = ["2026-02", "2026-01", "2026-03"].map((month) =>
+      factories.monthlyEngagementTrend({ activity_year_and_month: month }),
+    )
+    renderWithTheme(<EngagementTrendChart rows={unordered} isLoading={false} />)
 
     const table = screen.getByRole("table", { name: "Monthly engagement" })
     const [, ...dataRows] = within(table).getAllByRole("row")
     expect(
       dataRows.map((row) => within(row).getAllByRole("cell")[0].textContent),
-    ).toEqual(["Feb 2026", "Jan 2026"])
+    ).toEqual(["Mar 2026", "Feb 2026", "Jan 2026"])
   })
 
   /**
