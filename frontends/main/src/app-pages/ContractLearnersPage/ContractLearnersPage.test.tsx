@@ -556,11 +556,14 @@ describe("ContractLearnersPage", () => {
         { completion_status: ["not_started"] },
       )
 
-      await screen.findByText("Ada Lovelace")
+      const scrolledCell = (await screen.findByText("Ada Lovelace")).closest(
+        '[role="rowheader"]',
+      )!
       fireEvent.scroll(
         screen.getByRole("region", { name: /Learner progress by module/ }),
         { target: { scrollLeft: 40 } },
       )
+      expect(scrolledCell).not.toHaveStyle({ boxShadow: "none" })
       await pickStatus("Not started")
       await screen.findByText("No learners match this filter.", {
         ignore: "[role=status]",
