@@ -80,7 +80,7 @@ class Command(ConfirmDeleteMixin, BaseCommand):
             self.stdout.write(f"Completed in {total_seconds} seconds")
 
     def load_videos(self):
-        """Load every public, Complete include_in_learn video from the OVS API"""
+        """Load every Complete include_in_learn video from the OVS public API"""
         if not settings.OVS_API_BASE_URL:
             msg = "OVS_API_BASE_URL is not set"
             raise CommandError(msg)
@@ -109,11 +109,10 @@ class Command(ConfirmDeleteMixin, BaseCommand):
                             f"Skipping invalid video: {serializer.errors}"
                         )
                         skipped += 1
-                    # only public, finished videos belong in Learn; the loader takes any
-                    elif (
-                        video.get("is_public")
-                        and video.get("status") == "Complete"
-                        and load_ovs_video_from_webhook(video)
+                    # the API returns only public videos, but any status; the
+                    # loader takes any
+                    elif video.get("status") == "Complete" and (
+                        load_ovs_video_from_webhook(video)
                     ):
                         loaded += 1
                     else:
