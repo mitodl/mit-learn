@@ -194,7 +194,7 @@ const SelectedValue = styled.span({
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
-  { value: "not_enrolled_in_any", label: "Not enrolled in any" },
+  { value: "not_enrolled_in_any", label: "Not enrolled in any module/course" },
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },

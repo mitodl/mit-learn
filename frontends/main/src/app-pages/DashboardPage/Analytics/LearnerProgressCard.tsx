@@ -27,7 +27,7 @@ import SectionError from "./SectionError"
  * folds together with `certified` (`STATUS_FILTER_COMPLETION_STATUS` in
  * `common/urls.ts`). */
 const BUCKETS = [
-  { label: "Not enrolled", status: "not_enrolled_in_any" },
+  { label: "Not enrolled in any module/course", status: "not_enrolled_in_any" },
   { label: "Not started", status: "not_started" },
   { label: "In progress", status: "in_progress" },
   { label: "Completed", status: "passed" },

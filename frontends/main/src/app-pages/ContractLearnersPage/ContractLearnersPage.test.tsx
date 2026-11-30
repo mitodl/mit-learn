@@ -1260,9 +1260,13 @@ describe("ContractLearnersPage", () => {
         return labels
       }
 
-      expect(await statusOptions()).not.toContain("Not enrolled in any")
+      expect(await statusOptions()).not.toContain(
+        "Not enrolled in any module/course",
+      )
       await toggleModule("Module 5")
-      expect(await statusOptions()).toContain("Not enrolled in any")
+      expect(await statusOptions()).toContain(
+        "Not enrolled in any module/course",
+      )
     })
 
     test("Not enrolled in any resets to All learners when a module is deselected, and says so", async () => {
@@ -1306,7 +1310,7 @@ describe("ContractLearnersPage", () => {
       )
 
       await screen.findByText("Bob Barker")
-      expect(statusField()).toHaveTextContent("Not enrolled")
+      expect(statusField()).toHaveTextContent(/^Not enrolled$/)
       await waitFor(() =>
         expect(location.current.searchParams.get("status")).toBe(
           "not_enrolled",
@@ -1342,7 +1346,9 @@ describe("ContractLearnersPage", () => {
       )
 
       await screen.findByText("Bob Barker")
-      expect(statusField()).toHaveTextContent("Not enrolled in any")
+      expect(statusField()).toHaveTextContent(
+        "Not enrolled in any module/course",
+      )
     })
 
     /**
@@ -1433,7 +1439,10 @@ describe("ContractLearnersPage", () => {
     /** The API never matches the two together, so the pair would always list nobody. */
     test.each([
       { label: "Not enrolled", status: "not_enrolled" },
-      { label: "Not enrolled in any", status: "not_enrolled_in_any" },
+      {
+        label: "Not enrolled in any module/course",
+        status: "not_enrolled_in_any",
+      },
     ] as const)(
       "is cleared, and unavailable but still reachable, while Status is $label",
       async ({ label, status }) => {
