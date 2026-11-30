@@ -31,6 +31,7 @@ import {
 import {
   buildCsvRow,
   EmptyTableMessage,
+  TableBody,
   TableCard,
   TableFooter,
   TableFootnote,
@@ -548,6 +549,12 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
 
   const hasError = query.isError || coursesFailed
   const isRetrying = query.isFetching || coursesFetching
+  const isEmpty = !query.isPending && !!columns && learners.length === 0
+
+  /** The scroll region comes back at its left edge, with no scroll event to say so. */
+  useEffect(() => {
+    if (isEmpty || hasError) setScrolled(false)
+  }, [isEmpty, hasError])
 
   const regionRef = useRef<HTMLDivElement>(null)
   const restoreFocus = useRef(false)
@@ -597,11 +604,6 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
   }
 
   const width = LEARNER_COLUMN_WIDTH + courseIds.length * MODULE_COLUMN_WIDTH
-  const isEmpty = !query.isPending && !!columns && learners.length === 0
-  const staleStyle = {
-    opacity: isStale ? 0.5 : 1,
-    transition: isStale ? "opacity 150ms ease 150ms" : "none",
-  }
 
   return (
     <>
@@ -609,14 +611,14 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
 
       <TableCard>
         {isEmpty ? (
-          <div
+          <TableBody
+            $stale={isStale}
             ref={regionRef}
             tabIndex={-1}
             aria-busy={isBusy}
-            style={staleStyle}
           >
             <EmptyTableMessage component="p">{emptyMessage}</EmptyTableMessage>
-          </div>
+          </TableBody>
         ) : (
           <>
             <Legend aria-label="Legend">
@@ -672,7 +674,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
                     ))}
                   </HeaderRow>
                 </div>
-                <div role="rowgroup" style={staleStyle}>
+                <TableBody $stale={isStale} role="rowgroup">
                   {query.isPending || !columns
                     ? [1, 2, 3].map((key) => (
                         <GridRow key={key} role="row">
@@ -752,7 +754,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
                           })}
                         </GridRow>
                       ))}
-                </div>
+                </TableBody>
               </Grid>
             </ScrollRegion>
           </>

@@ -545,6 +545,34 @@ describe("ContractLearnersPage", () => {
       expect(learnerCell).toHaveStyle({ boxShadow: "none" })
     })
 
+    test("drops the pinned column's shadow when the grid returns after no matches", async () => {
+      const { contractId } = renderGrid("/", oneModule())
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_started"] },
+      )
+
+      await screen.findByText("Ada Lovelace")
+      fireEvent.scroll(
+        screen.getByRole("region", { name: /Learner progress by module/ }),
+        { target: { scrollLeft: 40 } },
+      )
+      await pickStatus("Not started")
+      await screen.findByText("No learners match this filter.", {
+        ignore: "[role=status]",
+      })
+      await pickStatus("All learners")
+
+      const learnerCell = (await screen.findByText("Ada Lovelace")).closest(
+        '[role="rowheader"]',
+      )!
+      expect(learnerCell).toHaveStyle({ boxShadow: "none" })
+    })
+
     test("says how many of the contract's learners match", async () => {
       const { contractId } = renderGrid()
       mockGridPage(contractId, 0, [
