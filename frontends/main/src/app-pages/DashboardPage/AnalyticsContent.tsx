@@ -324,7 +324,7 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
   /**
    * The same request the card's link makes on the Learners page, so the count
    * matches the list it opens. Requested and shown only when a learner who
-   * shared their progress is counted: Not enrolled members alone can't match it,
+   * shared their progress is counted: members with no enrollment can't match it,
    * and a disabled query would leave the card loading.
    */
   const needsAttention = useQuery({

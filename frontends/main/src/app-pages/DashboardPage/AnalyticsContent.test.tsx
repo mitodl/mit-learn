@@ -1197,14 +1197,14 @@ describe("AnalyticsContent, contract-scoped", () => {
     await screen.findByRole("heading", { name: "Learner progress" })
 
     const notEnrolled = await screen.findByRole("group", {
-      name: "Not enrolled in any module/course",
+      name: "Not enrolled in any course",
     })
     expect(within(notEnrolled).getByText("7")).toBeInTheDocument()
 
     const notStarted = screen.getByRole("group", { name: "Not started" })
     expect(within(notStarted).getByText("4")).toBeInTheDocument()
     const tileLabels = [
-      "Not enrolled in any module/course",
+      "Not enrolled in any course",
       "Not started",
       "In progress",
       "Completed",
@@ -1241,8 +1241,8 @@ describe("AnalyticsContent, contract-scoped", () => {
 
     for (const [label, linkName, status] of [
       [
-        "Not enrolled in any module/course",
-        "View learners (Not enrolled in any module/course)",
+        "Not enrolled in any course",
+        "View learners (Not enrolled in any course)",
         "not_enrolled_in_any",
       ],
       ["Not started", "View learners (Not started)", "not_started"],
@@ -1288,7 +1288,7 @@ describe("AnalyticsContent, contract-scoped", () => {
     )
 
     const notEnrolled = await screen.findByRole("group", {
-      name: "Not enrolled in any module/course",
+      name: "Not enrolled in any course",
     })
     expect(within(notEnrolled).getByText("7")).toBeInTheDocument()
     expect(

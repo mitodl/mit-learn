@@ -194,7 +194,7 @@ const SelectedValue = styled.span({
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
-  { value: "not_enrolled_in_any", label: "Not enrolled in any module/course" },
+  { value: "not_enrolled_in_any", label: "Not enrolled in any course" },
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
@@ -208,15 +208,15 @@ const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
 const STATUS_UNAVAILABLE = {
   loading: {
     value: "Loading…",
-    hint: "Status needs this contract's modules, which are loading.",
+    hint: "Status needs this contract's courses, which are loading.",
   },
   noModule: {
-    value: "Select a module first",
-    hint: "Select a module to filter by status.",
+    value: "Select a course first",
+    hint: "Select a course to filter by status.",
   },
   modulesFailed: {
     value: "Unavailable",
-    hint: "Status needs this contract's modules, which couldn't load.",
+    hint: "Status needs this contract's courses, which couldn't load.",
   },
 }
 
@@ -298,7 +298,7 @@ const ModulesSelect: React.FC<{
   <FilterField
     label={
       <>
-        Modules
+        Courses
         {value.length > 0 ? (
           <VisuallyHidden>, {value.length} selected</VisuallyHidden>
         ) : null}
@@ -308,7 +308,7 @@ const ModulesSelect: React.FC<{
     multiple
     value={value}
     error={error}
-    errorText="Couldn't load modules. Reload to try again."
+    errorText="Couldn't load courses. Reload to try again."
     MenuProps={MODULES_MENU_PROPS}
     options={options.map((option) => ({
       value: option.value,
@@ -321,7 +321,7 @@ const ModulesSelect: React.FC<{
     }))}
     renderValue={(selected) => {
       const ids = selected as string[]
-      if (ids.length === 0) return <SelectedValue>All modules</SelectedValue>
+      if (ids.length === 0) return <SelectedValue>All courses</SelectedValue>
       if (ids.length === 1) {
         return (
           <SelectedValue>
@@ -582,7 +582,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
         (activeStatus === "not_enrolled_in_any" &&
           values.length < courseOptions.length))
     setStatusAnnouncement(
-      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} modules.`,
+      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
     )
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
@@ -834,7 +834,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
             </Button>
             {coursesFailed ? (
               <VisuallyHidden id={MODULES_FAILED_MESSAGE_ID}>
-                Export needs this contract&apos;s modules, which couldn&apos;t
+                Export needs this contract&apos;s courses, which couldn&apos;t
                 load.
               </VisuallyHidden>
             ) : null}

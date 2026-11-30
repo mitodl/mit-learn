@@ -161,7 +161,7 @@ const learnerNamed = (name: string) =>
   })
 
 const gridTable = () =>
-  screen.getByRole("table", { name: "Learner progress by module" })
+  screen.getByRole("table", { name: "Learner progress by course" })
 
 const pickStatus = async (label: string) => {
   await user.click(await screen.findByRole("combobox", { name: /status/i }))
@@ -171,7 +171,7 @@ const pickStatus = async (label: string) => {
 const statusField = () => screen.getByRole("combobox", { name: /status/i })
 
 const toggleModule = async (name: string) => {
-  await user.click(screen.getByRole("combobox", { name: /modules/i }))
+  await user.click(screen.getByRole("combobox", { name: /courses/i }))
   await user.click(
     within(await screen.findByRole("listbox")).getByRole("option", { name }),
   )
@@ -296,7 +296,7 @@ describe("ContractLearnersPage", () => {
         screen.getByRole("button", { name: "Try again" }),
       ).toBeInTheDocument()
       expect(
-        screen.queryByRole("table", { name: "Learner progress by module" }),
+        screen.queryByRole("table", { name: "Learner progress by course" }),
       ).not.toBeInTheDocument()
       expect(screen.queryByText("No learners found.")).not.toBeInTheDocument()
     })
@@ -313,7 +313,7 @@ describe("ContractLearnersPage", () => {
         `No learners to show for ${contract.name} yet.`,
       )
       expect(
-        screen.queryByRole("table", { name: "Learner progress by module" }),
+        screen.queryByRole("table", { name: "Learner progress by course" }),
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("combobox", { name: /status/i }),
@@ -334,7 +334,7 @@ describe("ContractLearnersPage", () => {
         `No courses to show for ${contract.name}. Progress appears here for the courses in its programs.`,
       )
       expect(
-        screen.queryByRole("table", { name: "Learner progress by module" }),
+        screen.queryByRole("table", { name: "Learner progress by course" }),
       ).not.toBeInTheDocument()
       expect(
         screen.queryByRole("combobox", { name: /status/i }),
@@ -412,7 +412,7 @@ describe("ContractLearnersPage", () => {
       ])
 
       const table = await screen.findByRole("table", {
-        name: "Learner progress by module",
+        name: "Learner progress by course",
       })
       expect(
         await within(table).findByRole("columnheader", { name: "Module 5" }),
@@ -536,7 +536,7 @@ describe("ContractLearnersPage", () => {
       expect(learnerCell).toHaveStyle({ boxShadow: "none" })
 
       const region = screen.getByRole("region", {
-        name: /Learner progress by module/,
+        name: /Learner progress by course/,
       })
       fireEvent.scroll(region, { target: { scrollLeft: 40 } })
       expect(learnerCell).not.toHaveStyle({ boxShadow: "none" })
@@ -720,7 +720,7 @@ describe("ContractLearnersPage", () => {
       )
 
       const activity = within(dialog).getByRole("region", {
-        name: "Activity across modules",
+        name: "Activity across courses",
       })
       expect(
         within(activity).queryByText("Days active", { selector: "dt" }),
@@ -730,7 +730,7 @@ describe("ContractLearnersPage", () => {
       expect(statValue(activity, "Chatbot interactions")).toHaveTextContent("3")
 
       const modules = within(
-        within(dialog).getByRole("region", { name: "Modules" }),
+        within(dialog).getByRole("region", { name: "Courses" }),
       ).getAllByRole("listitem")
       expect(modules[0]).toHaveTextContent("Completed 100%")
       expect(modules[1]).toHaveTextContent("In progress 40%")
@@ -754,7 +754,7 @@ describe("ContractLearnersPage", () => {
       expect(statValue(progress, "Completed")).toHaveTextContent("0 of 1")
       expect(
         within(
-          within(dialog).getByRole("region", { name: "Modules" }),
+          within(dialog).getByRole("region", { name: "Courses" }),
         ).getAllByRole("listitem"),
       ).toHaveLength(1)
     })
@@ -767,7 +767,7 @@ describe("ContractLearnersPage", () => {
 
       const dialog = await openSummary()
       const activity = within(dialog).getByRole("region", {
-        name: "Activity across modules",
+        name: "Activity across courses",
       })
       expect(statValue(activity, "Videos watched")).toHaveTextContent("4")
 
@@ -813,7 +813,7 @@ describe("ContractLearnersPage", () => {
       mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
 
       await screen.findByText("Ada Lovelace")
-      await user.click(screen.getByRole("combobox", { name: /modules/i }))
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
       expect(
         within(await screen.findByRole("listbox"))
           .getAllByRole("option")
@@ -834,7 +834,7 @@ describe("ContractLearnersPage", () => {
 
       await screen.findByText("Ada Lovelace")
 
-      await user.click(screen.getByRole("combobox", { name: /modules/i }))
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
       const option = within(await screen.findByRole("listbox")).getByRole(
         "option",
         { name: "Module 6" },
@@ -854,13 +854,13 @@ describe("ContractLearnersPage", () => {
         within(table).queryByRole("columnheader", { name: "Module 5" }),
       ).not.toBeInTheDocument()
       expect(
-        screen.getByRole("combobox", { name: /modules/i }),
-      ).toHaveAccessibleName(/^Modules\s*, 1 selected$/)
+        screen.getByRole("combobox", { name: /courses/i }),
+      ).toHaveAccessibleName(/^Courses\s*, 1 selected$/)
       expect(
-        screen.getByRole("combobox", { name: /modules/i }),
+        screen.getByRole("combobox", { name: /courses/i }),
       ).toHaveTextContent("Module 6")
 
-      await user.click(screen.getByRole("combobox", { name: /modules/i }))
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
       await user.click(
         within(await screen.findByRole("listbox")).getByRole("option", {
           name: "Module 5",
@@ -868,8 +868,8 @@ describe("ContractLearnersPage", () => {
       )
       await user.keyboard("{Escape}")
 
-      const combobox = screen.getByRole("combobox", { name: /modules/i })
-      expect(combobox).toHaveAccessibleName(/^Modules\s*, 2 selected$/)
+      const combobox = screen.getByRole("combobox", { name: /courses/i })
+      expect(combobox).toHaveAccessibleName(/^Courses\s*, 2 selected$/)
       expect(combobox).toHaveTextContent("Selected2")
     })
 
@@ -927,7 +927,7 @@ describe("ContractLearnersPage", () => {
 
       await screen.findByText("Ada Lovelace")
       expect(
-        screen.queryByRole("combobox", { name: /modules/i }),
+        screen.queryByRole("combobox", { name: /courses/i }),
       ).not.toBeInTheDocument()
     })
 
@@ -947,10 +947,10 @@ describe("ContractLearnersPage", () => {
       mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
 
       const message = await screen.findByText(
-        "Couldn't load modules. Reload to try again.",
+        "Couldn't load courses. Reload to try again.",
       )
       expect(
-        screen.getByRole("combobox", { name: /modules/i }),
+        screen.getByRole("combobox", { name: /courses/i }),
       ).toHaveAttribute("aria-describedby", expect.stringContaining(message.id))
     })
   })
@@ -961,7 +961,7 @@ describe("ContractLearnersPage", () => {
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
 
       await screen.findByText("Everyone")
-      const modules = screen.getByRole("combobox", { name: /modules/i })
+      const modules = screen.getByRole("combobox", { name: /courses/i })
       expect(
         modules.compareDocumentPosition(statusField()) &
           Node.DOCUMENT_POSITION_FOLLOWING,
@@ -986,9 +986,9 @@ describe("ContractLearnersPage", () => {
       const status = statusField()
       expect(status).toHaveAttribute("aria-disabled", "true")
       expect(status).toHaveAttribute("tabindex", "0")
-      expect(status).toHaveTextContent("Select a module first")
+      expect(status).toHaveTextContent("Select a course first")
       expect(status).toHaveAccessibleDescription(
-        "Select a module to filter by status.",
+        "Select a course to filter by status.",
       )
 
       await user.click(status)
@@ -1034,7 +1034,7 @@ describe("ContractLearnersPage", () => {
       expect(status).toHaveAttribute("aria-busy", "true")
       expect(status).toHaveTextContent("Loading…")
       expect(status).toHaveAccessibleDescription(
-        "Status needs this contract's modules, which are loading.",
+        "Status needs this contract's courses, which are loading.",
       )
 
       await act(async () => {
@@ -1057,11 +1057,11 @@ describe("ContractLearnersPage", () => {
       )
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
 
-      await screen.findByText("Couldn't load modules. Reload to try again.")
+      await screen.findByText("Couldn't load courses. Reload to try again.")
       expect(statusField()).toHaveAttribute("aria-disabled", "true")
       expect(statusField()).toHaveTextContent("Unavailable")
       expect(statusField()).toHaveAccessibleDescription(
-        "Status needs this contract's modules, which couldn't load.",
+        "Status needs this contract's courses, which couldn't load.",
       )
     })
 
@@ -1089,12 +1089,12 @@ describe("ContractLearnersPage", () => {
       expect(location.current.search).toBe("")
       expect(statusField()).toHaveAttribute("aria-disabled", "true")
       expect(
-        screen.getByText("Status filter cleared. Showing 2 of 2 modules."),
+        screen.getByText("Status filter cleared. Showing 2 of 2 courses."),
       ).toHaveAttribute("role", "status")
 
       await toggleModule("Module 6")
       expect(
-        await screen.findByText("Showing 1 of 2 modules."),
+        await screen.findByText("Showing 1 of 2 courses."),
       ).toHaveAttribute("role", "status")
     })
 
@@ -1109,7 +1109,7 @@ describe("ContractLearnersPage", () => {
       await toggleModule("Module 6")
 
       expect(
-        await screen.findByText("Showing 1 of 2 modules."),
+        await screen.findByText("Showing 1 of 2 courses."),
       ).toHaveAttribute("role", "status")
       expect(location.current.searchParams.get("page")).toBe("2")
       expect(location.current.searchParams.getAll("modules")).toEqual([M6])
@@ -1149,7 +1149,7 @@ describe("ContractLearnersPage", () => {
 
       await screen.findByText("Everyone")
       await waitFor(() => expect(location.current.search).toBe(""))
-      expect(statusField()).toHaveTextContent("Select a module first")
+      expect(statusField()).toHaveTextContent("Select a course first")
     })
 
     test("applies with no module selected when the contract has one module", async () => {
@@ -1260,13 +1260,9 @@ describe("ContractLearnersPage", () => {
         return labels
       }
 
-      expect(await statusOptions()).not.toContain(
-        "Not enrolled in any module/course",
-      )
+      expect(await statusOptions()).not.toContain("Not enrolled in any course")
       await toggleModule("Module 5")
-      expect(await statusOptions()).toContain(
-        "Not enrolled in any module/course",
-      )
+      expect(await statusOptions()).toContain("Not enrolled in any course")
     })
 
     test("Not enrolled in any resets to All learners when a module is deselected, and says so", async () => {
@@ -1290,12 +1286,12 @@ describe("ContractLearnersPage", () => {
       expect(location.current.searchParams.has("status")).toBe(false)
       expect(statusField()).toHaveTextContent("All learners")
       expect(
-        screen.getByText("Status filter cleared. Showing 1 of 2 modules."),
+        screen.getByText("Status filter cleared. Showing 1 of 2 courses."),
       ).toHaveAttribute("role", "status")
     })
 
     /** The two match the same learners there, so the tile's count still matches the list. */
-    test("a dashboard Not enrolled link on a one-module contract opens Not enrolled", async () => {
+    test("the Not enrolled in any course tile's link opens Not enrolled on a one-course contract", async () => {
       const { contractId, location } = renderGrid(
         `/?modules=${ALL_MODULES}&status=not_enrolled_in_any`,
         oneModule(),
@@ -1331,8 +1327,8 @@ describe("ContractLearnersPage", () => {
       expect(statusField()).toHaveTextContent("All learners")
     })
 
-    /** The dashboard's Not enrolled tile counts with this same request, so the list matches it. */
-    test("a dashboard Not enrolled link asks for members with no enrollment in any module", async () => {
+    /** The dashboard's Not enrolled in any course tile counts with this same request, so the list matches it. */
+    test("the Not enrolled in any course tile's link asks for members with no enrollment in any course", async () => {
       const { contractId } = renderGrid(
         `/?modules=${ALL_MODULES}&status=not_enrolled_in_any`,
       )
@@ -1346,9 +1342,7 @@ describe("ContractLearnersPage", () => {
       )
 
       await screen.findByText("Bob Barker")
-      expect(statusField()).toHaveTextContent(
-        "Not enrolled in any module/course",
-      )
+      expect(statusField()).toHaveTextContent("Not enrolled in any course")
     })
 
     /**
@@ -1440,7 +1434,7 @@ describe("ContractLearnersPage", () => {
     test.each([
       { label: "Not enrolled", status: "not_enrolled" },
       {
-        label: "Not enrolled in any module/course",
+        label: "Not enrolled in any course",
         status: "not_enrolled_in_any",
       },
     ] as const)(
@@ -1537,7 +1531,7 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Every Module Learner")
       expect(statusField()).toHaveTextContent("Completed")
       expect(
-        screen.getByRole("combobox", { name: /modules\s*, 51 selected/i }),
+        screen.getByRole("combobox", { name: /courses\s*, 51 selected/i }),
       ).toBeInTheDocument()
     })
 
@@ -1576,7 +1570,7 @@ describe("ContractLearnersPage", () => {
        * that would be most of the test's runtime.
        */
       const toggleFirstModule = async () => {
-        await user.click(screen.getByRole("combobox", { name: /modules/i }))
+        await user.click(screen.getByRole("combobox", { name: /courses/i }))
         await user.click(
           within(await screen.findByRole("listbox")).getByText("Module 00"),
         )
@@ -1587,13 +1581,13 @@ describe("ContractLearnersPage", () => {
       await toggleFirstModule()
       await screen.findByText("Fifty Module Learner")
       expect(
-        screen.getByRole("combobox", { name: /modules\s*, 50 selected/i }),
+        screen.getByRole("combobox", { name: /courses\s*, 50 selected/i }),
       ).toBeInTheDocument()
 
       await toggleFirstModule()
       await screen.findByText("Every Module Learner")
       expect(
-        screen.getByRole("combobox", { name: /modules\s*, 51 selected/i }),
+        screen.getByRole("combobox", { name: /courses\s*, 51 selected/i }),
       ).toBeInTheDocument()
       expect(location.current.searchParams.getAll("modules")).toEqual([
         ALL_MODULES,
@@ -1626,7 +1620,7 @@ describe("ContractLearnersPage", () => {
 
       await screen.findByText("Capped Learner")
       expect(
-        screen.getByRole("combobox", { name: /modules\s*, 50 selected/i }),
+        screen.getByRole("combobox", { name: /courses\s*, 50 selected/i }),
       ).toBeInTheDocument()
     })
 
@@ -1637,10 +1631,10 @@ describe("ContractLearnersPage", () => {
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
 
       await screen.findByText("Everyone")
-      expect(statusField()).toHaveTextContent("Select a module first")
+      expect(statusField()).toHaveTextContent("Select a course first")
       expect(
-        screen.getByRole("combobox", { name: /modules/i }),
-      ).toHaveTextContent("All modules")
+        screen.getByRole("combobox", { name: /courses/i }),
+      ).toHaveTextContent("All courses")
       expect(
         screen.getByRole("checkbox", { name: NEEDS_ATTENTION }),
       ).not.toBeChecked()
@@ -1966,7 +1960,7 @@ describe("ContractLearnersPage", () => {
       })
       await waitFor(() =>
         expect(exportButton).toHaveAccessibleDescription(
-          "Export needs this contract's modules, which couldn't load.",
+          "Export needs this contract's courses, which couldn't load.",
         ),
       )
       expect(exportButton).toHaveAttribute("aria-disabled", "true")
