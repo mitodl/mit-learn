@@ -43,6 +43,16 @@ export const TESTIMONIAL_EXTRAS: Record<string, TestimonialExtras> = {
 const mediaUrl = (url: string) =>
   new URL(url, env("NEXT_PUBLIC_MITOL_API_BASE_URL")).toString()
 
+/**
+ * The impact reports section below continues this gray band after a divider,
+ * so there's no bottom padding here. On phones the sections are separate.
+ */
+const Band = styled(Section)(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    paddingBottom: 0,
+  },
+}))
+
 const Inner = styled(SectionInner)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
@@ -260,7 +270,7 @@ const TestimonialSection: React.FC = () => {
   if (!isLoading && !attestation) return null
 
   return (
-    <Section shade="gray">
+    <Band shade="gray">
       <Inner>
         <Header>
           <HeaderText>
@@ -295,7 +305,7 @@ const TestimonialSection: React.FC = () => {
           />
         )}
       </Inner>
-    </Section>
+    </Band>
   )
 }
 
