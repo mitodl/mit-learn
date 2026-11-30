@@ -1142,16 +1142,12 @@ class LearningResourceRelationship(TimestampedModel):
         ordering = list(constants.RELATIONSHIP_ORDERING)
 
 
-# Course assessments, kept out of content-file search and summaries: edX
-# problem blocks and Canvas quiz QTI. A Canvas file's key is its source path
-# minus ".xml" (outside static/), see learning_resources.etl.olx.get_edx_module_id.
-EDX_PROBLEM_MARKER = "+type@problem+"
-QTI_SUFFIXES = ("+block@assessment_qti", "assessment_qti.xml")
+# Course assessments, kept out of content-file search and summaries
 ASSESSMENT_Q = (
-    Q(edx_module_id__icontains=EDX_PROBLEM_MARKER)
-    | Q(source_path__iendswith=QTI_SUFFIXES[1])
-    | Q(key__iendswith=QTI_SUFFIXES[0])
-    | Q(key__iendswith=QTI_SUFFIXES[1])
+    Q(edx_module_id__icontains=constants.EDX_PROBLEM_MARKER)
+    | Q(source_path__iendswith=constants.QTI_SUFFIXES[1])
+    | Q(key__iendswith=constants.QTI_SUFFIXES[0])
+    | Q(key__iendswith=constants.QTI_SUFFIXES[1])
 )
 
 
@@ -1164,9 +1160,9 @@ def is_assessment_content_file(doc):
     key = (doc.get("key") or "").lower()
     source_path = (doc.get("source_path") or "").lower()
     return (
-        EDX_PROBLEM_MARKER in edx_module_id
-        or key.endswith(QTI_SUFFIXES)
-        or source_path.endswith(QTI_SUFFIXES[1])
+        constants.EDX_PROBLEM_MARKER in edx_module_id
+        or key.endswith(constants.QTI_SUFFIXES)
+        or source_path.endswith(constants.QTI_SUFFIXES[1])
     )
 
 
