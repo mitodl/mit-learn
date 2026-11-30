@@ -209,6 +209,32 @@ describe("VideoDetailPage", () => {
       )
     })
 
+    test("only the rest of the page when the playlist has more", async () => {
+      // A full first page: the playlist may go on past it.
+      const shorts = Array.from({ length: VIDEO_PLAYLIST_PAGE_SIZE }, makeShort)
+      const current = shorts[VIDEO_PLAYLIST_PAGE_SIZE - 2]
+      renderPage({ video: current, playlistId: 99, playlistItems: shorts })
+
+      const links = await upNextLinks()
+      expect(links.map((link) => link.getAttribute("href"))).toEqual(
+        [current, shorts[VIDEO_PLAYLIST_PAGE_SIZE - 1]].map((short) =>
+          videoDetailPath(short.id, 99, short.url_slug),
+        ),
+      )
+    })
+
+    test("not for a short past the loaded page", async () => {
+      const shorts = Array.from({ length: VIDEO_PLAYLIST_PAGE_SIZE }, makeShort)
+      const current = makeShort()
+      renderPage({ video: current, playlistId: 99, playlistItems: shorts })
+
+      // "More from" still shows the page's first four.
+      await screen.findByText(shorts[0].title)
+      expect(
+        screen.queryByRole("region", { name: "Up next in this collection" }),
+      ).not.toBeInTheDocument()
+    })
+
     test("not for a regular video", async () => {
       const current = makeVideo()
       const sibling = makeVideo()

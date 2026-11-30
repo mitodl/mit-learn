@@ -86,17 +86,18 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
   // A vertical short gets its player beside the description, not above it.
   const isShort = video?.resource_category === VIDEO_SHORT_CATEGORY
 
-  // In a shorts playlist, a short lists the videos after it (from the start
-  // once it reaches the end) beside its player.
+  // In a shorts playlist, a short lists the videos after it beside its
+  // player. Only the first page is loaded: a short past it lists nothing, and
+  // the list starts over only when the page holds the whole playlist.
   const currentIndex = playlistVideos.findIndex((item) => item.id === videoId)
+  const loadedWholePlaylist =
+    (playlistItems?.length ?? 0) < VIDEO_PLAYLIST_PAGE_SIZE
   const upNext =
-    isShort && isShortsPlaylist
+    isShort && isShortsPlaylist && currentIndex >= 0
       ? [
           ...playlistVideos.slice(currentIndex + 1),
-          ...playlistVideos.slice(0, Math.max(currentIndex, 0)),
-        ]
-          .filter((item) => item.id !== videoId)
-          .slice(0, UP_NEXT_LIMIT)
+          ...(loadedWholePlaylist ? playlistVideos.slice(0, currentIndex) : []),
+        ].slice(0, UP_NEXT_LIMIT)
       : []
   const upNextIds = new Set(upNext.map((item) => item.id))
   const otherVideos = playlistVideos
