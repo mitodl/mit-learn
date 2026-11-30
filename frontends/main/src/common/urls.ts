@@ -127,6 +127,7 @@ export const CONTRACT_LEARNERS_VIEW =
  * URL param is `status` rather than the API's `completion_status`.
  */
 export const CONTRACT_LEARNERS_STATUSES = [
+  "not_enrolled_in_any",
   "not_started",
   "in_progress",
   "passed",
@@ -152,6 +153,7 @@ export const STATUS_FILTER_COMPLETION_STATUS: Record<
   LearnerStatusFilter[]
 > = {
   not_enrolled: ["not_enrolled"],
+  not_enrolled_in_any: ["not_enrolled_in_any"],
   not_started: ["not_started"],
   in_progress: ["in_progress"],
   passed: ["passed", "certified"],

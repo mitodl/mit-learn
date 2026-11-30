@@ -194,11 +194,13 @@ const SelectedValue = styled.span({
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
+  { value: "not_enrolled_in_any", label: "Not enrolled in any" },
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
   { value: "passed", label: "Completed" },
 ]
+const NOT_ENROLLED_STATUSES = ["not_enrolled", "not_enrolled_in_any"]
 const STATUS_HINT_ID = "learner-status-hint"
 /** The keys MUI's select opens on. */
 const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
@@ -227,15 +229,16 @@ const STATUS_UNAVAILABLE = {
  */
 const StatusSelect: React.FC<{
   value: string
+  options: { value: string; label: string }[]
   onChange: (value: string) => void
   unavailable?: keyof typeof STATUS_UNAVAILABLE
-}> = ({ value, onChange, unavailable }) => (
+}> = ({ value, options, onChange, unavailable }) => (
   <>
     <FilterField
       label="Status"
       size="medium"
       value={value}
-      options={STATUS_OPTIONS}
+      options={options}
       readOnly={!!unavailable}
       SelectDisplayProps={
         unavailable
@@ -253,7 +256,7 @@ const StatusSelect: React.FC<{
         <SelectedValue>
           {unavailable
             ? STATUS_UNAVAILABLE[unavailable].value
-            : STATUS_OPTIONS.find((option) => option.value === selected)?.label}
+            : options.find((option) => option.value === selected)?.label}
         </SelectedValue>
       )}
       onChange={(event) => onChange(String(event.target.value))}
@@ -519,20 +522,35 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
   /** Status is per module, so it needs one selected, unless the contract has only one. */
   const statusAvailable = !showModuleFilter || activeGridModules.length > 0
-  const activeStatus = statusAvailable ? statusFilter : ALL
+  /** Not enrolled in any needs every module: with one it matches Not enrolled, and the dashboard tile it opens from counts every module. */
+  const everyModuleSelected =
+    courseOptions.length > 1 &&
+    activeGridModules.length === courseOptions.length
+  const statusOptions = everyModuleSelected
+    ? STATUS_OPTIONS
+    : STATUS_OPTIONS.filter((option) => option.value !== "not_enrolled_in_any")
+  /** On a one-module contract the two match the same learners, so the dashboard tile's link lands on Not enrolled. */
+  const requestedStatus =
+    statusFilter === "not_enrolled_in_any" && courseOptions.length === 1
+      ? "not_enrolled"
+      : statusFilter
+  const statusApplies =
+    statusAvailable &&
+    (requestedStatus !== "not_enrolled_in_any" || everyModuleSelected)
+  const activeStatus = statusApplies ? requestedStatus : ALL
   const completionStatus =
     activeStatus === ALL
       ? undefined
       : STATUS_FILTER_COMPLETION_STATUS[activeStatus]
 
   useEffect(() => {
-    if (coursesQuery.isSuccess && !statusAvailable && statusFilter !== ALL) {
-      setStatusFilter(ALL)
+    if (coursesQuery.isSuccess && statusFilter !== activeStatus) {
+      setStatusFilter(activeStatus)
     }
-  }, [coursesQuery.isSuccess, statusAvailable, statusFilter, setStatusFilter])
+  }, [coursesQuery.isSuccess, statusFilter, activeStatus, setStatusFilter])
 
-  /** The API never matches Not enrolled with needs attention: there's no enrollment to judge. */
-  const needsAttentionAvailable = activeStatus !== "not_enrolled"
+  /** The API never matches either Not enrolled status with needs attention: there's no enrollment to judge. */
+  const needsAttentionAvailable = !NOT_ENROLLED_STATUSES.includes(activeStatus)
   const activeNeedsAttention = needsAttentionAvailable && needsAttentionOnly
 
   useEffect(() => {
@@ -543,7 +561,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
   const handleStatusChange = (value: string) => {
     setStatusAnnouncement(
-      value === "not_enrolled" && needsAttentionOnly
+      NOT_ENROLLED_STATUSES.includes(value) && needsAttentionOnly
         ? `${NEEDS_ATTENTION_LABEL} filter cleared.`
         : "",
     )
@@ -558,7 +576,11 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
    * page stays.
    */
   const handleModulesChange = (values: string[]) => {
-    const statusCleared = !values.length && activeStatus !== ALL
+    const statusCleared =
+      activeStatus !== ALL &&
+      (!values.length ||
+        (activeStatus === "not_enrolled_in_any" &&
+          values.length < courseOptions.length))
     setStatusAnnouncement(
       `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} modules.`,
     )
@@ -901,6 +923,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                 ) : null}
                 <StatusSelect
                   value={activeStatus}
+                  options={statusOptions}
                   onChange={handleStatusChange}
                   unavailable={
                     statusAvailable

@@ -163,6 +163,7 @@ const setContractAnalyticsResponses = (
   )
   for (const [completionStatus, total] of [
     [SHARED_STATUSES, 30],
+    [["not_enrolled_in_any"], 7],
     [["not_started"], 4],
     [["in_progress"], 12],
     [["passed", "certified"], 18],
@@ -186,6 +187,13 @@ const allLearnersUrl = (contractId: number) =>
     limit: 1,
     offset: 0,
     completion_status: [...SHARED_STATUSES],
+  })
+
+const notEnrolledUrl = (contractId: number) =>
+  analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+    limit: 1,
+    offset: 0,
+    completion_status: ["not_enrolled_in_any"],
   })
 
 describe("AnalyticsContent", () => {
@@ -324,6 +332,7 @@ describe("AnalyticsContent", () => {
         analyticsUrls.contracts.contentEngagement(ORG_UUID, contract.id, page),
         ...[
           [...SHARED_STATUSES],
+          ["not_enrolled_in_any" as const],
           ["not_started" as const],
           ["in_progress" as const],
           ["passed" as const, "certified" as const],
@@ -1187,10 +1196,25 @@ describe("AnalyticsContent, contract-scoped", () => {
 
     await screen.findByRole("heading", { name: "Learner progress" })
 
-    const notStarted = await screen.findByRole("group", {
-      name: "Not started",
+    const notEnrolled = await screen.findByRole("group", {
+      name: "Not enrolled",
     })
+    expect(within(notEnrolled).getByText("7")).toBeInTheDocument()
+
+    const notStarted = screen.getByRole("group", { name: "Not started" })
     expect(within(notStarted).getByText("4")).toBeInTheDocument()
+    const tileLabels = [
+      "Not enrolled",
+      "Not started",
+      "In progress",
+      "Completed",
+    ]
+    expect(
+      screen
+        .getAllByRole("group")
+        .map((group) => group.getAttribute("aria-label") ?? "")
+        .filter((label) => tileLabels.includes(label)),
+    ).toEqual(tileLabels)
 
     const inProgress = screen.getByRole("group", { name: "In progress" })
     expect(within(inProgress).getByText("12")).toBeInTheDocument()
@@ -1216,6 +1240,7 @@ describe("AnalyticsContent, contract-scoped", () => {
     ).toHaveAttribute("href", contractLearnersView(orgSlug, contract.slug))
 
     for (const [label, linkName, status] of [
+      ["Not enrolled", "View learners (Not enrolled)", "not_enrolled_in_any"],
       ["Not started", "View learners (Not started)", "not_started"],
       ["In progress", "View learners (In progress)", "in_progress"],
       ["Completed", "View learners (Completed)", "passed"],
@@ -1238,6 +1263,39 @@ describe("AnalyticsContent, contract-scoped", () => {
     expect(
       screen.queryByRole("list", { name: "Enrollments by status" }),
     ).not.toBeInTheDocument()
+  })
+
+  test("shows the tiles when members have joined but none has enrolled", async () => {
+    const contract = factories.contracts.contract()
+    const org = orgWithUuid({ contracts: [contract] })
+    setManagerOrgs([org])
+    const contractId = contract.id
+    setContractAnalyticsResponses(contractId)
+    setMockResponse.get(
+      allLearnersUrl(contractId),
+      analyticsFactories.learnersEnvelope([], { total_count: 0 }),
+    )
+
+    renderWithProviders(
+      <AnalyticsContent
+        orgSlug={org.slug.replace(/^org-/, "")}
+        contractSlug={contract.slug}
+      />,
+    )
+
+    const notEnrolled = await screen.findByRole("group", {
+      name: "Not enrolled",
+    })
+    expect(within(notEnrolled).getByText("7")).toBeInTheDocument()
+    expect(
+      screen.queryByText("No learner activity recorded yet."),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("group", { name: "Needs attention" }),
+    ).not.toBeInTheDocument()
+    expect(makeRequest).not.toHaveBeenCalledWith(
+      expect.objectContaining({ url: needsAttentionUrl(contractId) }),
+    )
   })
 
   test("counts only learners who consented, by asking for the four shared statuses", async () => {
@@ -1350,6 +1408,7 @@ describe("AnalyticsContent, contract-scoped", () => {
         const contractId = contract.id
         setContractAnalyticsResponses(contractId)
         setMockResponse.get(allLearnersUrl(contractId), body, { code })
+        setMockResponse.get(notEnrolledUrl(contractId), body, { code })
 
         renderWithProviders(
           <AnalyticsContent

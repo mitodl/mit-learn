@@ -1246,6 +1246,105 @@ describe("ContractLearnersPage", () => {
       expect(location.current.searchParams.get("status")).toBe("not_enrolled")
     })
 
+    /** With fewer modules, it would match Not enrolled, or a group the dashboard tile doesn't count. */
+    test("offers Not enrolled in any only when every module is selected", async () => {
+      const { contractId } = renderGrid(`/?modules=${encodeURIComponent(M6)}`)
+      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+      await screen.findByText("Everyone")
+      const statusOptions = async () => {
+        await user.click(statusField())
+        const labels = within(await screen.findByRole("listbox"))
+          .getAllByRole("option")
+          .map((option) => option.textContent)
+        await user.keyboard("{Escape}")
+        return labels
+      }
+
+      expect(await statusOptions()).not.toContain("Not enrolled in any")
+      await toggleModule("Module 5")
+      expect(await statusOptions()).toContain("Not enrolled in any")
+    })
+
+    test("Not enrolled in any resets to All learners when a module is deselected, and says so", async () => {
+      const { contractId, location } = renderGrid(
+        `/?modules=${ALL_MODULES}&status=not_enrolled_in_any`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_enrolled_in_any"] },
+        [memberNamed("Bob Barker")],
+      )
+      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+
+      await screen.findByText("Bob Barker")
+      await toggleModule("Module 6")
+
+      await screen.findByText("Everyone")
+      expect(location.current.searchParams.has("status")).toBe(false)
+      expect(statusField()).toHaveTextContent("All learners")
+      expect(
+        screen.getByText("Status filter cleared. Showing 1 of 2 modules."),
+      ).toHaveAttribute("role", "status")
+    })
+
+    /** The two match the same learners there, so the tile's count still matches the list. */
+    test("a dashboard Not enrolled link on a one-module contract opens Not enrolled", async () => {
+      const { contractId, location } = renderGrid(
+        `/?modules=${ALL_MODULES}&status=not_enrolled_in_any`,
+        oneModule(),
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_enrolled"] },
+        [memberNamed("Bob Barker")],
+      )
+
+      await screen.findByText("Bob Barker")
+      expect(statusField()).toHaveTextContent("Not enrolled")
+      await waitFor(() =>
+        expect(location.current.searchParams.get("status")).toBe(
+          "not_enrolled",
+        ),
+      )
+    })
+
+    test("drops Not enrolled in any from a link without every module", async () => {
+      const { contractId, location } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=not_enrolled_in_any`,
+      )
+      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+
+      await screen.findByText("Everyone")
+      await waitFor(() =>
+        expect(location.current.searchParams.has("status")).toBe(false),
+      )
+      expect(statusField()).toHaveTextContent("All learners")
+    })
+
+    /** The dashboard's Not enrolled tile counts with this same request, so the list matches it. */
+    test("a dashboard Not enrolled link asks for members with no enrollment in any module", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${ALL_MODULES}&status=not_enrolled_in_any`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_enrolled_in_any"] },
+        [memberNamed("Bob Barker")],
+      )
+
+      await screen.findByText("Bob Barker")
+      expect(statusField()).toHaveTextContent("Not enrolled in any")
+    })
+
     /**
      * Not "No learners found." — that would read as if the contract has no
      * learners at all. The text also appears in the role="status" echo, so the
@@ -1332,53 +1431,56 @@ describe("ContractLearnersPage", () => {
     })
 
     /** The API never matches the two together, so the pair would always list nobody. */
-    test("is cleared, and unavailable but still reachable, while Status is Not enrolled", async () => {
-      const { contractId, location } = renderGrid("/", oneModule())
-      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
-      mockGridPage(
-        contractId,
-        0,
-        [learnerNamed("Stale")],
-        {},
-        { needs_attention: true },
-      )
-      mockGridPage(
-        contractId,
-        0,
-        [],
-        {},
-        { completion_status: ["not_enrolled"] },
-        [memberNamed("Bob Barker")],
-      )
+    test.each([
+      { label: "Not enrolled", status: "not_enrolled" },
+      { label: "Not enrolled in any", status: "not_enrolled_in_any" },
+    ] as const)(
+      "is cleared, and unavailable but still reachable, while Status is $label",
+      async ({ label, status }) => {
+        const { contractId, location } = renderGrid(`/?modules=${ALL_MODULES}`)
+        mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+        mockGridPage(
+          contractId,
+          0,
+          [learnerNamed("Stale")],
+          {},
+          { needs_attention: true },
+        )
+        mockGridPage(contractId, 0, [], {}, { completion_status: [status] }, [
+          memberNamed("Bob Barker"),
+        ])
 
-      await screen.findByText("Everyone")
-      await user.click(await checkbox())
-      await screen.findByText("Stale")
-      await pickStatus("Not enrolled")
+        await screen.findByText("Everyone")
+        await user.click(await checkbox())
+        await screen.findByText("Stale")
+        await pickStatus(label)
 
-      await screen.findByText("Bob Barker")
-      const box = await checkbox()
-      expect(box).not.toBeChecked()
-      expect(box).toHaveAttribute("aria-disabled", "true")
-      expect(box).not.toBeDisabled()
-      expect(box).toHaveAccessibleDescription(
-        "Learners who haven't enrolled have no activity to flag.",
-      )
-      expect(location.current.search).toBe("?status=not_enrolled")
-      expect(
-        screen.getByText(`${NEEDS_ATTENTION} filter cleared.`),
-      ).toHaveAttribute("role", "status")
+        await screen.findByText("Bob Barker")
+        const box = await checkbox()
+        expect(box).not.toBeChecked()
+        expect(box).toHaveAttribute("aria-disabled", "true")
+        expect(box).not.toBeDisabled()
+        expect(box).toHaveAccessibleDescription(
+          "Learners who haven't enrolled have no activity to flag.",
+        )
+        expect(location.current.searchParams.get("status")).toBe(status)
+        expect(location.current.searchParams.has("needs_attention")).toBe(false)
+        expect(
+          screen.getByText(`${NEEDS_ATTENTION} filter cleared.`),
+        ).toHaveAttribute("role", "status")
 
-      await user.click(box)
-      expect(box).not.toBeChecked()
-      expect(location.current.search).toBe("?status=not_enrolled")
+        await user.click(box)
+        expect(box).not.toBeChecked()
+        expect(location.current.searchParams.get("status")).toBe(status)
+        expect(location.current.searchParams.has("needs_attention")).toBe(false)
 
-      await user.hover(box)
-      expect(await screen.findByRole("tooltip")).toHaveTextContent(
-        "Learners who haven't enrolled have no activity to flag.",
-      )
-      expect(box).toHaveAccessibleName(NEEDS_ATTENTION)
-    })
+        await user.hover(box)
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(
+          "Learners who haven't enrolled have no activity to flag.",
+        )
+        expect(box).toHaveAccessibleName(NEEDS_ATTENTION)
+      },
+    )
   })
 
   describe("URL state", () => {

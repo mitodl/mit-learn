@@ -3134,12 +3134,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mitodl/ol-analytics-dashboard-api-axios@npm:2026.1123.1":
-  version: 2026.1123.1
-  resolution: "@mitodl/ol-analytics-dashboard-api-axios@npm:2026.1123.1"
+"@mitodl/ol-analytics-dashboard-api-axios@npm:2026.1130.1":
+  version: 2026.1130.1
+  resolution: "@mitodl/ol-analytics-dashboard-api-axios@npm:2026.1130.1"
   dependencies:
     axios: "npm:^1.6.5"
-  checksum: 10/f68e952bbe4cc66c867493a6eaaebca96aa5306eb2087bc1c827c7eb93a09bfa492cdcdaf1de6354bf605a4ae1ef0c773af595d18a5e560d84bde651e75eeccf
+  checksum: 10/a424b83a7eba28a1a7ffe2eb23dbeb0a63e47d908cea17b05d56cff7cb50e0c103913ab443bf94c0a3e5cb94860c380dd9160f99c83abe3829e4e724a7dc67f7
   languageName: node
   linkType: hard
 
@@ -8497,7 +8497,7 @@ __metadata:
     "@faker-js/faker": "npm:^10.5.0"
     "@mitodl/mit-learn-api-axios": "npm:2026.1124.0"
     "@mitodl/mitxonline-api-axios": "npm:2026.11.16"
-    "@mitodl/ol-analytics-dashboard-api-axios": "npm:2026.1123.1"
+    "@mitodl/ol-analytics-dashboard-api-axios": "npm:2026.1130.1"
     "@tanstack/react-query": "npm:^5.66.0"
     "@testing-library/react": "npm:^16.3.0"
     axios: "npm:^1.20.0"

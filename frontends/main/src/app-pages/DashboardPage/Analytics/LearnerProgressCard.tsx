@@ -19,13 +19,15 @@ import SectionError from "./SectionError"
  * under the tiles says. `/learners` isn't k-anonymity-floored like every other
  * section on this page (waived per mitodl/ol-analytics-api#58), so nothing
  * here uses `SuppressibleValue`. It leaves out learners who haven't consented
- * to share their progress.
+ * to share their progress, except under Not enrolled, which counts members
+ * with no enrollment at all and so has no outcome to withhold.
  */
 
 /** "Completed" links to `passed`, which the learner directory's Status filter
  * folds together with `certified` (`STATUS_FILTER_COMPLETION_STATUS` in
  * `common/urls.ts`). */
 const BUCKETS = [
+  { label: "Not enrolled", status: "not_enrolled_in_any" },
   { label: "Not started", status: "not_started" },
   { label: "In progress", status: "in_progress" },
   { label: "Completed", status: "passed" },
@@ -142,7 +144,7 @@ const Tile: React.FC<{
 )
 
 const LearnerProgressCard: React.FC<{
-  /** Learners who shared their progress with at least one enrollment (`all`), or with one in each status. */
+  /** Learners who shared their progress with at least one enrollment (`all`), or with one in each status; `not_enrolled_in_any` counts members with none. */
   learnerCounts: Record<ContractLearnersStatus | "all", number>
   isLoading: boolean
   isError?: boolean
@@ -171,7 +173,7 @@ const LearnerProgressCard: React.FC<{
     )
   }
 
-  if (!learnerCounts.all) {
+  if (!learnerCounts.all && !learnerCounts.not_enrolled_in_any) {
     return (
       <TableCard>
         <EmptyTableMessage>No learner activity recorded yet.</EmptyTableMessage>
