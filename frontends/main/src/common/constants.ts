@@ -51,5 +51,8 @@ export const VIDEO_SHORT_CATEGORY = "Video Short"
 /**
  * How many videos a playlist page loads at a time. The video page fetches the
  * same first page, so both decide a shorts playlist from the same videos.
+ * A multiple of 4 (the shorts grid's row), and one more than a multiple of 3
+ * (a regular playlist's featured video, then rows of 3): on a shorts playlist
+ * the first page is the featured four and three full rows.
  */
-export const VIDEO_PLAYLIST_PAGE_SIZE = 10
+export const VIDEO_PLAYLIST_PAGE_SIZE = 16

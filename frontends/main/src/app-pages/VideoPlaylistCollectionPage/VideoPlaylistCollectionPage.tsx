@@ -22,14 +22,19 @@ import VideoCollection from "./VideoCollection"
 import RelatedPlaylist from "./RelatedPlaylist"
 import VideoContainer from "./VideoContainer"
 import ShortsGrid, { isShortsList } from "./ShortsGrid"
+import FeaturedShorts, { FEATURED_SHORTS_COUNT } from "./FeaturedShorts"
 import { VIDEO_PLAYLIST_PAGE_SIZE } from "@/common/constants"
 
 const Page = styled.div<{ $shorts?: boolean }>(({ theme, $shorts }) => ({
   backgroundColor: theme.custom.colors.lightGray1,
   minHeight: "100vh",
-  // A shorts playlist ends with its grid (and "Load more"), not related
-  // playlists, so it needs its own space above the footer.
-  ...($shorts && { paddingBottom: "80px" }),
+  ...($shorts && {
+    // White, so its gray featured panel stands out.
+    backgroundColor: theme.custom.colors.white,
+    // It ends with its grid (and "Load more"), not related playlists, so it
+    // needs its own space above the footer.
+    paddingBottom: "80px",
+  }),
 }))
 
 const EpisodeListSection = styled.section(({ theme }) => ({
@@ -165,7 +170,15 @@ const VideoPlaylistCollectionPage: React.FC<
       {isLoading ? (
         <Skeleton variant="rectangular" width="100%" height={460} />
       ) : isShortsPlaylist ? (
-        <ShortsGrid videos={videos} getHref={getVideoHref} />
+        <>
+          <FeaturedShorts videos={videos} getHref={getVideoHref} />
+          {videos.length > FEATURED_SHORTS_COUNT && (
+            <ShortsGrid
+              videos={videos.slice(FEATURED_SHORTS_COUNT)}
+              getHref={getVideoHref}
+            />
+          )}
+        </>
       ) : videos.length > 0 ? (
         <FeaturedVideo
           video={videos[0]}

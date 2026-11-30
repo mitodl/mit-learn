@@ -73,22 +73,62 @@ const ShortDurationBadge = styled(DurationBadge)({
   borderBottomRightRadius: "8px",
 })
 
-const ShortCard: React.FC<{
+type ShortImageProps = {
   video: VideoResource
-  href: string
-  /** Load the thumbnail right away, for cards that start in view. */
+  /** The `sizes` of the image, for the frame it fills. */
+  sizes: string
+  /** Load the thumbnail right away, for images that start in view. */
   eager?: boolean
   /** Ask for this thumbnail first: the page's largest image. */
   highPriority?: boolean
-}> = ({ video, href, eager, highPriority }) => {
+}
+
+/**
+ * A short's thumbnail, filling its (positioned, black) frame. Decorative: the
+ * short's title names whatever link it is in.
+ */
+const ShortImage: React.FC<ShortImageProps> = ({
+  video,
+  sizes,
+  eager,
+  highPriority,
+}) => {
   const {
     src: imageUrl,
     unoptimized,
     onError,
   } = useImageWithFallback(video.image?.url, PLACEHOLDER_IMG)
   // The fallback is a wide logo: shown whole, small and white on the black
-  // card, rather than cropped to fill it.
+  // frame, rather than cropped to fill it.
   const isPlaceholder = imageUrl === PLACEHOLDER_IMG
+  return (
+    <Image
+      src={imageUrl}
+      alt=""
+      fill
+      sizes={sizes}
+      style={
+        isPlaceholder
+          ? {
+              objectFit: "contain",
+              padding: "0 20%",
+              boxSizing: "border-box",
+              filter: "brightness(0) invert(1)",
+            }
+          : { objectFit: "cover" }
+      }
+      unoptimized={unoptimized}
+      onError={onError}
+      loading={eager ? "eager" : "lazy"}
+      fetchPriority={highPriority ? "high" : undefined}
+    />
+  )
+}
+
+const ShortCard: React.FC<{
+  video: VideoResource
+  href: string
+}> = ({ video, href }) => {
   const duration = video.video?.duration
     ? formatDurationClockTime(video.video.duration)
     : null
@@ -98,25 +138,9 @@ const ShortCard: React.FC<{
         {/* Hidden from assistive tech: the title names the link, and the
             duration is read after it rather than before. */}
         <Thumbnail aria-hidden>
-          <Image
-            src={imageUrl}
-            alt=""
-            fill
+          <ShortImage
+            video={video}
             sizes="(max-width: 600px) 50vw, (max-width: 900px) 33vw, 240px"
-            style={
-              isPlaceholder
-                ? {
-                    objectFit: "contain",
-                    padding: "0 20%",
-                    boxSizing: "border-box",
-                    filter: "brightness(0) invert(1)",
-                  }
-                : { objectFit: "cover" }
-            }
-            unoptimized={unoptimized}
-            onError={onError}
-            loading={eager ? "eager" : "lazy"}
-            fetchPriority={highPriority ? "high" : undefined}
           />
           {duration && <ShortDurationBadge>{duration}</ShortDurationBadge>}
           <PlayOverlay className="play-overlay">
@@ -135,15 +159,7 @@ const ShortCard: React.FC<{
 type ShortCardsProps = {
   videos: VideoResource[]
   getHref: (video: VideoResource) => string
-  /**
-   * Whether the first row starts in view, so its thumbnails load right away
-   * and the first, the page's largest image, is fetched first.
-   */
-  aboveFold?: boolean
 }
-
-/** The desktop row: four cards. */
-const FIRST_ROW = 4
 
 /**
  * Whether these are all vertical shorts (e.g. MIT Pulse), which show as 9:16
@@ -154,35 +170,26 @@ const isShortsList = (videos: VideoResource[]) =>
   videos.every((video) => video.resource_category === VIDEO_SHORT_CATEGORY)
 
 /** A grid of 9:16 cards, sized to its container. */
-const ShortCards: React.FC<ShortCardsProps> = ({
-  videos,
-  getHref,
-  aboveFold = false,
-}) => (
+const ShortCards: React.FC<ShortCardsProps> = ({ videos, getHref }) => (
   <Grid>
-    {videos.map((video, i) => (
-      <ShortCard
-        key={video.id}
-        video={video}
-        href={getHref(video)}
-        eager={aboveFold && i < FIRST_ROW}
-        highPriority={aboveFold && i === 0}
-      />
+    {videos.map((video) => (
+      <ShortCard key={video.id} video={video} href={getHref(video)} />
     ))}
   </Grid>
 )
 
 /**
- * A playlist page's videos when they are all shorts. Regular playlists use
+ * The cards below a shorts playlist page's `FeaturedShorts`, which fills the
+ * first screen, so their thumbnails load lazily. Regular playlists use
  * `FeaturedVideo` and `VideoCollection` instead.
  */
 const ShortsGrid: React.FC<ShortCardsProps> = (props) => (
   <section aria-label="Videos">
     <VideoContainer>
-      <ShortCards aboveFold {...props} />
+      <ShortCards {...props} />
     </VideoContainer>
   </section>
 )
 
-export { ShortCards, isShortsList }
+export { ShortCards, ShortImage, isShortsList }
 export default ShortsGrid
