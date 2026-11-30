@@ -294,49 +294,76 @@ const ModulesSelect: React.FC<{
   value: string[]
   onChange: (value: string[]) => void
   error: boolean
-}> = ({ options, value, onChange, error }) => (
-  <FilterField
-    label={
-      <>
-        Courses
-        {value.length > 0 ? (
-          <VisuallyHidden>, {value.length} selected</VisuallyHidden>
-        ) : null}
-      </>
-    }
-    size="medium"
-    multiple
-    value={value}
-    error={error}
-    errorText="Couldn't load courses. Reload to try again."
-    MenuProps={MODULES_MENU_PROPS}
-    options={options.map((option) => ({
-      value: option.value,
-      label: (
-        <MenuRow>
-          <MenuBox checked={value.includes(option.value)} aria-hidden />
-          {option.label}
-        </MenuRow>
-      ),
-    }))}
-    renderValue={(selected) => {
-      const ids = selected as string[]
-      if (ids.length === 0) return <SelectedValue>All courses</SelectedValue>
-      if (ids.length === 1) {
-        return (
-          <SelectedValue>
-            {options.find((option) => option.value === ids[0])?.label}
-          </SelectedValue>
-        )
+}> = ({ options, value, onChange, error }) => {
+  const everySelected = options.length > 0 && value.length === options.length
+  return (
+    <FilterField
+      label={
+        <>
+          Courses
+          {value.length > 0 ? (
+            <VisuallyHidden>, {value.length} selected</VisuallyHidden>
+          ) : null}
+        </>
       }
-      return facetLabel("Selected", ids)
-    }}
-    onChange={(event) => {
-      const next = event.target.value
-      onChange(typeof next === "string" ? next.split(",") : (next as string[]))
-    }}
-  />
-)
+      size="medium"
+      multiple
+      value={everySelected ? [ALL_MODULES, ...value] : value}
+      error={error}
+      errorText="Couldn't load courses. Reload to try again."
+      MenuProps={MODULES_MENU_PROPS}
+      options={[
+        ...(options.length > 0
+          ? [
+              {
+                value: ALL_MODULES,
+                label: (
+                  <MenuRow>
+                    <MenuBox checked={everySelected} aria-hidden />
+                    Select all
+                  </MenuRow>
+                ),
+              },
+            ]
+          : []),
+        ...options.map((option) => ({
+          value: option.value,
+          label: (
+            <MenuRow>
+              <MenuBox checked={value.includes(option.value)} aria-hidden />
+              {option.label}
+            </MenuRow>
+          ),
+        })),
+      ]}
+      renderValue={(selected) => {
+        const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
+        if (ids.length === 0) return <SelectedValue>All courses</SelectedValue>
+        if (ids.length === 1) {
+          return (
+            <SelectedValue>
+              {options.find((option) => option.value === ids[0])?.label}
+            </SelectedValue>
+          )
+        }
+        return facetLabel("Selected", ids)
+      }}
+      onChange={(event) => {
+        const raw = event.target.value
+        const next =
+          typeof raw === "string" ? raw.split(",") : (raw as string[])
+        const wantsAll = next.includes(ALL_MODULES)
+        if (wantsAll && !everySelected) {
+          onChange(options.map((option) => option.value))
+        } else if (!wantsAll && everySelected) {
+          onChange([])
+        } else {
+          onChange(next.filter((id) => id !== ALL_MODULES))
+        }
+      }}
+    />
+  )
+}
 
 const CheckboxField = styled.div(({ theme }) => ({
   display: "flex",

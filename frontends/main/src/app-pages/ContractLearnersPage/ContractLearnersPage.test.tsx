@@ -818,7 +818,60 @@ describe("ContractLearnersPage", () => {
         within(await screen.findByRole("listbox"))
           .getAllByRole("option")
           .map((option) => option.textContent),
-      ).toEqual(["Introduction", "Applications"])
+      ).toEqual(["Select all", "Introduction", "Applications"])
+    })
+
+    /** Picking courses one at a time stops at the API's 50, so past it only Select all reaches every course. */
+    test("selects every course in one step with Select all, past the API's 50-course cap", async () => {
+      const runs = Array.from({ length: 52 }, (_, index) =>
+        analyticsFactories.course({
+          course_readable_id: `course-v1:MITx+M${index}`,
+          course_title: `Course ${index}`,
+        }),
+      )
+      const { contractId, location } = renderGrid("/", runs)
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+      await screen.findByText("Ada Lovelace")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      const selectAll = within(await screen.findByRole("listbox")).getByRole(
+        "option",
+        { name: "Select all" },
+      )
+      expect(selectAll).toHaveAttribute("aria-selected", "false")
+      await user.click(selectAll)
+      await user.keyboard("{Escape}")
+
+      expect(location.current.searchParams.getAll("modules")).toEqual([
+        ALL_MODULES,
+      ])
+      expect(
+        screen.getByRole("combobox", { name: /courses\s*, 52 selected/i }),
+      ).toBeInTheDocument()
+      await user.click(statusField())
+      expect(
+        within(await screen.findByRole("listbox")).getByRole("option", {
+          name: "Not enrolled in any course",
+        }),
+      ).toBeInTheDocument()
+    })
+
+    test("clears every course when Select all is chosen again", async () => {
+      const { contractId, location } = renderGrid(`/?modules=${ALL_MODULES}`)
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+      await screen.findByText("Ada Lovelace")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      const selectAll = within(await screen.findByRole("listbox")).getByRole(
+        "option",
+        { name: "Select all" },
+      )
+      expect(selectAll).toHaveAttribute("aria-selected", "true")
+      await user.click(selectAll)
+      await user.keyboard("{Escape}")
+
+      expect(location.current.searchParams.getAll("modules")).toEqual([])
+      expect(statusField()).toHaveTextContent("Select a course first")
     })
 
     /** With no status, every learner has a status in every module, so a module selection can't leave anyone out. */
