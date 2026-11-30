@@ -265,6 +265,20 @@ describe("EngagementTrendChart", () => {
   })
 
   /**
+   * The chart runs oldest to newest, left to right; the table lists the latest
+   * month first, since that is the one a reader looks for.
+   */
+  test("lists months newest first in the table", () => {
+    renderWithTheme(<EngagementTrendChart rows={months} isLoading={false} />)
+
+    const table = screen.getByRole("table", { name: "Monthly engagement" })
+    const [, ...dataRows] = within(table).getAllByRole("row")
+    expect(
+      dataRows.map((row) => within(row).getAllByRole("cell")[0].textContent),
+    ).toEqual(["Feb 2026", "Jan 2026"])
+  })
+
+  /**
    * A gap in a line reads as "no data" — only the table can say a month was
    * withheld. What "withheld" means comes from the marker's own tooltip and
    * label, plus the page-level legend in `AnalyticsContent`.
