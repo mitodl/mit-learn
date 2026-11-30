@@ -133,7 +133,7 @@ export const CONTRACT_LEARNERS_STATUSES = [
   "passed",
 ] as const
 export type ContractLearnersStatus = (typeof CONTRACT_LEARNERS_STATUSES)[number]
-/** The Learners page's own Status values: the dashboard's, plus Not enrolled, which has no tile. */
+/** The Learners page's own Status values: the dashboard's, plus `not_enrolled`, which has no tile. */
 export const LEARNERS_PAGE_STATUSES = [
   "not_enrolled",
   ...CONTRACT_LEARNERS_STATUSES,
@@ -182,7 +182,8 @@ export const ALL_MODULES = "all"
 export type ContractLearnersFilters = {
   /**
    * Also selects every module: on a contract with more than one, the page
-   * ignores `status` unless a module is selected.
+   * ignores `status` unless a module is selected, and `not_enrolled_in_any`
+   * unless every module is. On a one-module contract, it opens `not_enrolled`.
    */
   status?: ContractLearnersStatus
   needsAttention?: boolean
