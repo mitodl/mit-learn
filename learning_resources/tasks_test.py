@@ -43,6 +43,7 @@ from learning_resources.models import (
     ETLShadowRun,
     ETLSourceOwnership,
     LearningResource,
+    LearningResourceRun,
     Unit,
     VideoChannel,
 )
@@ -4193,3 +4194,329 @@ def test_generate_all_claims(mocker):
         mocker.call(2, overwrite=True),
     ]
     group.return_value.apply_async.assert_called_once()
+
+
+def _canvas_course(readable_id, *, test_mode=True):
+    return LearningResourceFactory.create(
+        readable_id=readable_id,
+        etl_source=ETLSource.canvas.name,
+        published=False,
+        test_mode=test_mode,
+        resource_type="course",
+    )
+
+
+def test_unpublish_removed_canvas_courses_refuses_a_mass_sweep_when_asked(mocker):
+    """A warehouse sync's sweep is held to the share of live courses it may take"""
+    mock_unpublished_actions = mocker.patch(
+        "learning_resources.tasks.resource_unpublished_actions"
+    )
+    kept = _canvas_course("1-COURSE1")
+    stale = _canvas_course("2-COURSE2")
+    # already swept, so it doesn't count toward the live courses
+    _canvas_course("3-COURSE3", test_mode=False)
+
+    with pytest.raises(ExtractException, match="1 of 2"):
+        unpublish_removed_canvas_courses(["1"], allow_mass_unpublish=False)
+
+    stale.refresh_from_db()
+    assert stale.test_mode is True
+    mock_unpublished_actions.assert_not_called()
+    kept.refresh_from_db()
+    assert kept.test_mode is True
+
+
+def _warehouse_owns_canvas(*resource_types):
+    for resource_type in resource_types:
+        factories.ETLSourceOwnershipFactory.create(
+            etl_source=ETLSource.canvas.name,
+            resource_type=resource_type,
+            owner=ETLSourceOwnership.Pipeline.WAREHOUSE,
+        )
+
+
+def _canvas_course_row(course_id="155", course_code="15.010_FA25"):
+    return {
+        "etl_source": ETLSource.canvas.name,
+        "course_id": course_id,
+        "readable_id": f"{course_id}-{course_code}",
+        "run_id": f"{course_id}-{course_code}+canvas",
+        "course_code": course_code,
+        "title": f"course {course_id}",
+        "url": f"https://canvas.mit.edu/courses/{course_id}/",
+        "start_date": None,
+        "end_date": None,
+        "last_modified": "2026-11-30T05:10:00.000Z",
+    }
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_canvas_content_file_sync_writes_courses_then_queues_changed_runs(
+    mocker, settings, allow
+):
+    """
+    The Canvas sync writes every course in the courses view, sweeps the ones it
+    no longer lists, then queues a load per changed run as the other syncs do
+    """
+    settings.WAREHOUSE_CATALOG = "catalog"
+    settings.WAREHOUSE_SCHEMA = "schema"
+    LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
+    _warehouse_owns_canvas("course", CONTENT_FILE)
+    mocker.patch("learning_resources.tasks.resource_unpublished_actions")
+    removed = _canvas_course("9-GONE")
+    conn = mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+    mock_iter_rows = mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        return_value=iter([_canvas_course_row(), _canvas_course_row("156", "X")]),
+    )
+    stats = [{"run_readable_id": "155-15.010_FA25+canvas", "row_count": 3}]
+    mock_stats = mocker.patch(
+        "learning_resources.tasks.iter_group_stats", return_value=iter(stats)
+    )
+    mock_runs = mocker.patch(
+        "learning_resources.tasks.warehouse_content_files.runs_to_load",
+        return_value=[("155-15.010_FA25+canvas", 3)],
+    )
+    mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
+    if not allow:
+        # one live course of eleven goes, which the limit lets through
+        for course_id in range(20, 28):
+            _canvas_course(f"{course_id}-C")
+        mock_iter_rows.return_value = iter(
+            [
+                _canvas_course_row(),
+                _canvas_course_row("156", "X"),
+                *(
+                    _canvas_course_row(str(course_id), "C")
+                    for course_id in range(20, 28)
+                ),
+            ]
+        )
+
+    assert tasks.SyncCanvasContentFilesTask.run(allow_mass_unpublish=allow) == 1
+
+    mock_iter_rows.assert_called_once_with(
+        conn.return_value, "catalog.schema.integrations__learn__canvas_courses"
+    )
+    assert set(
+        LearningResourceRun.objects.filter(
+            learning_resource__etl_source=ETLSource.canvas.name,
+            learning_resource__test_mode=True,
+        ).values_list("run_id", flat=True)
+    ) >= {"155-15.010_FA25+canvas", "156-X+canvas"}
+    removed.refresh_from_db()
+    assert removed.test_mode is False
+    mock_stats.assert_called_once_with(
+        conn.return_value,
+        "catalog.schema.integrations__learn__canvas_content_files",
+        "run_readable_id",
+        columns=("last_modified",),
+        where={"etl_source": ETLSource.canvas.name},
+    )
+    mock_runs.assert_called_once_with(
+        ETLSource.canvas.name, stats, allow_mass_unpublish=allow
+    )
+    mock_load.delay.assert_called_once_with(
+        ETLSource.canvas.name, "155-15.010_FA25+canvas", 3, allow_shrink=allow
+    )
+
+
+def test_canvas_content_file_sync_refuses_an_empty_courses_view(mocker):
+    """An empty courses view is a broken build: nothing is swept or queued"""
+    _warehouse_owns_canvas("course", CONTENT_FILE)
+    kept = _canvas_course("1-COURSE1")
+    mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+    mocker.patch("learning_resources.tasks.iter_rows", return_value=iter([]))
+    mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
+
+    with pytest.raises(ExtractException, match="no rows"):
+        tasks.SyncCanvasContentFilesTask.run()
+
+    kept.refresh_from_db()
+    assert kept.test_mode is True
+    mock_load.delay.assert_not_called()
+
+
+@pytest.mark.parametrize("owned", [["course"], [CONTENT_FILE]])
+def test_canvas_content_file_sync_needs_both_pairs(mocker, owned):
+    """Canvas writes a course with its files, so owning one pair is not enough"""
+    _warehouse_owns_canvas(*owned)
+    mock_connect = mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+
+    assert tasks.SyncCanvasContentFilesTask.run() == 0
+
+    mock_connect.assert_not_called()
+
+
+@pytest.fixture
+def canvas_load(mocker, settings):
+    """Set up the warehouse owning Canvas, with the load lock free"""
+    settings.WAREHOUSE_CATALOG = "catalog"
+    settings.WAREHOUSE_SCHEMA = "schema"
+    LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
+    _warehouse_owns_canvas("course", CONTENT_FILE)
+    mock_caches = mocker.patch("learning_resources.lib.warehouse.caches")
+    mock_caches.__getitem__.return_value.lock.return_value.acquire.return_value = True
+    return SimpleNamespace(
+        connect=mocker.patch("learning_resources.tasks.connect_to_warehouse"),
+        load_run=mocker.patch(
+            "learning_resources.tasks.warehouse_content_files.load_run",
+            return_value=1,
+        ),
+    )
+
+
+def test_load_warehouse_content_files_writes_a_new_canvas_course_first(
+    mocker, canvas_load
+):
+    """A Canvas run Learn doesn't have yet is written from its course row, then loaded"""
+    run_id = "155-15.010_FA25+canvas"
+    rows = [{"key": "a"}]
+    mock_iter_rows = mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        side_effect=[iter([_canvas_course_row()]), iter(rows)],
+    )
+
+    assert load_warehouse_content_files(ETLSource.canvas.name, run_id, 1) == 1
+
+    assert mock_iter_rows.call_args_list == [
+        mocker.call(
+            canvas_load.connect.return_value,
+            "catalog.schema.integrations__learn__canvas_courses",
+            where={"run_id": run_id},
+        ),
+        mocker.call(
+            canvas_load.connect.return_value,
+            "catalog.schema.integrations__learn__canvas_content_files",
+            where={"etl_source": ETLSource.canvas.name, "run_readable_id": run_id},
+        ),
+    ]
+    run = LearningResourceRun.objects.get(run_id=run_id)
+    assert run.learning_resource.test_mode is True
+    assert canvas_load.load_run.call_args.args == (run, rows)
+    assert canvas_load.load_run.call_args.kwargs["unit_rows"] is None
+
+
+def test_load_warehouse_content_files_skips_a_canvas_run_with_no_course_row(
+    mocker, canvas_load
+):
+    """With no course row there is nothing to load the files into"""
+    mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        side_effect=[iter([]), iter([{"key": "a"}])],
+    )
+
+    assert load_warehouse_content_files(ETLSource.canvas.name, "155-X+canvas", 1) == 0
+
+    canvas_load.load_run.assert_not_called()
+    assert not LearningResourceRun.objects.filter(run_id="155-X+canvas").exists()
+
+
+def test_load_warehouse_content_files_skips_canvas_unless_it_owns_the_course(mocker):
+    """A Canvas load writes the course, so content_file alone is not enough"""
+    _warehouse_owns_canvas(CONTENT_FILE)
+    mock_connect = mocker.patch("learning_resources.tasks.connect_to_warehouse")
+
+    assert load_warehouse_content_files(ETLSource.canvas.name, "155-X+canvas", 1) == 0
+
+    mock_connect.assert_not_called()
+
+
+def test_cleanup_deleted_content_files_reaps_canvas(settings):
+    """Canvas's loads unpublish files as the others' do, so their rows are reaped"""
+    settings.CONTENT_FILE_RETENTION_DAYS = 14
+    run = LearningResourceRunFactory.create(
+        published=True, learning_resource__etl_source=ETLSource.canvas.value
+    )
+    old = ContentFileFactory.create(run=run, published=False)
+    ContentFile.objects.filter(id=old.id).update(
+        updated_on=now_in_utc() - timedelta(days=15)
+    )
+
+    assert cleanup_deleted_content_files() == 1
+    assert not ContentFile.objects.filter(id=old.id).exists()
+
+
+def test_unpublish_removed_canvas_courses_leaves_retired_courses_alone(mocker):
+    """A course swept or orphaned earlier isn't unpublished again on each sync"""
+    mock_unpublished_actions = mocker.patch(
+        "learning_resources.tasks.resource_unpublished_actions"
+    )
+    _canvas_course("1-COURSE1")
+    _canvas_course("3-COURSE3", test_mode=False)
+
+    assert unpublish_removed_canvas_courses(["1"]) == 0
+
+    mock_unpublished_actions.assert_not_called()
+
+
+def test_canvas_content_file_sync_writes_nothing_as_a_shadow(mocker):
+    """
+    With canvas/course shadowed beside an owned canvas/content_file, the sync
+    writes no course and queues no load, since a shadow can't roll those back
+    """
+    factories.ETLSourceOwnershipFactory.create(
+        etl_source=ETLSource.canvas.name,
+        resource_type="course",
+        owner=ETLSourceOwnership.Pipeline.LEGACY,
+        shadow=ETLSourceOwnership.Pipeline.WAREHOUSE,
+    )
+    _warehouse_owns_canvas(CONTENT_FILE)
+    mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+    mock_iter_rows = mocker.patch("learning_resources.tasks.iter_rows")
+    mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
+
+    tasks.SyncCanvasContentFilesTask.run()
+
+    mock_iter_rows.assert_not_called()
+    mock_load.delay.assert_not_called()
+
+
+def test_canvas_content_file_sync_skips_a_course_that_fails_to_save(mocker, settings):
+    """One course row the database refuses doesn't stop the others or the loads"""
+    settings.WAREHOUSE_CATALOG = "catalog"
+    settings.WAREHOUSE_SCHEMA = "schema"
+    LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
+    _warehouse_owns_canvas("course", CONTENT_FILE)
+    mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+    mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        return_value=iter(
+            [_canvas_course_row("155", "X" * 200), _canvas_course_row("156", "Y")]
+        ),
+    )
+    mocker.patch(
+        "learning_resources.tasks.iter_group_stats",
+        return_value=iter([{"run_readable_id": "156-Y+canvas", "row_count": 1}]),
+    )
+    mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
+
+    assert tasks.SyncCanvasContentFilesTask.run() == 1
+
+    assert LearningResourceRun.objects.filter(run_id="156-Y+canvas").exists()
+    mock_load.delay.assert_called_once_with(
+        ETLSource.canvas.name, "156-Y+canvas", 1, allow_shrink=False
+    )
+
+
+def test_canvas_content_file_sync_refused_sweep_queues_nothing(mocker):
+    """A sweep over the limit fails the sync before any load is queued"""
+    LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
+    _warehouse_owns_canvas("course", CONTENT_FILE)
+    mocker.patch("learning_resources.tasks.resource_unpublished_actions")
+    gone = _canvas_course("9-GONE")
+    mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+    mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        return_value=iter([_canvas_course_row()]),
+    )
+    mock_stats = mocker.patch("learning_resources.tasks.iter_group_stats")
+    mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
+
+    with pytest.raises(ExtractException, match="canvas courses"):
+        tasks.SyncCanvasContentFilesTask.run()
+
+    gone.refresh_from_db()
+    assert gone.test_mode is True
+    mock_stats.assert_not_called()
+    mock_load.delay.assert_not_called()

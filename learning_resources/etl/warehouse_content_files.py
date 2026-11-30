@@ -28,6 +28,11 @@ ones ``integrations__learn__content_file_units`` lists for it, built by a port o
 OlxArchive.units from the export the files came from, as the archive ETL does
 after loading an archive's files. A run the units view has no rows for keeps the
 units it has, as when the archive ETL can't build them.
+
+Canvas's ETL writes a course from the same archive as its files, so its course
+and run come from ``integrations__learn__canvas_courses`` (``load_canvas_course``)
+and its sync and loads need the warehouse to own both. Its files have no release
+dates, units, completeness or learning materials, as in the archive ETL.
 """
 
 import json
@@ -37,8 +42,9 @@ from collections.abc import Collection
 from django.db.models import Count, Q
 
 from learning_resources.constants import CONTENT_TYPE_PAGE, LearningResourceType
-from learning_resources.etl import loaders
+from learning_resources.etl import canvas, loaders
 from learning_resources.etl.constants import ETLSource
+from learning_resources.etl.ownership import CONTENT_FILE
 from learning_resources.etl.utils import hide_unreleased_files
 from learning_resources.etl.warehouse_guards import (
     refuse_empty,
@@ -53,11 +59,26 @@ log = logging.getLogger(__name__)
 
 OPEN_EDX_VIEW = "integrations__learn__content_files"
 OCW_VIEW = "integrations__learn__ocw_content_files"
+CANVAS_VIEW = "integrations__learn__canvas_content_files"
 VIEWS = {
     ETLSource.mitxonline.name: OPEN_EDX_VIEW,
     ETLSource.xpro.name: OPEN_EDX_VIEW,
     ETLSource.ocw.name: OCW_VIEW,
+    ETLSource.canvas.name: CANVAS_VIEW,
 }
+# The sources whose ETL writes the course along with its files, from one row per
+# run of this view, keyed by run_id.
+CANVAS_COURSES_VIEW = "integrations__learn__canvas_courses"
+COURSE_VIEWS = {ETLSource.canvas.name: CANVAS_COURSES_VIEW}
+# What a sync or load of a source's content files writes, and so must own
+WRITES = {
+    etl_source: [LearningResourceType.course.name, CONTENT_FILE]
+    if etl_source in COURSE_VIEWS
+    else [CONTENT_FILE]
+    for etl_source in VIEWS
+}
+# The sources whose files have release dates
+DATED_SOURCES = (ETLSource.mitxonline.name, ETLSource.xpro.name)
 # The sources whose runs have units. OCW's ETL builds none.
 OPEN_EDX_UNITS_VIEW = "integrations__learn__content_file_units"
 UNIT_VIEWS = {
@@ -79,6 +100,8 @@ FINGERPRINT_COLUMNS = {
     ETLSource.mitxonline.name: ("last_modified", "release_date"),
     ETLSource.xpro.name: ("last_modified", "release_date"),
     ETLSource.ocw.name: ("last_modified",),
+    # every row of a course moves when its newest export is read
+    ETLSource.canvas.name: ("last_modified",),
 }
 
 
@@ -226,6 +249,47 @@ def transform_ocw_row(row: dict) -> dict:
     }
 
 
+def transform_canvas_row(row: dict) -> dict:
+    """
+    Transform a row of integrations__learn__canvas_content_files into what
+    canvas.transform_canvas_content_files builds
+    """
+    return {
+        **_transform_common(row),
+        "edx_module_id": row["edx_module_id"],
+        "source_path": row["source_path"],
+    }
+
+
+TRANSFORMS = {
+    ETLSource.mitxonline.name: transform_open_edx_row,
+    ETLSource.xpro.name: transform_open_edx_row,
+    ETLSource.ocw.name: transform_ocw_row,
+    ETLSource.canvas.name: transform_canvas_row,
+}
+
+
+def load_canvas_course(row: dict) -> LearningResourceRun:
+    """
+    Write a row of integrations__learn__canvas_courses as its course and run, as
+    run_for_canvas_archive writes them from the course's archive
+
+    Args:
+        row (dict): the course's row
+
+    Returns:
+        LearningResourceRun: the course's run
+    """
+    return canvas.upsert_canvas_course(
+        row["course_id"],
+        row["course_code"],
+        title=row["title"],
+        url=row["url"],
+        start_date=canvas.parse_canvas_date(row["start_date"]),
+        end_date=canvas.parse_canvas_date(row["end_date"]),
+    )
+
+
 def transform_unit_rows(rows: list[dict]) -> list[dict]:
     """
     Transform a run's rows of integrations__learn__content_file_units into the
@@ -371,6 +435,24 @@ def _load_open_edx_units(  # noqa: PLR0913
     return load_run_units(run, unit_rows, failed_keys)
 
 
+def _load_ocw_course_values(
+    run: LearningResourceRun, rows: list[dict], *, complete: bool
+) -> None:
+    """
+    Recompute what ocw_courses_etl derives for an OCW course from its files: the
+    completeness score, from a complete read only, and the learning materials
+    """
+    if complete:
+        # from every row, as a failed file still counts toward the score
+        loaders.calculate_completeness(
+            run,
+            content_tags=[warehouse_list(row["content_tags"]) for row in rows],
+        )
+    loaders.load_learning_materials(
+        run, run.content_files.filter(published=True).values_list("id", flat=True)
+    )
+
+
 def _refuse_unpublish_by_key(
     run: LearningResourceRun, rows: list[dict], *, allow_shrink: bool
 ) -> None:
@@ -438,7 +520,6 @@ def load_run(  # noqa: PLR0913
             than the limit, checked before anything is written
     """
     etl_source = run.learning_resource.etl_source
-    is_ocw = etl_source == ETLSource.ocw.name
     complete = expected_count is None or len(rows) == expected_count
     if not complete:
         log.warning(
@@ -465,14 +546,14 @@ def load_run(  # noqa: PLR0913
         row["key"] for row in rows if row["extraction_status"] == EXTRACTION_FAILED
     ]
     extraction_failures = len(failed_keys)
-    if not is_ocw:
+    if etl_source in DATED_SOURCES:
         # every row, because a file that doesn't load keeps its old text, and a
         # date that moved has to hide or show that text
         hide_unreleased_files(
             run,
             {row["key"]: utc_timestamp_or_none(row["release_date"]) for row in rows},
         )
-    transform = transform_ocw_row if is_ocw else transform_open_edx_row
+    transform = TRANSFORMS[etl_source]
     file_ids = loaders.load_content_files(
         run,
         (
@@ -487,17 +568,9 @@ def load_run(  # noqa: PLR0913
         return 0
     landed = complete and len(failed_keys) == extraction_failures
     units_loaded = True
-    if is_ocw:
-        # from every row, as a failed file still counts toward the score
-        if complete:
-            loaders.calculate_completeness(
-                run,
-                content_tags=[warehouse_list(row["content_tags"]) for row in rows],
-            )
-        loaders.load_learning_materials(
-            run, run.content_files.filter(published=True).values_list("id", flat=True)
-        )
-    else:
+    if etl_source == ETLSource.ocw.name:
+        _load_ocw_course_values(run, rows, complete=complete)
+    elif etl_source in UNIT_VIEWS:
         units_loaded = _load_open_edx_units(
             run,
             unit_rows,

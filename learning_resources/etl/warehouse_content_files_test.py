@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from django.db import DataError
 
+from learning_resources.constants import PlatformType
 from learning_resources.etl import warehouse_content_files
 from learning_resources.etl.constants import ETLSource
 from learning_resources.etl.exceptions import ExtractException
@@ -15,6 +16,7 @@ from learning_resources.factories import (
     ContentFileFactory,
     ETLSourceOwnershipFactory,
     LearningResourceFactory,
+    LearningResourcePlatformFactory,
     LearningResourceRunFactory,
     UnitContentFileFactory,
     UnitFactory,
@@ -25,6 +27,8 @@ pytestmark = [pytest.mark.django_db]
 
 MITXONLINE = ETLSource.mitxonline.name
 OCW = ETLSource.ocw.name
+CANVAS = ETLSource.canvas.name
+CANVAS_RUN_ID = "155-15.010_FA25+canvas"
 
 
 @pytest.fixture(autouse=True)
@@ -65,7 +69,7 @@ def _refuse_saving(mocker, *keys):
 @pytest.fixture
 def warehouse_owns_content_files():
     """Make the warehouse the owner of each source's content files"""
-    for etl_source in (MITXONLINE, OCW):
+    for etl_source in (MITXONLINE, OCW, CANVAS):
         ETLSourceOwnershipFactory.create(
             etl_source=etl_source,
             resource_type=CONTENT_FILE,
@@ -1064,3 +1068,207 @@ def test_runs_to_load_refuses_a_partly_built_view(allow):
     else:
         with pytest.raises(ExtractException, match="3 of 4 published"):
             warehouse_content_files.runs_to_load(MITXONLINE, stats)
+
+
+def _canvas_course_row(**overrides):
+    """Build a row of integrations__learn__canvas_courses"""
+    return {
+        "etl_source": CANVAS,
+        "course_id": "155",
+        "readable_id": "155-15.010_FA25",
+        "run_id": CANVAS_RUN_ID,
+        "course_code": "15.010_FA25",
+        "title": "Economic Analysis",
+        "url": "https://canvas.mit.edu/courses/155/",
+        "start_date": "2025-09-02T04:00:00Z",
+        "end_date": None,
+        "last_modified": "2026-11-30T05:10:00.000Z",
+        **overrides,
+    }
+
+
+def _canvas_row(key=f"{CANVAS_RUN_ID}/web_resources/a", **overrides):
+    """Build a row of integrations__learn__canvas_content_files"""
+    return {
+        "etl_source": CANVAS,
+        "run_readable_id": CANVAS_RUN_ID,
+        "key": key,
+        "edx_module_id": key,
+        "title": "a.pdf",
+        "description": None,
+        "url": "https://canvas.mit.edu/courses/155/files/1",
+        "file_type": None,
+        "content": f"text of {key}",
+        "content_title": "Syllabus",
+        "content_author": None,
+        "content_language": None,
+        "content_type": "file",
+        "image_src": None,
+        "uid": None,
+        "source_path": "/web_resources/a.pdf",
+        "file_extension": ".pdf",
+        "checksum": "abc",
+        "extraction_status": "extracted",
+        "published": 1,
+        "last_modified": "2026-11-30T05:10:00.000Z",
+        **overrides,
+    }
+
+
+@pytest.fixture
+def canvas_platform():
+    """Create the platform a Canvas course is written with"""
+    return LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
+
+
+def test_transform_canvas_row_carries_what_the_archive_etl_sets():
+    """A Canvas row becomes the keys transform_canvas_content_files sets"""
+    row = _canvas_row()
+
+    assert warehouse_content_files.transform_canvas_row(row) == {
+        "key": row["key"],
+        "published": True,
+        "title": "a.pdf",
+        "url": row["url"],
+        "content": row["content"],
+        "content_title": "Syllabus",
+        "content_type": "file",
+        "file_extension": ".pdf",
+        "edx_module_id": row["key"],
+        "source_path": "/web_resources/a.pdf",
+    }
+
+
+def test_load_canvas_course_writes_a_test_mode_course_with_its_run(canvas_platform):
+    """The course is unpublished and in test mode, with the run its files load into"""
+    run = warehouse_content_files.load_canvas_course(_canvas_course_row())
+
+    resource = run.learning_resource
+    assert run.run_id == CANVAS_RUN_ID
+    assert run.start_date == datetime(2025, 9, 2, 4, tzinfo=UTC)
+    assert run.end_date is None
+    assert resource.readable_id == "155-15.010_FA25"
+    assert resource.title == "Economic Analysis"
+    assert resource.url == "https://canvas.mit.edu/courses/155/"
+    assert resource.etl_source == CANVAS
+    assert resource.platform == canvas_platform
+    assert resource.published is False
+    assert resource.test_mode is True
+    assert warehouse_content_files.loadable_run(CANVAS, CANVAS_RUN_ID) == run
+
+
+def test_load_canvas_course_retires_the_course_a_code_change_left(
+    mocker, canvas_platform
+):
+    """A new course code is a new resource, and the old one leaves Learn"""
+    mock_unpublished = mocker.patch(
+        "learning_resources.etl.canvas.resource_unpublished_actions"
+    )
+    old = warehouse_content_files.load_canvas_course(
+        _canvas_course_row()
+    ).learning_resource
+
+    new = warehouse_content_files.load_canvas_course(
+        _canvas_course_row(course_code="15.010_SP26")
+    ).learning_resource
+
+    old.refresh_from_db()
+    assert new.readable_id == "155-15.010_SP26"
+    assert old.test_mode is False
+    mock_unpublished.assert_called_once_with(old)
+
+
+def test_load_run_canvas_loads_files_without_dates_or_units(
+    mocker, canvas_platform, warehouse_owns_content_files
+):
+    """
+    A Canvas run's files load and prune as the archive ETL's do, with none of
+    the Open edX or OCW steps, and the run takes the view's fingerprint
+    """
+    mock_hide = mocker.patch(
+        "learning_resources.etl.warehouse_content_files.hide_unreleased_files"
+    )
+    mock_units = mocker.patch(
+        "learning_resources.etl.warehouse_content_files.loaders.load_course_units"
+    )
+    mock_materials = mocker.patch(
+        "learning_resources.etl.warehouse_content_files.loaders.load_learning_materials"
+    )
+    run = warehouse_content_files.load_canvas_course(_canvas_course_row())
+    gone = ContentFileFactory.create(run=run, key="gone", published=True)
+    rows = [_canvas_row(), _canvas_row(f"{CANVAS_RUN_ID}/web_resources/b")]
+
+    assert warehouse_content_files.load_run(run, rows, expected_count=2) == 2
+
+    assert set(
+        run.content_files.filter(published=True).values_list("key", flat=True)
+    ) == {row["key"] for row in rows}
+    gone.refresh_from_db()
+    assert gone.published is False
+    mock_hide.assert_not_called()
+    mock_units.assert_not_called()
+    mock_materials.assert_not_called()
+    run.refresh_from_db()
+    assert run.checksum
+    assert (
+        warehouse_content_files.runs_to_load(
+            CANVAS,
+            [
+                {
+                    "run_readable_id": CANVAS_RUN_ID,
+                    "row_count": 2,
+                    "last_modified_count": 2,
+                    "last_modified_max": "2026-11-30T05:10:00.000Z",
+                }
+            ],
+        )
+        == []
+    )
+
+
+def test_load_run_canvas_failed_file_keeps_the_stored_one(
+    canvas_platform, warehouse_owns_content_files
+):
+    """
+    A file Tika failed on keeps its stored text and stays published, and the
+    run still takes its fingerprint, as the archive ETL stamps its checksum
+    when only some files fail
+    """
+    run = warehouse_content_files.load_canvas_course(_canvas_course_row())
+    failed_key = f"{CANVAS_RUN_ID}/web_resources/b"
+    stored = ContentFileFactory.create(
+        run=run, key=failed_key, published=True, content="old text"
+    )
+
+    warehouse_content_files.load_run(
+        run,
+        [
+            _canvas_row(),
+            _canvas_row(failed_key, content=None, extraction_status="failed"),
+        ],
+        expected_count=2,
+    )
+
+    stored.refresh_from_db()
+    assert stored.published is True
+    assert stored.content == "old text"
+    run.refresh_from_db()
+    assert run.checksum
+
+
+def test_canvas_content_files_need_the_course_too():
+    """Canvas writes its course with its files, so both pairs must be owned"""
+    assert warehouse_content_files.WRITES[CANVAS] == ["course", "content_file"]
+    assert warehouse_content_files.WRITES[MITXONLINE] == ["content_file"]
+
+
+@pytest.mark.parametrize("start_date", [None, "", "not a date"])
+def test_load_canvas_course_reads_a_missing_or_bad_date_as_none(
+    canvas_platform, start_date
+):
+    """A date Canvas left out or wrote badly leaves the run undated"""
+    run = warehouse_content_files.load_canvas_course(
+        _canvas_course_row(start_date=start_date)
+    )
+
+    assert run.start_date is None

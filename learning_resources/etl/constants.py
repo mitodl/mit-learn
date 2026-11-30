@@ -145,6 +145,14 @@ RESOURCE_FILE_ETL_SOURCES = [
 # RESOURCE_FILE_ETL_SOURCES, which also scopes cleanup_deleted_content_files.
 REINDEX_CONTENT_FILE_ETL_SOURCES = [*RESOURCE_FILE_ETL_SOURCES, ETLSource.oll.value]
 
+# cleanup_deleted_content_files reaps these sources' unpublished content files.
+# Canvas's loads unpublish the files an export drops, as the others' do, but
+# Canvas stays out of RESOURCE_FILE_ETL_SOURCES, which also scopes indexing.
+CLEANUP_CONTENT_FILE_ETL_SOURCES = [
+    *RESOURCE_FILE_ETL_SOURCES,
+    ETLSource.canvas.value,
+]
+
 MARKETING_PAGE_FILE_TYPE = "marketing_page"
 
 RESOURCE_DELIVERY_MAPPING = {

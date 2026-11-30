@@ -21,7 +21,7 @@ This is the procedure for moving a source from one owner to another, checking it
 - `load_courses`, `load_programs`, `load_podcasts` and `load_documents` check again as a backstop and return `[]` for a pair the caller doesn't own. Code that calls them directly (a shell session, a new pipeline) is the legacy pipeline unless it is inside `writing_as(...)`.
 - `ocw_courses_etl` is checked too. It loads a course and then that course's content files, so once `ocw`/`course` is not `legacy`, the ocw-studio webhook stops loading OCW content files as well. With `ocw`/`course` still `legacy`, it skips only the content files once `ocw`/`content_file` is not.
 - Content files and transcripts have keys of their own, because they cut over separately from their source's metadata: `content_file` (`import_all_*_files`, `import_content_files`, `get_content_files`, `unpublish_all_excluded_files`, `ingest_edx_run_archive` from the content_files webhook) and `transcript` (`get_youtube_transcripts`, `get_ovs_transcripts`, `get_podcast_transcripts`). They are not `LearningResourceType`s; type them into the admin form as written. For the edX archive sources (`oll`, `mitxonline`, `xpro`), flipping `course` leaves their content files on the legacy tasks.
-- `ingest_canvas_course` writes the Canvas course and its content files from one archive, so it and `sync_canvas_courses` need both `canvas`/`course` and `canvas`/`content_file`.
+- `ingest_canvas_course` writes the Canvas course and its content files from one archive, so it and `sync_canvas_courses` need both `canvas`/`course` and `canvas`/`content_file`. So do their replacements, `SyncCanvasContentFilesTask` and `load_warehouse_content_files` for a Canvas run.
 - The content_files delete webhook deletes the course, so it does nothing once the source's `course` is not `legacy`.
 - The news feeds (`news_events.tasks.get_*`) are keyed by feed and feed type, e.g. `mitpe_news`/`news`, `ol_events`/`events`. Their etl_source is the pipeline name in `news_events/etl/pipelines.py` without `_etl`. The per-item writers for `articles_news` (`sync_website_content_to_news` and the unpublish hook) are not checked, since Learn's own articles are not expected to move.
 
@@ -43,7 +43,7 @@ Flip every resource type the source's legacy task writes, in one sitting, unless
 | `youtube`     | `video_playlist`, `video`    | `update-youtube-videos`                         | warehouse (`SyncYouTubeTask`)                                              |
 | `ovs`         | `video_playlist`, `video`    | none (retired, see below)                       | webhook (`ovs_videos_discovery_sensor`)                                    |
 | `see`         | `course`                     | `update_sloan_courses`                          | not built                                                                  |
-| `canvas`      | `course`                     | `sync_canvas_courses-every-1-weeks`             | webhook (already pushing)                                                  |
+| `canvas`      | `course`, `content_file`     | `sync_canvas_courses-every-1-weeks`             | warehouse (`SyncCanvasContentFilesTask`)                                   |
 
 Each of `mitpe`, `mit_climate` and `oll` is delivered by its own sensor in the data platform's `delivery` code location (`deliver_after_upstream` in `delivery/lib/scheduled_automation.py`). The sensor delivers once a day, after every integrations model the delivery asset reads has been rebuilt since the 06:00 UTC staging run, and delivers nothing on a day one of them wasn't rebuilt. These sensors are registered in production only and start stopped. The OVS and Canvas sensors start running.
 
@@ -56,7 +56,11 @@ What the OVS flip turned up applies to any source whose new path was already run
 - The push didn't prune what legacy pruned. The legacy loader unpublished the OVS playlists missing from its load and the videos left in no published playlist, while the push upserted one video and added its playlist relationship (`load_ovs_video_from_webhook`), and a delete deleted that one video. An emptied playlist stayed published, and a video moved to another collection kept its old playlist. mit-learn #4225 fixed both, and `sweep_empty_ovs_playlists` (#4239) catches a playlist a failed prune left published.
 - A refused push isn't retried. The data platform's `ovs_videos_discovery_sensor` keys each run on the video and its content hash and skips a key it has seen, failed runs included. Once Learn accepts the record, launch `ovs_videos_webhook_job` in Dagster for that video's partition.
 
-Canvas has no replacement yet. The platform's content_files webhook only triggers `ingest_canvas_course`, which is the legacy ingestion, so flipping `canvas`/`course` stops Canvas entirely.
+Canvas moves to the warehouse with both rows at once. `SyncCanvasContentFilesTask` (daily, 15:00 UTC) writes every course in `integrations__learn__canvas_courses`, unpublishes the Canvas courses that view no longer lists (refusing more than 10% unless run with `allow_mass_unpublish=True`), and queues a `load_warehouse_content_files` for each run whose files changed. A load of a Canvas run writes its course first, so a course the platform's scoped-pull webhook (`/api/v1/webhooks/extracted_content_files/`) names loads even if Learn doesn't have it yet. Three things the flip changes:
+
+- The platform's content_files webhook still triggers `ingest_canvas_course`, which skips once the rows move. Until the platform's Canvas sender posts to `extracted_content_files/`, a Canvas export reaches Learn at the next daily sync, not within minutes.
+- Nothing writes Canvas tutor problem files (`TutorProblemFile`) from the warehouse. They stay as they were at the flip.
+- `content_file` can't be shadowed. Compare the view with the stored files by hand before flipping.
 
 ## Before the flip
 

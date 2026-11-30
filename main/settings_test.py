@@ -456,6 +456,9 @@ class TestSettings(TestCase):
             "warehouse-sync-mitxonline-content-files-every-1-days": (
                 "learning_resources.tasks.SyncMITxOnlineContentFilesTask"
             ),
+            "warehouse-sync-canvas-content-files-every-1-days": (
+                "learning_resources.tasks.SyncCanvasContentFilesTask"
+            ),
         }
         with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
             settings_vars = self.reload_settings(module="main.settings_celery")

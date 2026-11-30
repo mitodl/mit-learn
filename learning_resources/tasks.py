@@ -38,6 +38,7 @@ from learning_resources.etl import (
     podcast,
     shadow,
     warehouse_content_files,
+    warehouse_guards,
     warehouse_media,
     warehouse_mitxonline,
     warehouse_ocw,
@@ -49,8 +50,8 @@ from learning_resources.etl.canvas import (
 )
 from learning_resources.etl.canvas_utils import canvas_course_folder
 from learning_resources.etl.constants import (
+    CLEANUP_CONTENT_FILE_ETL_SOURCES,
     MARKETING_PAGE_FILE_TYPE,
-    RESOURCE_FILE_ETL_SOURCES,
     ETLSource,
 )
 from learning_resources.etl.edx_shared import (
@@ -908,7 +909,9 @@ def ingest_edx_run_archive(
     )
 
 
-def unpublish_removed_canvas_courses(course_folders: list[str]) -> int:
+def unpublish_removed_canvas_courses(
+    course_folders: list[str], *, allow_mass_unpublish: bool = True
+) -> int:
     """
     Unpublish and delete canvas courses that no longer have an archive in S3.
 
@@ -920,25 +923,38 @@ def unpublish_removed_canvas_courses(course_folders: list[str]) -> int:
 
     Args:
         course_folders (list of str): folders of every archive currently in S3
+        allow_mass_unpublish (bool): False refuses a sweep that would take more
+            than warehouse_guards.MAX_UNPUBLISH_SHARE of the live courses, as
+            the warehouse syncs do. The S3 sweep doesn't apply it.
 
     Returns:
         int: the number of stale courses deleted
+
+    Raises:
+        ExtractException: the sweep would take too many live courses
     """
     if not course_folders:
         log.error("No canvas archives listed, skipping stale course cleanup")
         return 0
 
     current_folders = set(course_folders)
+    # a course swept or orphaned earlier is neither, and is left alone
+    live = LearningResource.objects.filter(
+        Q(published=True) | Q(test_mode=True), etl_source=ETLSource.canvas.name
+    )
     stale_ids = [
         resource_id
-        for resource_id, readable_id in LearningResource.objects.filter(
-            etl_source=ETLSource.canvas.name
-        ).values_list("id", "readable_id")
+        for resource_id, readable_id in live.values_list("id", "readable_id")
         if readable_id.split("-", 1)[0] not in current_folders
     ]
     if not stale_ids:
         log.info("No stale canvas courses to delete")
         return 0
+
+    if not allow_mass_unpublish:
+        warehouse_guards.refuse_unpublish_share(
+            "canvas courses", live.count(), len(stale_ids)
+        )
 
     stale_courses = LearningResource.objects.filter(id__in=stale_ids)
     stale_courses.update(test_mode=False, published=False)
@@ -1150,7 +1166,7 @@ def cleanup_deleted_content_files():
     (published=False) for longer than settings.CONTENT_FILE_RETENTION_DAYS.
 
     Scoped to ETL sources whose contentfiles are managed by the soft-delete
-    flow (RESOURCE_FILE_ETL_SOURCES) so that contentfiles owned by other
+    flow (CLEANUP_CONTENT_FILE_ETL_SOURCES) so that contentfiles owned by other
     sources are not affected.
     """
     from learning_resources_search.tasks import wrap_retry_exception
@@ -1170,7 +1186,7 @@ def cleanup_deleted_content_files():
                     ContentFile.objects.filter(
                         published=False,
                         updated_on__lt=cutoff,
-                        run__learning_resource__etl_source__in=RESOURCE_FILE_ETL_SOURCES,
+                        run__learning_resource__etl_source__in=CLEANUP_CONTENT_FILE_ETL_SOURCES,
                         id__gt=last_id,
                     )
                     .order_by("id")
@@ -1191,7 +1207,7 @@ def cleanup_deleted_content_files():
                     id__in=chunk,
                     published=False,
                     updated_on__lt=cutoff,
-                    run__learning_resource__etl_source__in=RESOURCE_FILE_ETL_SOURCES,
+                    run__learning_resource__etl_source__in=CLEANUP_CONTENT_FILE_ETL_SOURCES,
                 ).delete()
                 total_deleted += per_model.get(content_file_label, 0)
     except (RetryError, Ignore):
@@ -2082,7 +2098,9 @@ def load_warehouse_content_files(  # noqa: PLR0913
     """
     Load one run's content files from the warehouse, and an Open edX run's
     units. A failed read of the units keeps the run's units, as the archive
-    ETL does when it can't build them, and doesn't hold up the files.
+    ETL does when it can't build them, and doesn't hold up the files. A Canvas
+    run's course is written from its row first, as the archive ETL writes it
+    from the archive, so a course Learn doesn't have yet loads too.
 
     Args:
         etl_source (str): the run's source
@@ -2101,10 +2119,12 @@ def load_warehouse_content_files(  # noqa: PLR0913
     """
     with writing_as(Pipeline.WAREHOUSE):
         # ownership can change between the sync that queued this and now
-        if not may_write(etl_source, CONTENT_FILE):
+        if not may_write(etl_source, warehouse_content_files.WRITES[etl_source]):
             return 0
+        course_view = warehouse_content_files.COURSE_VIEWS.get(etl_source)
         run = warehouse_content_files.loadable_run(etl_source, run_id)
-        if run is None:
+        # a source that writes its course with the files can load a new one
+        if run is None and course_view is None:
             log.info("No run to load %s content files for: %s", etl_source, run_id)
             return 0
         run_scope = {
@@ -2115,6 +2135,17 @@ def load_warehouse_content_files(  # noqa: PLR0913
         def load():
             conn = connect_to_warehouse()
             try:
+                course_rows = (
+                    list(
+                        iter_rows(
+                            conn,
+                            BaseWarehouseETLTask.qualified_name(course_view),
+                            where={"run_id": run_id},
+                        )
+                    )
+                    if course_view is not None
+                    else None
+                )
                 rows = list(
                     iter_rows(
                         conn,
@@ -2144,8 +2175,14 @@ def load_warehouse_content_files(  # noqa: PLR0913
                         units_unread = True
             finally:
                 conn.close()
+            target = run
+            if course_rows is not None:
+                if not course_rows:
+                    log.info("No course in %s for run %s", course_view, run_id)
+                    return 0
+                target = warehouse_content_files.load_canvas_course(course_rows[0])
             return warehouse_content_files.load_run(
-                run,
+                target,
                 rows,
                 expected_count=expected_count,
                 allow_mass_unpublish=allow_mass_unpublish is True,
@@ -2259,3 +2296,65 @@ class SyncXproContentFilesTask(SyncContentFilesTask):
 
 
 SyncXproContentFilesTask = app.register_task(SyncXproContentFilesTask())
+
+
+class SyncCanvasContentFilesTask(SyncContentFilesTask):
+    """
+    Replaces sync_canvas_courses and the ingest_canvas_course loads it queues
+    once ETLSourceOwnership names the warehouse for canvas course and
+    content_file. Those write a course and its files from one archive, so this
+    writes every course in integrations__learn__canvas_courses first, then
+    unpublishes the Canvas courses the view no longer lists, and then queues
+    the loads of the changed runs' files. Tutor problem files aren't written.
+    """
+
+    name = "learning_resources.tasks.SyncCanvasContentFilesTask"
+    table_name = warehouse_content_files.CANVAS_VIEW
+    writes = (
+        ETLSource.canvas.name,
+        warehouse_content_files.WRITES[ETLSource.canvas.name],
+    )
+
+    def fetch_and_upsert(
+        self,
+        conn,
+        *,
+        since=None,
+        allow_mass_unpublish: bool = False,
+    ) -> int:
+        """Write every course, sweep the removed ones, then queue changed runs."""
+        if is_shadow_run():
+            # content_file can't be shadowed, so this is canvas/course shadowed
+            # beside an owned canvas/content_file. The course writes below and
+            # the loads it queues aren't batch loads a shadow can roll back.
+            log.warning(
+                "Canvas can't be shadowed: flip canvas/course and "
+                "canvas/content_file to the warehouse together"
+            )
+            return 0
+        courses = list(
+            iter_rows(
+                conn,
+                self.qualified_name(warehouse_content_files.CANVAS_COURSES_VIEW),
+            )
+        )
+        warehouse_guards.refuse_empty(
+            **{warehouse_content_files.CANVAS_COURSES_VIEW: courses}
+        )
+        for row in courses:
+            # one bad row loses that course, as one bad archive did
+            try:
+                with transaction.atomic():
+                    warehouse_content_files.load_canvas_course(row)
+            except Exception:
+                log.exception("Canvas course %s not written", row["run_id"])
+        unpublish_removed_canvas_courses(
+            [row["course_id"] for row in courses],
+            allow_mass_unpublish=allow_mass_unpublish,
+        )
+        return super().fetch_and_upsert(
+            conn, since=since, allow_mass_unpublish=allow_mass_unpublish
+        )
+
+
+SyncCanvasContentFilesTask = app.register_task(SyncCanvasContentFilesTask())
