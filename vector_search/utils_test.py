@@ -30,6 +30,7 @@ from learning_resources.constants import (
     PlatformType,
 )
 from learning_resources.etl.constants import ETLSource
+from learning_resources.etl.olx import get_edx_module_id
 from learning_resources.factories import (
     ContentFileFactory,
     LearningResourceFactory,
@@ -4898,3 +4899,185 @@ def test_qdrant_content_files_unpublished_course_has_none():
     )
 
     assert set(selected) == test_files
+
+
+def _edx_problem(run):
+    key = get_edx_module_id("problem/p1.xml", run)
+    return ContentFileFactory.create(run=run, key=key, edx_module_id=key)
+
+
+def _canvas_quiz(run):
+    source_path = "course/1234/assessment_qti.xml"
+    key = get_edx_module_id(source_path, run)
+    return ContentFileFactory.create(
+        run=run, key=key, edx_module_id=key, source_path=source_path
+    )
+
+
+@pytest.mark.parametrize(
+    "platform", [PlatformType.mitxonline.name, PlatformType.oll.name]
+)
+def test_qdrant_content_files_excludes_assessments(platform):
+    """
+    Qdrant gets no edX problems or Canvas quizzes, on any platform, but keeps
+    other edX blocks and OCW problem sets
+    """
+    course = LearningResourceFactory.create(
+        is_course=True,
+        create_runs=False,
+        platform=LearningResourcePlatformFactory.create(code=platform),
+    )
+    run = LearningResourceRunFactory.create(learning_resource=course)
+    _edx_problem(run)
+    _canvas_quiz(run)
+    html_key = get_edx_module_id("html/h1.xml", run)
+    kept = {
+        ContentFileFactory.create(run=run, key=html_key, edx_module_id=html_key),
+        ContentFileFactory.create(run=run, key="resources/problem-set-1.pdf"),
+    }
+
+    selected = vs_utils.qdrant_content_files(
+        LearningResource.objects.filter(id=course.id)
+    )
+
+    assert set(selected) == kept
+
+
+@pytest.mark.parametrize("stale_in", ["payload", "database"])
+def test_content_file_vector_hits_drops_assessments(stale_in):
+    """
+    A point embedded before assessments were excluded is not returned, whether
+    the payload shows it is one or only the database record (source_path) does
+    """
+    run = LearningResourceRunFactory.create()
+    quiz = _canvas_quiz(run)
+    video = ContentFileFactory.create(run=run, key="static/video-en.srt")
+    quiz_payload = {"run_readable_id": run.run_id, "chunk_content": "quiz"}
+    if stale_in == "payload":
+        quiz_payload["key"] = quiz.key
+    else:
+        # A payload key that doesn't show the QTI file name
+        quiz.key = quiz.edx_module_id = "quiz-1234"
+        quiz.save()
+        quiz_payload["key"] = "quiz-1234"
+    hits = [
+        PointStruct(id=1, payload=quiz_payload, vector=[]),
+        PointStruct(
+            id=2,
+            payload={"run_readable_id": run.run_id, "key": video.key},
+            vector=[],
+        ),
+    ]
+
+    results = vs_utils._content_file_vector_hits(hits)  # noqa: SLF001
+
+    assert [result["id"] for result in results] == [video.id]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_vector_search_group_by_drops_assessments(mocker, client, django_user_model):
+    """
+    Grouped content file search drops assessment hits before merging a group's
+    chunks, and skips a group left with none
+    """
+    mock_qdrant = mocker.patch(
+        "qdrant_client.AsyncQdrantClient", return_value=mocker.AsyncMock()
+    )()
+    mocker.patch("vector_search.views.async_qdrant_client", return_value=mock_qdrant)
+    mock_encoder = mocker.patch("vector_search.utils.dense_encoder")()
+    mock_encoder.embed_query.return_value = [0.1, 0.2, 0.3]
+    mock_encoder.model_short_name.return_value = "test-encoder"
+    problem_id = "block-v1:org+c+r+type@problem+block@p1"
+
+    def group(*payloads):
+        return mocker.MagicMock(hits=[mocker.MagicMock(payload=p) for p in payloads])
+
+    mixed = group(
+        {"run_readable_id": "run1", "key": "video.srt", "chunk_content": "video"},
+        {
+            "run_readable_id": "run1",
+            "key": problem_id,
+            "edx_module_id": problem_id,
+            "chunk_content": "problem",
+        },
+    )
+    assessments_only = group(
+        {
+            "run_readable_id": "run2",
+            "key": "block-v1:org+c+r+type@1234+block@assessment_qti",
+            "chunk_content": "quiz",
+        }
+    )
+    mock_qdrant.query_points_groups.return_value = mocker.MagicMock(
+        groups=[mixed, assessments_only]
+    )
+    mock_qdrant.count.return_value = models.CountResult(count=2)
+    mocker.patch(
+        "vector_search.utils._content_file_vector_hits", side_effect=lambda x: x
+    )
+    user = django_user_model.objects.create()
+    viewers, _ = Group.objects.get_or_create(name=GROUP_CONTENT_FILE_CONTENT_VIEWERS)
+    viewers.user_set.add(user)
+    client.force_login(user)
+
+    response = client.get(
+        reverse("vector_search:v0:vector_content_files_search"),
+        data={"q": "test query", "group_by": "run_readable_id", "group_size": 2},
+    )
+
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert [result["run_readable_id"] for result in results] == ["run1"]
+    assert results[0]["chunks"] == ["video"]
+    assert results[0]["key"] == "video.srt"
+
+
+def test_assessment_point_groups():
+    """
+    Groups hold an assessment's point identity, batch keys, and give a
+    run-less file its resource readable_id as run_readable_id
+    """
+    run = LearningResourceRunFactory.create()
+    problems = [_edx_problem(run)]
+    for name in ("p2", "p3"):
+        key = get_edx_module_id(f"problem/{name}.xml", run)
+        problems.append(ContentFileFactory.create(run=run, key=key, edx_module_id=key))
+    ContentFileFactory.create(run=run, key="static/video-en.srt")
+    resource = run.learning_resource
+    runless = ContentFileFactory.create(
+        learning_resource=LearningResourceFactory.create(is_program=True),
+        key="course/9/assessment_qti.xml",
+    )
+    runless_resource = runless.learning_resource
+
+    groups = list(vs_utils.assessment_point_groups(key_batch_size=2))
+
+    keys = sorted(problem.key for problem in problems)
+    identity = (resource.platform.code, resource.readable_id, run.run_id)
+    assert sorted(groups) == sorted(
+        [
+            (*identity, keys[:2]),
+            (*identity, keys[2:]),
+            (
+                runless_resource.platform.code,
+                runless_resource.readable_id,
+                runless_resource.readable_id,
+                [runless.key],
+            ),
+        ]
+    )
+
+
+def test_assessment_points_filter():
+    """The filter matches one run's points by platform, readable ids and keys"""
+    point_filter = vs_utils.assessment_points_filter("mitxonline", "c1", "r1", ["k"])
+
+    assert {(c.key, str(c.match)) for c in point_filter.must} == {
+        ("platform.code", str(models.MatchValue(value="mitxonline"))),
+        ("resource_readable_id", str(models.MatchValue(value="c1"))),
+        ("run_readable_id", str(models.MatchValue(value="r1"))),
+        ("key", str(models.MatchAny(any=["k"]))),
+    }
+    for keys, run_readable_id in (([], "r1"), (["k"], None)):
+        with pytest.raises(ValueError, match="required"):
+            vs_utils.assessment_points_filter("mitxonline", "c1", run_readable_id, keys)

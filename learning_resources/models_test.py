@@ -12,6 +12,7 @@ from learning_resources.constants import (
     LearningResourceRelationTypes,
     LearningResourceType,
 )
+from learning_resources.etl.olx import get_edx_module_id
 from learning_resources.factories import (
     ContentFileFactory,
     CourseFactory,
@@ -26,6 +27,7 @@ from learning_resources.models import (
     ContentFile,
     CredentialMetadata,
     LearningResource,
+    is_assessment_content_file,
 )
 from main.utils import now_in_utc
 
@@ -347,4 +349,35 @@ def test_content_file_readers_use_visible_not_published():
         "Content file readers must use ContentFile.objects.visible()/hidden(); "
         "add deliberate non-visibility sites to CONTENT_FILE_PUBLISHED_READERS:\n"
         + "\n".join(offenders)
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_path", "is_assessment"),
+    [
+        # edX problem block
+        ("problem/p1.xml", True),
+        # Canvas quiz: the ETL keys it without ".xml", or with it under static/
+        ("course/1234/assessment_qti.xml", True),
+        ("course/static/assessment_qti.xml", True),
+        # other edX blocks and a video transcript
+        ("html/h1.xml", False),
+        ("vertical/v1.xml", False),
+        ("course/static/video-en.srt", False),
+    ],
+)
+def test_assessments_selector_and_predicate_agree(source_path, is_assessment):
+    """
+    assessments() and is_assessment_content_file pick the same files, the latter
+    from the key and edx_module_id alone, as a Qdrant payload carries them
+    """
+    run = LearningResourceRunFactory.create()
+    key = get_edx_module_id(source_path, run)
+    content_file = ContentFileFactory.create(
+        run=run, key=key, edx_module_id=key, source_path=source_path
+    )
+
+    assert (content_file in ContentFile.objects.assessments()) is is_assessment
+    assert is_assessment_content_file({"key": key, "edx_module_id": key}) is (
+        is_assessment
     )

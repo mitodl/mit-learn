@@ -14,6 +14,7 @@ from rest_framework.response import Response
 
 from authentication.decorators import blocked_ip_exempt
 from learning_resources.constants import GROUP_CONTENT_FILE_CONTENT_VIEWERS
+from learning_resources.models import is_assessment_content_file
 from main.utils import cache_page_for_anonymous_users, db_sync_to_async
 from main.views import AsyncAPIView
 from vector_search.constants import (
@@ -321,9 +322,15 @@ class QdrantView(AsyncAPIView):
         search_params["group_size"] = params.get("group_size", 1)
         search_params["with_payload"] = True
         group_result = await client.query_points_groups(**search_params)
+        content_files = search_params["collection_name"] != RESOURCES_COLLECTION_NAME
         search_result = []
         for group in group_result.groups:
             payloads = [hit.payload for hit in group.hits]
+            if content_files:
+                # Drop stale assessment points before their chunks are merged
+                payloads = [p for p in payloads if not is_assessment_content_file(p)]
+                if not payloads:
+                    continue
             response_hit = _merge_dicts(payloads)
             chunks = [payload.get("chunk_content") for payload in payloads]
             response_hit["chunk_content"] = None

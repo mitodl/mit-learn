@@ -14,8 +14,10 @@ from learning_resources.exceptions import (
     SummaryGenerationError,
 )
 from learning_resources.models import (
+    ASSESSMENT_Q,
     ContentFile,
     ContentSummarizerConfiguration,
+    is_assessment_content_file,
 )
 from learning_resources.utils import sanitize_llm_text, truncate_to_tokens
 from main.azure_openai import azure_openai_chat_litellm_kwargs, is_azure_model
@@ -54,6 +56,16 @@ class ContentSummarizer:
 
         if not content_file.content:
             # Summarizer needs content to process, if there is no content then skip
+            return False
+
+        if is_assessment_content_file(
+            {
+                "edx_module_id": content_file.edx_module_id,
+                "key": content_file.key,
+                "source_path": content_file.source_path,
+            }
+        ):
+            # Assessments are kept out of summaries
             return False
 
         platform = (
@@ -98,7 +110,7 @@ class ContentSummarizer:
         for summarizer_configuration in summarizer_configurations:
             unprocessed_content = ContentFile.objects.exclude(
                 Q(content__isnull=True) | Q(content="")
-            )
+            ).exclude(ASSESSMENT_Q)
             # The content file platform and configuration platform should match
             unprocessed_content = unprocessed_content.filter(
                 run__learning_resource__platform=summarizer_configuration.platform

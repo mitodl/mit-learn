@@ -1142,8 +1142,40 @@ class LearningResourceRelationship(TimestampedModel):
         ordering = list(constants.RELATIONSHIP_ORDERING)
 
 
+# Course assessments, kept out of content-file search and summaries: edX
+# problem blocks and Canvas quiz QTI. A Canvas file's key is its source path
+# minus ".xml" (outside static/), see learning_resources.etl.olx.get_edx_module_id.
+EDX_PROBLEM_MARKER = "+type@problem+"
+QTI_SUFFIXES = ("+block@assessment_qti", "assessment_qti.xml")
+ASSESSMENT_Q = (
+    Q(edx_module_id__icontains=EDX_PROBLEM_MARKER)
+    | Q(source_path__iendswith=QTI_SUFFIXES[1])
+    | Q(key__iendswith=QTI_SUFFIXES[0])
+    | Q(key__iendswith=QTI_SUFFIXES[1])
+)
+
+
+def is_assessment_content_file(doc):
+    """
+    ContentFileQuerySet.assessments() for a serialized content file or a
+    Qdrant payload, using whichever of its identifying fields are present.
+    """
+    edx_module_id = (doc.get("edx_module_id") or "").lower()
+    key = (doc.get("key") or "").lower()
+    source_path = (doc.get("source_path") or "").lower()
+    return (
+        EDX_PROBLEM_MARKER in edx_module_id
+        or key.endswith(QTI_SUFFIXES)
+        or source_path.endswith(QTI_SUFFIXES[1])
+    )
+
+
 class ContentFileQuerySet(TimestampedModelQuerySet):
     """QuerySet for ContentFile"""
+
+    def assessments(self):
+        """Content files that are course assessments, whatever their state"""
+        return self.filter(ASSESSMENT_Q)
 
     def visible(self, now=None):
         """Content files a learner can see: published, and undated or released"""
