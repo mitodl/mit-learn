@@ -597,160 +597,166 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
   }
 
   const width = LEARNER_COLUMN_WIDTH + courseIds.length * MODULE_COLUMN_WIDTH
+  const isEmpty = !query.isPending && !!columns && learners.length === 0
+  const staleStyle = {
+    opacity: isStale ? 0.5 : 1,
+    transition: isStale ? "opacity 150ms ease 150ms" : "none",
+  }
 
   return (
     <>
       {liveRegion}
 
       <TableCard>
-        <Legend aria-label="Legend">
-          {LEGEND_STATUSES.map((status) => (
-            <li key={status}>
-              <StatusMark $tone={STATUS_SYMBOL[status].tone}>
-                {React.createElement(STATUS_SYMBOL[status].Icon, {
-                  "aria-hidden": true,
-                  size: 18,
-                })}
-              </StatusMark>
-              {DISPLAY_STATUS_LABEL[status]}
-            </li>
-          ))}
-          <li>
-            <Muted>N/A</Muted>
-            Not enrolled
-          </li>
-          <li>
-            <AttentionMark style={{ margin: 0 }}>
-              <RiErrorWarningLine aria-hidden="true" size={18} />
-            </AttentionMark>
-            Not started or inactive 30+ days
-          </li>
-          <li>Percent shows content completed, not grade</li>
-        </Legend>
-        <ScrollRegion
-          ref={regionRef}
-          role="region"
-          aria-label="Learner progress by module, scrolls horizontally"
-          // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          onScroll={(event) => setScrolled(event.currentTarget.scrollLeft > 0)}
-        >
-          <Grid
-            role="table"
-            aria-label="Learner progress by module"
+        {isEmpty ? (
+          <div
+            ref={regionRef}
+            tabIndex={-1}
             aria-busy={isBusy}
-            style={{ minWidth: width }}
+            style={staleStyle}
           >
-            <div role="rowgroup">
-              <HeaderRow role="row">
-                <HeaderLearnerCell role="columnheader" $scrolled={scrolled}>
-                  Learner
-                </HeaderLearnerCell>
-                {columns?.map((course) => (
-                  <ModuleHeader
-                    key={course.course_readable_id}
-                    title={course.course_title}
-                  />
-                ))}
-              </HeaderRow>
-            </div>
-            <div
-              role="rowgroup"
-              style={{
-                opacity: isStale ? 0.5 : 1,
-                transition: isStale ? "opacity 150ms ease 150ms" : "none",
-              }}
-            >
-              {query.isPending || !columns ? (
-                [1, 2, 3].map((key) => (
-                  <GridRow key={key} role="row">
-                    <div role="cell" style={{ width: "100%" }}>
-                      <Skeleton width="100%" height="48px" />
-                    </div>
-                  </GridRow>
-                ))
-              ) : learners.length === 0 ? (
-                <GridRow role="row">
-                  <EmptyTableMessage
-                    component="div"
-                    role="cell"
-                    aria-colspan={columns.length + 1}
-                    style={{ width: "100%" }}
-                  >
-                    {emptyMessage}
-                  </EmptyTableMessage>
-                </GridRow>
-              ) : (
-                learners.map(({ learner, enrollments, lastActive }) => (
-                  <GridRow key={learner.learner_id} role="row">
-                    <GridLearnerCell
-                      learner={learner}
-                      lastActive={lastActive}
-                      scrolled={scrolled}
-                      onOpenSummary={() => {
-                        setSummaryLearner(learner)
-                        setSummaryOpen(true)
-                      }}
-                    />
-                    {columns.map((course) => {
-                      const enrollment = enrollments.get(
-                        course.course_readable_id,
-                      )
-                      if (!enrollment) {
-                        return (
-                          <ModuleCell
-                            key={course.course_readable_id}
-                            role="cell"
-                          >
-                            <StatusLine>
-                              <Muted>
-                                N/A
-                                <VisuallyHidden>, not enrolled</VisuallyHidden>
-                              </Muted>
-                            </StatusLine>
-                          </ModuleCell>
-                        )
-                      }
-                      const status = getDisplayStatus(enrollment)
-                      const progress = contentProgressPercent(
-                        enrollment,
-                        status,
-                      )
-                      return (
-                        <ModuleCell key={course.course_readable_id} role="cell">
-                          <CellContent>
-                            <StatusLine>
-                              <StatusSymbol status={status} />
-                              {enrollment.needs_attention ? (
-                                <Tooltip title={attentionReason(status)}>
-                                  <AttentionMark
-                                    // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
-                                    tabIndex={0}
-                                  >
-                                    <RiErrorWarningLine
-                                      aria-hidden="true"
-                                      size={16}
-                                    />
-                                    <VisuallyHidden>
-                                      , {attentionReason(status)}
-                                    </VisuallyHidden>
-                                  </AttentionMark>
-                                </Tooltip>
-                              ) : null}
-                            </StatusLine>
-                            {progress === null ? null : (
-                              <CellProgress percent={progress} />
-                            )}
-                          </CellContent>
-                        </ModuleCell>
-                      )
+            <EmptyTableMessage component="p">{emptyMessage}</EmptyTableMessage>
+          </div>
+        ) : (
+          <>
+            <Legend aria-label="Legend">
+              {LEGEND_STATUSES.map((status) => (
+                <li key={status}>
+                  <StatusMark $tone={STATUS_SYMBOL[status].tone}>
+                    {React.createElement(STATUS_SYMBOL[status].Icon, {
+                      "aria-hidden": true,
+                      size: 18,
                     })}
-                  </GridRow>
-                ))
-              )}
-            </div>
-          </Grid>
-        </ScrollRegion>
+                  </StatusMark>
+                  {DISPLAY_STATUS_LABEL[status]}
+                </li>
+              ))}
+              <li>
+                <Muted>N/A</Muted>
+                Not enrolled
+              </li>
+              <li>
+                <AttentionMark style={{ margin: 0 }}>
+                  <RiErrorWarningLine aria-hidden="true" size={18} />
+                </AttentionMark>
+                Not started or inactive 30+ days
+              </li>
+              <li>Percent shows content completed, not grade</li>
+            </Legend>
+            <ScrollRegion
+              ref={regionRef}
+              role="region"
+              aria-label="Learner progress by module, scrolls horizontally"
+              // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              onScroll={(event) =>
+                setScrolled(event.currentTarget.scrollLeft > 0)
+              }
+            >
+              <Grid
+                role="table"
+                aria-label="Learner progress by module"
+                aria-busy={isBusy}
+                style={{ minWidth: width }}
+              >
+                <div role="rowgroup">
+                  <HeaderRow role="row">
+                    <HeaderLearnerCell role="columnheader" $scrolled={scrolled}>
+                      Learner
+                    </HeaderLearnerCell>
+                    {columns?.map((course) => (
+                      <ModuleHeader
+                        key={course.course_readable_id}
+                        title={course.course_title}
+                      />
+                    ))}
+                  </HeaderRow>
+                </div>
+                <div role="rowgroup" style={staleStyle}>
+                  {query.isPending || !columns
+                    ? [1, 2, 3].map((key) => (
+                        <GridRow key={key} role="row">
+                          <div role="cell" style={{ width: "100%" }}>
+                            <Skeleton width="100%" height="48px" />
+                          </div>
+                        </GridRow>
+                      ))
+                    : learners.map(({ learner, enrollments, lastActive }) => (
+                        <GridRow key={learner.learner_id} role="row">
+                          <GridLearnerCell
+                            learner={learner}
+                            lastActive={lastActive}
+                            scrolled={scrolled}
+                            onOpenSummary={() => {
+                              setSummaryLearner(learner)
+                              setSummaryOpen(true)
+                            }}
+                          />
+                          {columns.map((course) => {
+                            const enrollment = enrollments.get(
+                              course.course_readable_id,
+                            )
+                            if (!enrollment) {
+                              return (
+                                <ModuleCell
+                                  key={course.course_readable_id}
+                                  role="cell"
+                                >
+                                  <StatusLine>
+                                    <Muted>
+                                      N/A
+                                      <VisuallyHidden>
+                                        , not enrolled
+                                      </VisuallyHidden>
+                                    </Muted>
+                                  </StatusLine>
+                                </ModuleCell>
+                              )
+                            }
+                            const status = getDisplayStatus(enrollment)
+                            const progress = contentProgressPercent(
+                              enrollment,
+                              status,
+                            )
+                            return (
+                              <ModuleCell
+                                key={course.course_readable_id}
+                                role="cell"
+                              >
+                                <CellContent>
+                                  <StatusLine>
+                                    <StatusSymbol status={status} />
+                                    {enrollment.needs_attention ? (
+                                      <Tooltip title={attentionReason(status)}>
+                                        <AttentionMark
+                                          // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
+                                          tabIndex={0}
+                                        >
+                                          <RiErrorWarningLine
+                                            aria-hidden="true"
+                                            size={16}
+                                          />
+                                          <VisuallyHidden>
+                                            , {attentionReason(status)}
+                                          </VisuallyHidden>
+                                        </AttentionMark>
+                                      </Tooltip>
+                                    ) : null}
+                                  </StatusLine>
+                                  {progress === null ? null : (
+                                    <CellProgress percent={progress} />
+                                  )}
+                                </CellContent>
+                              </ModuleCell>
+                            )
+                          })}
+                        </GridRow>
+                      ))}
+                </div>
+              </Grid>
+            </ScrollRegion>
+          </>
+        )}
         <TableFooter>
           <TableFootnote component="p">
             {learners.length > 0

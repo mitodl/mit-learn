@@ -1248,10 +1248,10 @@ describe("ContractLearnersPage", () => {
 
     /**
      * Not "No learners found." — that would read as if the contract has no
-     * learners at all. The text also appears in the role="status" echo, so the
-     * query is scoped to the cell.
+     * learners at all. The text also appears in the role="status" echo, which
+     * the query ignores.
      */
-    test("a status filter with no matches reads as a filter, not an empty contract", async () => {
+    test("a status filter with no matches shows only a message that reads as a filter", async () => {
       const { contractId } = renderGrid("/", oneModule())
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
       mockGridPage(
@@ -1265,9 +1265,15 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Everyone")
       await pickStatus("Not started")
 
-      await within(await screen.findByRole("cell")).findByText(
-        "No learners match this filter.",
-      )
+      await screen.findByText("No learners match this filter.", {
+        ignore: "[role=status]",
+      })
+      expect(
+        screen.queryByRole("table", { name: "Learner progress by module" }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("list", { name: "Legend" }),
+      ).not.toBeInTheDocument()
     })
   })
 
