@@ -2,6 +2,8 @@
 
 import json
 
+import markdown
+import nh3
 from django.contrib import admin
 from django.contrib.admin import TabularInline
 from django.contrib.admin.widgets import AdminTextareaWidget
@@ -493,7 +495,20 @@ class LearningResourceAdmin(admin.ModelAdmin):
             if serialized is not None
             else None
         )
-        return JsonResponse({"context": context})
+        return JsonResponse(
+            {
+                "context": context,
+                # Sanitized: the context folds in scraped descriptions and
+                # content file text, which can carry arbitrary HTML.
+                "html": nh3.clean(
+                    markdown.markdown(
+                        context, extensions=["tables", "fenced_code", "sane_lists"]
+                    )
+                )
+                if context is not None
+                else None,
+            }
+        )
 
     def get_search_results(self, request, queryset, search_term):
         """Match a bare primary key as well as the `search_fields`.

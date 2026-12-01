@@ -525,7 +525,10 @@ def test_resource_context_document_returns_embedding_context(admin_client, mocke
     )
 
     assert resp.status_code == 200
-    assert resp.json() == {"context": "# A title\n\nSome **markdown**"}
+    assert resp.json()["context"] == "# A title\n\nSome **markdown**"
+    assert resp.json()["html"] == (
+        "<h1>A title</h1>\n<p>Some <strong>markdown</strong></p>"
+    )
     serialized = mock_context.call_args.args[0]
     assert serialized["id"] == resource.id
 
@@ -588,3 +591,44 @@ def test_resource_context_document_404s_for_missing_resource(admin_client):
     )
 
     assert resp.status_code == 404
+
+
+@pytest.mark.django_db
+def test_resource_context_document_html_is_sanitized(admin_client, mocker):
+    """HTML carried in the context (e.g. scraped descriptions) is sanitized"""
+    resource = LearningResourceFactory.create()
+    mocker.patch(
+        "vector_search.utils._learning_resource_embedding_context",
+        return_value='Hi <script>alert(1)</script><img src=x onerror="alert(1)">',
+    )
+
+    resp = admin_client.get(
+        reverse(
+            "admin:learning_resources_learningresource_context_document",
+            args=(resource.id,),
+        )
+    )
+
+    html = resp.json()["html"]
+    assert "<script" not in html
+    assert "onerror" not in html
+    assert "Hi" in html
+
+
+@pytest.mark.django_db
+def test_resource_context_document_none(admin_client, mocker):
+    """A resource whose context cannot be rendered returns nulls"""
+    resource = LearningResourceFactory.create()
+    mocker.patch(
+        "vector_search.utils._learning_resource_embedding_context",
+        return_value=None,
+    )
+
+    resp = admin_client.get(
+        reverse(
+            "admin:learning_resources_learningresource_context_document",
+            args=(resource.id,),
+        )
+    )
+
+    assert resp.json() == {"context": None, "html": None}
