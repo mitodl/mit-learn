@@ -6,6 +6,8 @@ import pytest
 from django.core.management import call_command
 
 from main.factories import UserFactory
+from profiles.management.commands import fix_scim_profile_names as command
+from profiles.models import Profile
 
 pytestmark = pytest.mark.django_db
 
@@ -131,3 +133,25 @@ def test_fix_scim_profile_names_caps_listed_ids(mocker):
     output = _run("--apply")
 
     assert output.strip().endswith(f"name: {users[0].profile.pk} and 2 more")
+
+
+def test_fix_scim_profile_names_keeps_names_fixed_meanwhile(mocker):
+    """A name SCIM fixes between the batch read and the write is kept"""
+    user = _make_user(SCIM_NAME)
+    calls = []
+
+    def profiles_with_scim_name_dicts():
+        calls.append(1)
+        if len(calls) == 2:  # the write after the first batch read
+            Profile.objects.filter(pk=user.profile.pk).update(name="Jane Q. Doe")
+        return Profile.objects.filter(name__regex=command.SCIM_NAME_DICT_REGEX)
+
+    mocker.patch.object(
+        command,
+        "_profiles_with_scim_name_dicts",
+        side_effect=profiles_with_scim_name_dicts,
+    )
+
+    assert "Fixed 0 profiles" in _run("--apply")
+    user.profile.refresh_from_db()
+    assert user.profile.name == "Jane Q. Doe"

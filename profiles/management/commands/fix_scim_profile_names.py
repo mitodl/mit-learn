@@ -66,7 +66,8 @@ def fix_profile_names():
                 to_update.append(profile)
             else:
                 skipped_ids.append(profile.pk)
-        fixed += Profile.objects.bulk_update(to_update, ["name"])
+        # filtered again at write time, so a name SCIM fixed meanwhile is kept
+        fixed += _profiles_with_scim_name_dicts().bulk_update(to_update, ["name"])
     return fixed, skipped_ids
 
 
