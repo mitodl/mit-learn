@@ -177,7 +177,7 @@ const ContractKpiCards: React.FC<{
                 subLabel={
                   seatLimit
                     ? `${formatCount(row.seats_consumed)} of ${formatCount(seatLimit)} seats`
-                    : `${formatCount(row.seats_consumed)} seats used`
+                    : null
                 }
                 value={seatLimit ? row.seat_utilization_pct : "No cap"}
                 format={formatPercent}
