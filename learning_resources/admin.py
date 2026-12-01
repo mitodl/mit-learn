@@ -8,7 +8,9 @@ from django.contrib.admin.widgets import AdminTextareaWidget
 from django.contrib.auth import get_permission_codename
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.forms import SimpleArrayField
-from django.urls import reverse
+from django.core.exceptions import PermissionDenied
+from django.http import Http404, JsonResponse
+from django.urls import path, reverse
 from django.utils.html import format_html
 
 from learning_resources import constants, models
@@ -445,10 +447,53 @@ class LearningResourceAdmin(admin.ModelAdmin):
         VideoPlaylistInline,
     ]
     autocomplete_fields = ("topics",)
+    change_form_template = "admin/learning_resources/learningresource/change_form.html"
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.for_serialization()
+
+    def get_urls(self):
+        """Add the context document endpoint to the resource admin's URLs."""
+        info = self.opts.app_label, self.opts.model_name
+        return [
+            path(
+                "<int:object_id>/context-document/",
+                self.admin_site.admin_view(self.context_document_view),
+                name="{}_{}_context_document".format(*info),
+            ),
+            *super().get_urls(),
+        ]
+
+    def context_document_view(self, request, object_id):
+        """Return the document vector search embeds for this resource.
+
+        Built the same way the embedding task builds it -- from the search
+        serialization of the resource -- so what an admin sees is what hybrid
+        search matched against (as of the resource's current data).
+        """
+        from learning_resources_search.serializers import (
+            serialize_bulk_learning_resources,
+        )
+        from vector_search.utils import (
+            _learning_resource_embedding_context,
+            _metadata_serializer_context,
+        )
+
+        obj = self.get_object(request, object_id)
+        if obj is None:
+            raise Http404
+        if not self.has_view_permission(request, obj):
+            raise PermissionDenied
+        serialized = next(iter(serialize_bulk_learning_resources([obj.id])), None)
+        context = (
+            _learning_resource_embedding_context(
+                serialized, _metadata_serializer_context()
+            )
+            if serialized is not None
+            else None
+        )
+        return JsonResponse({"context": context})
 
     def get_search_results(self, request, queryset, search_term):
         """Match a bare primary key as well as the `search_fields`.

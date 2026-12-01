@@ -1,5 +1,7 @@
 """Tests for learning_resources admin"""
 
+import warnings
+
 import pytest
 from django.contrib.admin.sites import site
 from django.contrib.admin.widgets import AdminTextareaWidget
@@ -8,6 +10,7 @@ from django.db import connection
 from django.test import RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.deprecation import RemovedInDjango60Warning
 
 from learning_resources.admin import (
     CredentialMetadataAdmin,
@@ -477,3 +480,111 @@ def test_profile_claim_change_page_evidence_query_count(admin_client):
 
     assert len(three) == len(one)
     assert not any('"learning_resources_contentfile"."content"' in sql for sql in three)
+
+
+@pytest.mark.django_db
+# The change page's run inline queries per row; that is the page, not the button.
+@pytest.mark.skip_nplusone_check
+def test_resource_change_view_has_context_document_button(admin_client):
+    """A resource's change page links to its context document"""
+    resource = LearningResourceFactory.create()
+    url = reverse(
+        "admin:learning_resources_learningresource_context_document",
+        args=(resource.id,),
+    )
+
+    # The resource form's URLFields predate Django's https default; that warning
+    # is about the form, not this button.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RemovedInDjango60Warning)
+        resp = admin_client.get(
+            reverse(
+                "admin:learning_resources_learningresource_change", args=(resource.id,)
+            )
+        )
+
+    assert resp.status_code == 200
+    assert url.encode() in resp.content
+    assert b"View context document" in resp.content
+
+
+@pytest.mark.django_db
+def test_resource_context_document_returns_embedding_context(admin_client, mocker):
+    """The context document is the embedding context of the serialized resource"""
+    resource = LearningResourceFactory.create()
+    mock_context = mocker.patch(
+        "vector_search.utils._learning_resource_embedding_context",
+        return_value="# A title\n\nSome **markdown**",
+    )
+
+    resp = admin_client.get(
+        reverse(
+            "admin:learning_resources_learningresource_context_document",
+            args=(resource.id,),
+        )
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"context": "# A title\n\nSome **markdown**"}
+    serialized = mock_context.call_args.args[0]
+    assert serialized["id"] == resource.id
+
+
+@pytest.fixture
+def dummy_dense_encoder(settings):
+    """Use the dummy encoder, and keep it out of dense_encoder's cache"""
+    from vector_search.encoders.utils import dense_encoder
+
+    settings.QDRANT_ENCODER = "vector_search.conftest.DummyEmbedEncoder"
+    settings.QDRANT_DENSE_MODEL = None
+    settings.LITELLM_TOKEN_ENCODING_NAME = None
+    dense_encoder.cache_clear()
+    yield
+    dense_encoder.cache_clear()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("dummy_dense_encoder")
+def test_resource_context_document_renders_unmocked(admin_client):
+    """The context document is built end to end for a real resource"""
+    resource = LearningResourceFactory.create(title="Unmistakable Title")
+
+    resp = admin_client.get(
+        reverse(
+            "admin:learning_resources_learningresource_context_document",
+            args=(resource.id,),
+        )
+    )
+
+    assert resp.status_code == 200
+    assert "Unmistakable Title" in resp.json()["context"]
+
+
+@pytest.mark.django_db
+def test_resource_context_document_requires_staff(client, user):
+    """A non-staff user cannot read a resource's context document"""
+    resource = LearningResourceFactory.create()
+    client.force_login(user)
+
+    resp = client.get(
+        reverse(
+            "admin:learning_resources_learningresource_context_document",
+            args=(resource.id,),
+        )
+    )
+
+    assert resp.status_code == 302
+    assert "/login/" in resp.url
+
+
+@pytest.mark.django_db
+def test_resource_context_document_404s_for_missing_resource(admin_client):
+    """An unknown resource id is a 404"""
+    resp = admin_client.get(
+        reverse(
+            "admin:learning_resources_learningresource_context_document",
+            args=(999999,),
+        )
+    )
+
+    assert resp.status_code == 404
