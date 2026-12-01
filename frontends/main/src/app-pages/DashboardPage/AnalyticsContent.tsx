@@ -3,40 +3,24 @@
 import React from "react"
 import Image from "next/image"
 import Link from "next/link"
-import {
-  keepPreviousData,
-  useQuery,
-  type UseQueryOptions,
-} from "@tanstack/react-query"
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query"
 import type { AxiosError } from "axios"
-import { useFeatureFlagEnabled } from "posthog-js/react"
 import { Skeleton, Stack, styled, Typography } from "ol-components"
-import { ButtonLink } from "@mitodl/smoot-design"
 import { managerOrganizationQueries } from "api/mitxonline-hooks/organizations"
-import {
-  analyticsContractQueries,
-  analyticsOrganizationQueries,
-} from "api/analytics-hooks/organizations"
-import type {
-  ContentEngagementDepth,
-  ContractContentEngagementDepth,
-  ContractMonthlyEngagementTrend,
-  ContractUtilization,
-  EnrollmentCompletionFunnel,
-  MonthlyEngagementTrend,
-  OrgAnalyticsResponse,
-} from "api/analytics-hooks/organizations"
+import { analyticsContractQueries } from "api/analytics-hooks/organizations"
 import { isAnalyticsConfigured } from "api/runtime"
 import { matchOrganizationBySlug } from "@/common/utils"
-import { ForbiddenError } from "@/common/errors"
+import { isAnalyticsNotLoaded } from "@/common/errors"
 import { FeatureFlags } from "@/common/feature_flags"
-import { useFeatureFlagsLoaded } from "@/common/useFeatureFlagsLoaded"
 import {
-  contractAdminView,
+  completionStatusFilter,
+  CONTRACT_LEARNERS_STATUSES,
+  contractAnalyticsView,
   contractLearnersView,
-  organizationAnalyticsView,
 } from "@/common/urls"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { ErrorContent } from "../ErrorPage/ErrorPageTemplate"
+import ContractManagerNav from "@/components/ContractManagerNav/ContractManagerNav"
 import graduateLogo from "@/public/images/dashboard/graduate.png"
 import ContentEngagementTable from "./Analytics/ContentEngagementTable"
 import ContractKpiCards from "./Analytics/ContractKpiCards"
@@ -49,7 +33,7 @@ import SectionHeader from "./Analytics/SectionHeader"
 import SectionTruncation from "./Analytics/SectionTruncation"
 
 /**
- * Org-scoped B2B analytics, the reporting half of the org-manager dashboard
+ * Contract-scoped B2B analytics, the reporting half of the org-manager dashboard
  * whose other half is `ContractAdminPage` (seat administration). It reuses that
  * page's layout, header and table primitives so the two read as one product.
  *
@@ -76,28 +60,6 @@ const HeaderSection = styled.div(({ theme }) => ({
   [theme.breakpoints.down("md")]: {
     flexDirection: "column",
     alignItems: "flex-start",
-  },
-}))
-
-const HeaderActions = styled.div(({ theme }) => ({
-  display: "flex",
-  gap: "12px",
-  flexShrink: 0,
-  flexWrap: "wrap",
-  justifyContent: "flex-end",
-  "> a": {
-    whiteSpace: "nowrap",
-  },
-  [theme.breakpoints.down("md")]: {
-    width: "100%",
-    justifyContent: "flex-start",
-  },
-  [theme.breakpoints.down("sm")]: {
-    flexDirection: "column",
-    width: "100%",
-    "> a": {
-      width: "100%",
-    },
   },
 }))
 
@@ -150,6 +112,11 @@ const Notice = styled(Typography)(({ theme }) => ({
   padding: "24px",
 })) as typeof Typography
 
+const ContractLinks = styled.ul({
+  margin: "8px 0 0",
+  paddingLeft: "20px",
+})
+
 /**
  * What an em dash in place of a figure means, said once for the page.
  *
@@ -191,6 +158,8 @@ const PAGE_SIZE = 200
  */
 const MAX_PAGE_SIZE = 1000
 
+const LEARNER_COUNTS = ["all", ...CONTRACT_LEARNERS_STATUSES] as const
+
 type SectionKey = "utilization" | "trend" | "courses" | "content"
 
 /**
@@ -199,108 +168,26 @@ type SectionKey = "utilization" | "trend" | "courses" | "content"
  * 401 and 403, so a caller the analytics API rejects never reaches an
  * `isError` branch here at all — the error is thrown to the route's error
  * boundary, which is where every other page's access denial is handled too.
- * Only the remaining statuses (5xx, network) surface as `isError` below, and
- * those mean "could not load", not "not allowed".
+ * Only the remaining statuses surface as `isError` below. A 404 carrying a
+ * not-loaded code (`isAnalyticsNotLoaded`) means the warehouse has not picked
+ * up this org or contract yet; anything else (5xx, network) means "could not
+ * load", not "not allowed".
  */
 const isForbidden = (error: unknown) => {
   const status = (error as AxiosError | null)?.response?.status
   return status === 401 || status === 403
 }
 
-/**
- * One section's query options, with the row type pinned but the query key
- * widened. Org- and contract-scoped factories build keys of different lengths;
- * this is what lets a single `useQuery` call accept either.
- */
-type SectionQuery<RowT> = (page: {
-  limit: number
-}) => UseQueryOptions<OrgAnalyticsResponse<RowT>, Error>
-
-type SectionQueries = {
-  utilization: SectionQuery<ContractUtilization>
-  trend: SectionQuery<MonthlyEngagementTrend>
-  courses: SectionQuery<EnrollmentCompletionFunnel>
-  content: SectionQuery<ContentEngagementDepth>
-}
-
-/**
- * Widens only a factory's query-key type param, leaving its row type checked
- * against `SectionQueries`. Same trade `erase` makes in
- * `hooks/organizations/queries.test.ts`, narrowed to the key alone: wiring a
- * section to a factory whose row type doesn't match still fails to compile.
- */
-const eraseKey = <RowT,>(
-  // Nothing here reads the query key; only the row type above is meant to
-  // stay checked against `SectionQueries`.
-  factory: (page: { limit: number }) => UseQueryOptions<
-    OrgAnalyticsResponse<RowT>,
-    Error,
-    OrgAnalyticsResponse<RowT>,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    any
-  >,
-): SectionQuery<RowT> => factory
-
-/**
- * `analyticsContractQueries.engagementTrend` returns
- * `ContractMonthlyEngagementTrend` -- the same columns as
- * `MonthlyEngagementTrend` plus the contract identity -- rather than
- * `MonthlyEngagementTrend` itself, the one section where the org- and
- * contract-scoped factories disagree on row type. `eraseKey` can't bridge
- * that the way it does for the other three sections: `UseQueryOptions` uses
- * the row type contravariantly in `select`, so a superset row type isn't
- * assignable through generics alone. `EngagementTrendChart` only reads the
- * shared columns, so erasing it here is safe.
- */
-const eraseContractTrendRow = (
-  // Nothing here reads the query key.
-  factory: (page: { limit: number }) => UseQueryOptions<
-    OrgAnalyticsResponse<ContractMonthlyEngagementTrend>,
-    Error,
-    OrgAnalyticsResponse<ContractMonthlyEngagementTrend>,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    any
-  >,
-): SectionQuery<MonthlyEngagementTrend> =>
-  factory as unknown as SectionQuery<MonthlyEngagementTrend>
-
-/**
- * Same trade as `eraseContractTrendRow`, for the one other section where the
- * contract-scoped row (`ContractContentEngagementDepth`) is a superset of the
- * org-scoped one: it adds the contract identity that `ContentEngagementTable`
- * never reads.
- */
-const eraseContractContentRow = (
-  // Nothing here reads the query key.
-  factory: (page: { limit: number }) => UseQueryOptions<
-    OrgAnalyticsResponse<ContractContentEngagementDepth>,
-    Error,
-    OrgAnalyticsResponse<ContractContentEngagementDepth>,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    any
-  >,
-): SectionQuery<ContentEngagementDepth> =>
-  factory as unknown as SectionQuery<ContentEngagementDepth>
-
-type AnalyticsContentInternalProps = {
+type AnalyticsContentProps = {
   orgSlug: string
-  /**
-   * When present, the page is scoped to one contract: the same four sections,
-   * narrowed. Absent, it stays org-wide. Both routes render this component.
-   */
-  contractSlug?: string
+  contractSlug: string
 }
 
-const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
+const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
   orgSlug,
   contractSlug,
 }) => {
-  const managerDashboardFlag = useFeatureFlagEnabled(
-    FeatureFlags.B2BContractManagerDashboard,
-  )
-  const learnerAnalyticsFlag = useFeatureFlagEnabled(
-    FeatureFlags.B2BLearnerAnalytics,
-  )
+  const learnerAnalyticsFlag = useFeatureFlag(FeatureFlags.B2BLearnerAnalytics)
   const {
     data: managerOrgs,
     isLoading: isLoadingOrgs,
@@ -318,21 +205,19 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
   // MITx Online's contract id, resolved from the slug the route carries -- the
   // same lookup ContractAdminPage does. The analytics API filters on this id,
   // never on the slug, and never on the warehouse's `contract_pk` surrogate.
-  const contract = contractSlug
-    ? org?.contracts.find((c) => c.slug === contractSlug)
-    : undefined
-  const contractId = contract ? String(contract.id) : null
+  const contract = org?.contracts.find((c) => c.slug === contractSlug)
+  const contractId = contract?.id ?? null
   // A contract route whose slug matches nothing in this org is as unavailable
   // as a missing org UUID: better an empty state than a request with
   // `undefined` in the path, which the API would answer with a 403 for a
   // contract that simply does not exist.
   const analyticsAvailable =
-    isAnalyticsConfigured() && !!orgUuid && (!contractSlug || !!contractId)
+    isAnalyticsConfigured() && !!orgUuid && !!contractId
   // The narrower case of the above: the org itself is fine, only the
   // contract slug doesn't resolve (a stale or mistyped link). Kept distinct
   // from `analyticsAvailable` so the notice can point at the broken link
   // instead of telling a manager on a perfectly valid org to contact support.
-  const contractUnresolved = !!contractSlug && !!orgUuid && !contractId
+  const contractUnresolved = !!orgUuid && !contractId
 
   // Per-section page size. Raised only by that section's "Show all", so
   // expanding a truncated course table never refetches the other three.
@@ -353,112 +238,102 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
   // back to its skeleton, which is exactly what the option was there to prevent.
   // It behaves as documented on `useQuery` (as it does on ContractAdminPage).
   // The count is fixed and the order never changes, so this is hook-safe.
-  //
-  // Org- and contract-scoped queries return the identical envelope and row
-  // shapes, so the scope is chosen once here and nothing below this line
-  // changes with it. The hook count and order stay fixed either way.
-  //
-  // The `eraseKey` wrap on each factory is load-bearing. The two branches
-  // build query keys of different lengths (contract keys carry two more
-  // segments) and `queryOptions` is invariant in the key type, so the
-  // inferred union leaves `useQuery` unable to pick an overload. Widening
-  // just the key -- rather than the whole options object -- keeps each
-  // section's row type checked against `SectionQueries`.
-  const scoped = React.useMemo(() => {
-    const orgId = orgUuid ?? ""
-    return contractId
-      ? {
-          utilization: eraseKey<ContractUtilization>((page) =>
-            analyticsContractQueries.contractUtilization(
-              orgId,
-              contractId,
-              page,
-            ),
-          ),
-          trend: eraseContractTrendRow((page) =>
-            analyticsContractQueries.engagementTrend(orgId, contractId, page),
-          ),
-          courses: eraseKey<EnrollmentCompletionFunnel>((page) =>
-            analyticsContractQueries.enrollmentFunnel(orgId, contractId, page),
-          ),
-          content: eraseContractContentRow((page) =>
-            analyticsContractQueries.contentEngagement(orgId, contractId, page),
-          ),
-        }
-      : {
-          utilization: eraseKey<ContractUtilization>((page) =>
-            analyticsOrganizationQueries.contractUtilization(orgId, page),
-          ),
-          trend: eraseKey<MonthlyEngagementTrend>((page) =>
-            analyticsOrganizationQueries.engagementTrend(orgId, page),
-          ),
-          courses: eraseKey<EnrollmentCompletionFunnel>((page) =>
-            analyticsOrganizationQueries.enrollmentFunnel(orgId, page),
-          ),
-          content: eraseKey<ContentEngagementDepth>((page) =>
-            analyticsOrganizationQueries.contentEngagement(orgId, page),
-          ),
-        }
-  }, [orgUuid, contractId]) satisfies SectionQueries
 
   const utilization = useQuery({
-    ...scoped.utilization({ limit: limits.utilization }),
+    ...analyticsContractQueries.contractUtilization(
+      orgUuid ?? "",
+      contractId ?? 0,
+      {
+        limit: limits.utilization,
+      },
+    ),
     enabled: analyticsAvailable,
     placeholderData: keepPreviousData,
   })
   const trend = useQuery({
-    ...scoped.trend({ limit: limits.trend }),
+    ...analyticsContractQueries.engagementTrend(
+      orgUuid ?? "",
+      contractId ?? 0,
+      {
+        limit: limits.trend,
+      },
+    ),
     enabled: analyticsAvailable,
     placeholderData: keepPreviousData,
   })
   const courses = useQuery({
-    ...scoped.courses({ limit: limits.courses }),
+    ...analyticsContractQueries.enrollmentFunnel(
+      orgUuid ?? "",
+      contractId ?? 0,
+      {
+        limit: limits.courses,
+      },
+    ),
     enabled: analyticsAvailable,
     placeholderData: keepPreviousData,
   })
   const content = useQuery({
-    ...scoped.content({ limit: limits.content }),
+    ...analyticsContractQueries.contentEngagement(
+      orgUuid ?? "",
+      contractId ?? 0,
+      {
+        limit: limits.content,
+      },
+    ),
     enabled: analyticsAvailable,
     placeholderData: keepPreviousData,
   })
 
   /**
-   * `learnerProgress` has no org-wide equivalent (see `analytics/types.ts`'s
-   * header comment and `ContractLearnersPage.tsx`'s), so this section only
-   * renders when a contract is in view — the same reason the "Learner
-   * analytics" header link above is hidden on the org-wide aggregate page.
-   * It is gated on `B2BLearnerAnalytics` for the same reason that link is:
-   * every tile links to the learner directory, which throws `ForbiddenError`
-   * without the flag.
-   * One row is enough: only `total_count`, `outcomes_withheld_count` and
-   * `completion_status_counts` are read, the same trick
-   * `ContractLearnersPage.tsx`'s own `totalQuery` uses.
-   * `include_inactive` is deliberately left unset (server default: active
-   * enrollments only) — a deactivated or refunded seat isn't "enrolled" to a
-   * manager, and counting it here would disagree with every other seat/
-   * utilization figure on this page.
+   * The Learner progress section's counts, gated on `B2BLearnerAnalytics` for
+   * the same reason the contract nav's Learners link is: every tile links to
+   * the Learners page, which throws `ForbiddenError` without the flag.
+   *
+   * A learner counts under each status they have in any module, which is what
+   * a tile's link shows by selecting every module. `completion_status` leaves
+   * out learners who haven't consented to share their progress. The `all`
+   * query also supplies the section's freshness and decides whether Needs
+   * attention is shown.
    */
-  const learnerProgress = useQuery({
-    ...analyticsContractQueries.learnerProgress(
-      orgUuid ?? "",
-      contractId ?? "",
-      { limit: 1 },
-    ),
-    enabled: analyticsAvailable && !!contractId && !!learnerAnalyticsFlag,
-    placeholderData: keepPreviousData,
+  const learnerCounts = useQueries({
+    queries: LEARNER_COUNTS.map((key) => ({
+      ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
+        limit: 1,
+        offset: 0,
+        completion_status: completionStatusFilter(
+          key === "all" ? undefined : key,
+        ),
+      }),
+      enabled: analyticsAvailable && !!contractId && !!learnerAnalyticsFlag,
+      placeholderData: keepPreviousData,
+    })),
+    combine: (results) => ({
+      counts: Object.fromEntries(
+        LEARNER_COUNTS.map((key, index) => [
+          key,
+          results[index].data?.total_count ?? 0,
+        ]),
+      ) as Record<(typeof LEARNER_COUNTS)[number], number>,
+      asOf: results[LEARNER_COUNTS.indexOf("all")].data?.as_of,
+      isPending: results.some((result) => result.isPending),
+      isError: results.some((result) => result.isError),
+      error: results.find((result) => result.error)?.error ?? null,
+    }),
   })
 
   /**
-   * The card renders only beside a populated distribution (see
-   * `LearnerProgressCard`'s empty and error states), so it waits for one.
+   * The same request the card's link makes on the Learners page, so the count
+   * matches the list it opens. Requested and shown only when a learner who
+   * shared their progress is counted: members with no enrollment can't match it,
+   * and a disabled query would leave the card loading.
    */
-  const showsNeedsAttention =
-    learnerProgress.isSuccess &&
-    !!learnerProgress.data.total_count &&
-    !!learnerProgress.data.completion_status_counts
   const needsAttention = useQuery({
-    ...analyticsContractQueries.needsAttention(orgUuid ?? "", contractId ?? ""),
-    enabled: showsNeedsAttention,
+    ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
+      limit: 1,
+      offset: 0,
+      needs_attention: true,
+    }),
+    enabled: learnerCounts.counts.all > 0,
   })
 
   /**
@@ -518,65 +393,59 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
     return <ErrorContent title="Access denied" timSays="403" />
   }
 
-  // On a contract-scoped page this must be the contract being viewed, not the
-  // org's first one, or "Manage seats" silently sends the manager to a
-  // different contract's admin page. And when that contract fails to
-  // resolve, it must stay undefined rather than falling back to the org's
-  // first contract, or the unresolved-link notice renders a "Manage seats"
-  // button pointing at an unrelated contract.
-  const manageSeatsSlug = contractSlug ? contract?.slug : org.contracts[0]?.slug
-
   const header = (
-    <HeaderSection>
-      <OrgDetailsContainer>
-        <ImageContainer>
-          <Image width={60} height={60} src={org.logo ?? graduateLogo} alt="" />
-        </ImageContainer>
-        <div>
-          <OrgName component="h1">{org.name}</OrgName>
-          <PageSubtitle>
-            {contract ? `Analytics · ${contract.name}` : "Analytics"}
-          </PageSubtitle>
-        </div>
-      </OrgDetailsContainer>
-      {((contract && learnerAnalyticsFlag) ||
-        (manageSeatsSlug && managerDashboardFlag)) && (
-        <HeaderActions>
-          {contract && learnerAnalyticsFlag ? (
-            <ButtonLink
-              size="small"
-              variant="bordered"
-              href={contractLearnersView(orgSlug, contract.slug)}
-            >
-              Learner analytics
-            </ButtonLink>
-          ) : null}
-          {manageSeatsSlug && managerDashboardFlag ? (
-            <ButtonLink
-              size="small"
-              variant="bordered"
-              href={contractAdminView(orgSlug, manageSeatsSlug)}
-            >
-              Manage seats
-            </ButtonLink>
-          ) : null}
-        </HeaderActions>
-      )}
-    </HeaderSection>
+    <>
+      <HeaderSection>
+        <OrgDetailsContainer>
+          <ImageContainer>
+            <Image
+              width={60}
+              height={60}
+              src={org.logo ?? graduateLogo}
+              alt=""
+            />
+          </ImageContainer>
+          <div>
+            <OrgName component="h1">{org.name}</OrgName>
+            <PageSubtitle>
+              {contract ? `Analytics · ${contract.name}` : "Analytics"}
+            </PageSubtitle>
+          </div>
+        </OrgDetailsContainer>
+      </HeaderSection>
+      {contract ? (
+        <ContractManagerNav
+          orgSlug={orgSlug}
+          contractSlug={contract.slug}
+          current="analytics"
+        />
+      ) : null}
+    </>
   )
 
   if (!analyticsAvailable) {
     return (
       <Stack gap="24px">
         {header}
-        <Notice>
+        <Notice component="div">
           {contractUnresolved ? (
             <>
-              This contract link could not be found for {org.name}. Try{" "}
-              <Link href={organizationAnalyticsView(orgSlug)}>
-                organization-wide analytics
-              </Link>{" "}
-              instead.
+              This contract link could not be found for {org.name}.
+              {org.contracts.length ? (
+                <>
+                  {" "}
+                  Choose one of its contracts:
+                  <ContractLinks>
+                    {org.contracts.map((c) => (
+                      <li key={c.id}>
+                        <Link href={contractAnalyticsView(orgSlug, c.slug)}>
+                          {c.name}
+                        </Link>
+                      </li>
+                    ))}
+                  </ContractLinks>
+                </>
+              ) : null}
             </>
           ) : isAnalyticsConfigured() ? (
             // The org record has no Keycloak organization UUID, which is
@@ -590,7 +459,25 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
     )
   }
 
-  const failed = [utilization, trend, courses, content, learnerProgress].some(
+  // Every section reads the same contract, so the first to come back
+  // "not loaded" speaks for the page. Rendering four empty sections and a
+  // failure notice instead would tell a manager something broke.
+  const notLoaded = [utilization, trend, courses, content, learnerCounts].some(
+    (query) => isAnalyticsNotLoaded(query.error),
+  )
+  if (notLoaded) {
+    return (
+      <Stack gap="24px">
+        {header}
+        <Notice>
+          Analytics for {contract?.name} will be available once its data has
+          been loaded. Please check back later.
+        </Notice>
+      </Stack>
+    )
+  }
+
+  const failed = [utilization, trend, courses, content, learnerCounts].some(
     (query) => query.isError,
   )
 
@@ -628,29 +515,28 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
           <SectionHeader
             title="Learner progress"
             description="Where this contract's learners stand across every active enrollment."
-            asOf={learnerProgress.data?.as_of}
-            isLoading={learnerProgress.isPending}
-            isError={learnerProgress.isError}
+            asOf={learnerCounts.asOf}
+            isLoading={learnerCounts.isPending}
+            isError={learnerCounts.isError}
           />
           <LearnerProgressCard
-            totalCount={learnerProgress.data?.total_count}
-            withheldCount={learnerProgress.data?.outcomes_withheld_count}
-            statusCounts={learnerProgress.data?.completion_status_counts}
-            isLoading={learnerProgress.isPending}
-            isError={learnerProgress.isError}
+            learnerCounts={learnerCounts.counts}
+            isLoading={learnerCounts.isPending}
+            isError={learnerCounts.isError}
             learnersHref={(status) =>
               contractLearnersView(orgSlug, contract.slug, { status })
             }
             aside={
-              <NeedsAttentionCard
-                row={needsAttention.data?.data[0]}
-                isLoading={needsAttention.isPending}
-                isError={needsAttention.isError}
-                enrollmentCount={learnerProgress.data?.needs_attention_count}
-                learnersHref={contractLearnersView(orgSlug, contract.slug, {
-                  needsAttention: true,
-                })}
-              />
+              learnerCounts.counts.all > 0 ? (
+                <NeedsAttentionCard
+                  count={needsAttention.data?.total_count}
+                  isLoading={needsAttention.isPending}
+                  isError={needsAttention.isError}
+                  learnersHref={contractLearnersView(orgSlug, contract.slug, {
+                    needsAttention: true,
+                  })}
+                />
+              ) : null
             }
           />
         </Section>
@@ -659,7 +545,7 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
       <Section>
         <SectionHeader
           title="Course performance"
-          description="Enrollment, activity and completion for each course run."
+          description="Enrollment, activity and certification for each course run."
           asOf={courses.data?.as_of}
           isLoading={courses.isPending}
           isError={courses.isError}
@@ -704,33 +590,6 @@ const AnalyticsContentInternal: React.FC<AnalyticsContentInternalProps> = ({
         {truncation(trend, "trend")}
       </Section>
     </Stack>
-  )
-}
-
-type AnalyticsContentProps = {
-  orgSlug: string
-  contractSlug?: string
-}
-
-const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
-  orgSlug,
-  contractSlug,
-}) => {
-  const flagEnabled = useFeatureFlagEnabled(FeatureFlags.B2BAnalyticsDashboard)
-  const flagsLoaded = useFeatureFlagsLoaded()
-
-  // The whole page is behind the flag, so wait for the real value rather than
-  // 403-ing on a bootstrapped `false` — same reasoning as ContractAdminPage.
-  if (!flagsLoaded) {
-    return <Skeleton width="100%" height="128px" />
-  }
-
-  if (!flagEnabled) {
-    throw new ForbiddenError("Not enabled.")
-  }
-
-  return (
-    <AnalyticsContentInternal orgSlug={orgSlug} contractSlug={contractSlug} />
   )
 }
 

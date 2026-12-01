@@ -2,6 +2,7 @@
 
 import logging
 import tarfile
+from collections.abc import Collection
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,10 +45,7 @@ def normalize_run_id(etl_source: str, run_id: str) -> str:
     Returns:
         str: The normalized run_id
     """
-    if etl_source == ETLSource.mit_edx.name:
-        normalized = run_id.replace("-", ".").replace("+", ".").lower()
-        return normalized.removeprefix("course.v1:")
-    elif etl_source == ETLSource.oll.name:
+    if etl_source == ETLSource.oll.name:
         normalized = (
             run_id.replace("-", ".").replace("_", ".").replace("+", ".").lower()
         )
@@ -123,13 +121,14 @@ def build_run_lookup(
     return lookup
 
 
-def process_course_archive(
+def process_course_archive(  # noqa: PLR0913
     bucket,
     key: str,
     run: LearningResourceRun,
     *,
     overwrite: bool = False,
     overwrite_units: bool = False,
+    ocr_pdfs: bool = False,
 ) -> bool:
     """
     Download and process a course archive from S3, skipping the download
@@ -142,6 +141,7 @@ def process_course_archive(
         overwrite(bool): Whether to overwrite existing content files
         overwrite_units(bool): Whether to rebuild the run's units from an
             unchanged archive, without reloading its content files
+        ocr_pdfs(bool): Reload the archive, re-extracting its PDFs with LLM OCR
 
     Returns:
         bool: False if skipped via matching archive_key, True otherwise
@@ -153,7 +153,7 @@ def process_course_archive(
     stale_run = (
         bool(run.checksum) and not run.content_files.filter(published=True).exists()
     )
-    reload = overwrite or stale_run
+    reload = overwrite or stale_run or ocr_pdfs
 
     if run.archive_key == key and not reload and not overwrite_units:
         log.debug("Archive key unchanged for %s, skipping download", key)
@@ -176,17 +176,20 @@ def process_course_archive(
             if overwrite_units:
                 rebuild_course_units(course_tarpath, run)
             return True
-        load_course_archive(course_tarpath, key, run, checksum, overwrite=overwrite)
+        load_course_archive(
+            course_tarpath, key, run, checksum, overwrite=overwrite, ocr_pdfs=ocr_pdfs
+        )
     return True
 
 
-def load_course_archive(
+def load_course_archive(  # noqa: PLR0913
     course_tarpath: Path,
     key: str,
     run: LearningResourceRun,
     checksum: str,
     *,
     overwrite: bool,
+    ocr_pdfs: bool = False,
 ):
     """
     Load a downloaded course archive's content files and units, recording the
@@ -198,13 +201,18 @@ def load_course_archive(
         run(LearningResourceRun): The run to load
         checksum(str): The archive's checksum
         overwrite(bool): Whether to overwrite existing content files
+        ocr_pdfs(bool): Whether to re-extract the archive's PDFs with LLM OCR
     """
     try:
         with unpacked_course_archive(course_tarpath, run) as archive:
             failed_keys = []
             content_files_data = iter(
                 transform_content_files(
-                    archive, run, overwrite=overwrite, failed_keys=failed_keys
+                    archive,
+                    run,
+                    overwrite=overwrite,
+                    failed_keys=failed_keys,
+                    ocr_pdfs=ocr_pdfs,
                 )
             )
             first = next(content_files_data, None)
@@ -225,7 +233,7 @@ def load_course_archive(
                 run, chain([first], content_files_data), failed_keys=failed_keys
             )
             if content_files_ids:
-                load_archive_units(archive, run, key)
+                load_archive_units(archive, run, key, failed_keys=failed_keys)
                 run.checksum = checksum
                 run.archive_key = key
                 run.save(update_fields=["checksum", "archive_key"])
@@ -233,7 +241,13 @@ def load_course_archive(
         log.exception("Error ingesting OLX content data for %s", key)
 
 
-def load_archive_units(archive: OlxArchive, run: LearningResourceRun, key: str):
+def load_archive_units(
+    archive: OlxArchive,
+    run: LearningResourceRun,
+    key: str,
+    *,
+    failed_keys: Collection[str] = (),
+):
     """
     Load a run's units from its unpacked archive, after its content files. A
     failure is logged rather than raised: the same archive fails the same way
@@ -245,6 +259,8 @@ def load_archive_units(archive: OlxArchive, run: LearningResourceRun, key: str):
         archive(OlxArchive): The run's unpacked course archive
         run(LearningResourceRun): The run whose units to load
         key(str): S3 object key for the course archive
+        failed_keys(collection of str): keys of the run's files whose text
+            failed to extract, so a unit dropped only for them is kept
     """
     units = []
     try:
@@ -252,7 +268,7 @@ def load_archive_units(archive: OlxArchive, run: LearningResourceRun, key: str):
     except Exception:
         log.exception("Units not built for run %s from %s", run.run_id, key)
     try:
-        load_course_units(run, units)
+        load_course_units(run, units, failed_keys=failed_keys)
     except Exception:
         log.exception("Units not loaded for run %s from %s", run.run_id, key)
 
@@ -340,9 +356,7 @@ def trigger_resource_etl(etl_source):
         log.info("ETL already triggered recently for %s, skipping", etl_source)
         return
     try:
-        if etl_source == ETLSource.mit_edx.name:
-            tasks.get_mit_edx_data.apply_async()
-        elif etl_source == ETLSource.mitxonline.name:
+        if etl_source == ETLSource.mitxonline.name:
             tasks.get_mitxonline_data.apply_async()
         elif etl_source == ETLSource.xpro.name:
             tasks.get_xpro_data.apply_async()
@@ -410,7 +424,7 @@ def run_for_edx_archive(etl_source: str, archive_filename: str):
     ).filter(
         Q(learning_resource__published=True) | Q(learning_resource__test_mode=True)
     )
-    if etl_source in (ETLSource.mit_edx.name, ETLSource.oll.name):
+    if etl_source == ETLSource.oll.name:
         runs = runs.filter(run_id__iregex=normalized_run_id)
     else:
         runs = runs.filter(run_id=normalized_run_id)
@@ -420,13 +434,14 @@ def run_for_edx_archive(etl_source: str, archive_filename: str):
     return runs.order_by("-published", "id").first()
 
 
-def sync_edx_course_files(
+def sync_edx_course_files(  # noqa: PLR0913
     etl_source: str,
     ids: list[int],
     keys: list[str],
     *,
     overwrite: bool = False,
     overwrite_units: bool = False,
+    ocr_pdfs: bool = False,
 ):
     """
     Sync all edx course run files for a list of course ids to database
@@ -437,6 +452,7 @@ def sync_edx_course_files(
         keys(list[str]): list of S3 archive keys to search through
         overwrite(bool): Whether to overwrite existing content files
         overwrite_units(bool): Whether to rebuild units from unchanged archives
+        ocr_pdfs(bool): Whether to re-extract PDFs with LLM OCR
     """
     bucket = get_bucket_by_name(settings.COURSE_ARCHIVE_BUCKET_NAME)
     run_lookup = build_run_lookup(etl_source, ids)
@@ -456,7 +472,12 @@ def sync_edx_course_files(
         # legacy unpublished runs can share an archive id with the current run
         run = max(matching_runs, key=lambda r: r.published)
         if process_course_archive(
-            bucket, key, run, overwrite=overwrite, overwrite_units=overwrite_units
+            bucket,
+            key,
+            run,
+            overwrite=overwrite,
+            overwrite_units=overwrite_units,
+            ocr_pdfs=ocr_pdfs,
         ):
             processed += 1
         else:
@@ -473,8 +494,9 @@ def unpublish_excluded_content_files(
     etl_source: str, ids: list[int], keys: list[str], *, dry_run: bool = False
 ) -> list[dict]:
     """
-    Unpublish (and deindex) content files the course does not use and set the
-    release date of the rest, for the runs matching the given archive keys,
+    Unpublish (and deindex) content files the course does not use, and a
+    video's transcripts besides the one ingested, and set the release date of
+    the rest, for the runs matching the given archive keys,
     without re-extracting anything. Unreleased files stay published but hidden.
 
     Args:

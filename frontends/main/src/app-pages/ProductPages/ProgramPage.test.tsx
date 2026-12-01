@@ -17,6 +17,7 @@ import type {
 } from "@mitodl/mitxonline-api-axios/v2"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import {
+  expectWindowNavigation,
   renderWithProviders,
   waitFor,
   screen,
@@ -33,18 +34,17 @@ import {
   withHubspotFormId,
 } from "./test-utils/stayUpdated"
 
-import { usePostHog } from "posthog-js/react"
 import invariant from "tiny-invariant"
 import { getIdsFromReqTree } from "@/common/mitxonline"
 import { faker } from "@faker-js/faker/locale/en"
 import { PostHogEvents } from "@/common/constants"
+import { capturePostHog } from "@/common/analytics/posthog"
 
-jest.mock("posthog-js/react")
-const mockCapture = jest.fn()
-jest.mocked(usePostHog).mockReturnValue(
-  // @ts-expect-error Not mocking all of posthog
-  { capture: mockCapture },
-)
+jest.mock("@/common/analytics/posthog", () => ({
+  capturePostHog: jest.fn(),
+  initPostHog: jest.fn(),
+}))
+const mockCapture = jest.mocked(capturePostHog)
 
 const makeProgram = factories.programs.program
 const makePage = factories.pages.programPageItem
@@ -850,8 +850,10 @@ describe("ProgramPage", () => {
     renderWithProviders(<ProgramPage readableId={program.readable_id} />)
 
     const course = courses[0]
-    const card = await screen.findByRole("heading", { name: course.title })
-    await user.click(card)
+    const link = await screen.findByRole("link", {
+      name: new RegExp(course.title),
+    })
+    await expectWindowNavigation(() => user.click(link))
 
     expect(mockCapture).toHaveBeenCalledWith(
       PostHogEvents.CourseCardClicked,
@@ -1110,6 +1112,60 @@ describe("ProgramPage", () => {
       expect(
         within(mixedPanel).queryByText("Complete 1 out of 2 courses."),
       ).not.toBeInTheDocument()
+    })
+
+    test("Shows a requirement group's description under its title", async () => {
+      const root = new RequirementTreeBuilder()
+      root.addOperator({ operator: "all_of", title: "Core" }).addCourse()
+      const container = root.addOperator({
+        operator: "min_number_of",
+        operator_value: "1",
+        title: "Tracks",
+      })
+      const track = container.addTrack({ title: "Policy" })
+      track.addOperator({ operator: "all_of", title: "Required" }).addCourse()
+      const electives = track.addOperator({
+        operator: "min_number_of",
+        operator_value: "1",
+        title: "Electives",
+        description: "Pick the one closest to your work.",
+      })
+      electives.addCourse()
+      electives.addCourse()
+      root
+        .addOperator({
+          operator: "all_of",
+          title: "Capstone",
+          description: "Unlocks after all required courses are complete",
+        })
+        .addCourse()
+      const program = makeProgram({ req_tree: root.serialize() })
+      const page = makePage({ program_details: program })
+      setupApis({ program, page })
+      renderWithProviders(<ProgramPage readableId={program.readable_id} />)
+
+      const section = await screen.findByRole("region", { name: "Courses" })
+      const capstoneNote = within(section).getByText(
+        "Unlocks after all required courses are complete",
+      )
+      expect(
+        within(section).getByRole("heading", { name: "Capstone" })
+          .nextElementSibling,
+      ).toBe(capstoneNote)
+
+      const panel = within(section).getByRole("tabpanel")
+      const electivesNote = within(panel).getByText(
+        "Pick the one closest to your work.",
+      )
+      expect(
+        within(panel).getByRole("heading", { name: /^Electives/ })
+          .nextElementSibling,
+      ).toBe(electivesNote)
+      // Groups without a description get no extra line.
+      expect(
+        within(section).getByRole("heading", { name: "Core" })
+          .nextElementSibling?.tagName,
+      ).not.toBe("P")
     })
   })
 })

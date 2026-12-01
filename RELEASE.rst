@@ -1,6 +1,282 @@
 Release Notes
 =============
 
+Version 0.89.2
+--------------
+
+- Reorder the Support page sections (#4399)
+- Show shorts playlists as a grid of vertical cards (#4376)
+- Order the B2B Monthly engagement table from most recent month to least (#4406)
+- Say how delivery assets send allow_mass_unpublish (#4293)
+- Show one column per course and list Not enrolled members on the B2B Learners page (#4380)
+- Add a command to set topic descriptions from the topic copy sheet (#4389)
+- Keep omitted test_mode courses out of the warehouse unpublish limit (#4365)
+- Count an edit to a published Canvas syllabus in the course checksum (#4385)
+- Remove the legacy OVS video ETL (#4384)
+- Update dependency katex to ^0.19.0 [SECURITY] (#4394)
+- Update dependency soupsieve to v4 [SECURITY] (#4355)
+
+Version 0.88.8
+--------------
+
+- Bump smoot-design to 6.43.0 for the Contact Us review and new-thread changes (#4392)
+- Show practice problems in the learning resource drawer and cards (#4381)
+
+Version 0.88.7
+--------------
+
+- Show vertical videos at their own aspect ratio (#4351)
+- Update educator page links and copy, hide Stay connected (#4363)
+- Ability to promote practice problems to searchable learning materials (#4329)
+- Don't offer Start on an archived run on dashboard cards (#4344)
+- Use the published API client instead of a checked-in copy (#4366)
+- Assert uv.lock stays on revision 5 (#4328)
+- Drop the columns left by the is_b2b and SEO override expand migrations (#4341)
+
+Version 0.88.5
+--------------
+
+- Update Support page copy and move initiatives to the end (#4364)
+- fix: leave prek out of the production image (#4360)
+- Show MITx Online enrollment and checkout messages on the dashboard (#4347)
+- update qdrant version (#4361)
+- Test more kinds of bad cta_link in the OVS webhook (#4224)
+- chore: add a 7-day npm release-age gate to Yarn (#4348)
+- Refuse to merge unreleased API clients, and add a branch-client script (#4359)
+- Clarify the B2B dashboard's Learner progress section and completion labels (#4349)
+- Bump smoot-design to 6.42.0 for Send request and Cancel on the ticket review (#4352)
+- Add the Support page at /support (#4338)
+- Sweep OVS playlists left published with no published video (#4239)
+- Add the extracted_content_files webhook (#4223)
+- Install local-dev's dev deps before the source copy (#4345)
+- Unpublish OVS playlists the webhook empties (#4225)
+- fix(users): set username to the lowercased email where it is something else (#4197)
+- Load a run's units from the warehouse with its content files (#4290)
+- units admin and api (#4339)
+
+Version 0.88.3
+--------------
+
+- Restyle the Cyber Sale banner and simplify its payload (#4357)
+- Update dependency opentelemetry-api to v1.45.2 [SECURITY] (#4354)
+- Upgrade Next.js to 16.4.6 for the 16.4.5 security fixes (#4346)
+- Update dependency oauthlib to v4.0.1 [SECURITY] (#4283)
+- Update dependency pyasn1 to v0.6.5 [SECURITY] (#4284)
+- Update dependency prek to v0.5.9 (#4280)
+
+Version 0.88.2
+--------------
+
+- List only published articles at /articles (#4320)
+- Run the warehouse catalog syncs when the data platform rebuilds their views (#4291)
+- Update the ETL cutover runbook for delivery sensors and RC rehearsals (#4292)
+- Queue a resource's search upsert only after its transaction commits (#4237)
+- Pin LITELLM_CUSTOM_PROVIDER in pytest.ini (#4343)
+
+Version 0.88.1
+--------------
+
+- Remove the external-schema write guard left over from Hightouch (#4302)
+- Hide dashboard details links to product pages that don't load (#4325)
+- Write profile notes to the learner's shared memory (#4326)
+- refactor and reduce complexity of learning_resources/converters/opendataloader_llm_converter.py (#4306)
+- Export the B2B Learners CSV in 100-learner pages (#4336)
+- Add the Cyber Sale banner on MIT Learn (#4332)
+- Find the option by text in the 51-module ContractLearnersPage test (#4337)
+- Bump smoot-design to 6.41.0 for the Contact Us escalation button (#4333)
+
+Version 0.88.0
+--------------
+
+- handle large units (#4297)
+- Put Modules before Status on the B2B Learners page, and disable Status until a module is selected (#4318)
+- Remove the search-ai-overview feature flag (#4321)
+- Remove the account-management and program-letters PostHog flags (#4324)
+- Remove brotli uv exclude-newer override (#4314)
+- Replace the website content draft filter with ?status (#4313)
+- Remove the arithmix and hacksnack feature flags (#4322)
+- Remove the b2b-contract-manager-dashboard, b2b-analytics-dashboard and b2b-data-consent flags (#4323)
+- Expect the /switch-session redirect in the sign-up-return checkout test (#4327)
+- Clamp the card's parent course name at two lines (#4317)
+- fix: send checkout through MITx Online's /switch-session (#4311)
+- Add the Educator page (#4260)
+- Do not reject OVS webhook videos with a non-allowlisted cta_link (#4315)
+- Drop the By enrollment view and hide unconsented learners (#4266)
+
+Version 0.87.3
+--------------
+
+- Purge website content pages by path surrogate key (#4263)
+- Send signed-out enroll clicks to sign-up and finish the enrollment after (#4277)
+- Move the load tests to mitodl/load-testing (#4307)
+- Clear channel caches when a channel is saved in admin (#4261)
+- Drop the custom enum template; hardcode the profile choice labels (#4308)
+- fix(widgets): remove the People widget type (#4310)
+- Remove dead catalog-filter event emission (#4309)
+- Update gtm docs (#4305)
+- chore(deps): remove unused safety to unblock filelock 4 (#4303)
+- Log in SCIM-provisioned users by their external id and prefer linked rows (#4248)
+- feat(b2b-learner-analytics): Match the Progress grid's Modules filter to the topic page's facet controls (#4246)
+- Keep Celery workers on the structlog logging configuration (#4289)
+- Read actively_enrolled_* on the B2B analytics dashboard (#4298)
+- Offer Start on a program course whose enrolled runs have all ended (#4257)
+- Show the price in the mobile enroll button (#4276)
+
+Version 0.87.2
+--------------
+
+- Remove the resource-card-redesign flag (#4295)
+- Put cards' actions beside the metadata, off the image (#4294)
+- run level claims (#4270)
+- Management command for running pdf to markdown for arbitrary courses (#4281)
+- Remove Sloan news/events ETL (#4274)
+- upgrade qdrant (#4267)
+- Read OLX blocks whose url_name has a colon (#4264)
+- Remove the unused org-wide analytics page (#4273)
+
+Version 0.87.0
+--------------
+
+- Show "Free", not "Free to audit", on redesigned cards (#4275)
+- Fix ProgramAsCoursePage enroll-button test timeouts (#4286)
+- Backport PDF processing fixes and a structuring pass to the converter (#4235)
+- Delete mit_edx resources and remove ETLSource.mit_edx (#4254)
+- Treat program enrollment mode "upgrade" as paid alongside "verified" (#4195)
+- Prefer an upcoming run over an ended one on dashboard cards (#4256)
+
+Version 0.86.5
+--------------
+
+- Fix render loop on news and article pages with resource cards (#4269)
+- Keep the department title and Follow pill clear of the hero photo (#4243)
+- Show run-specific actions only in run rows on multi-run dashboard cards (#4240)
+- Don't record a decline when a learner cancels the data consent dialog (#4265)
+- feat(b2b-learner-analytics): learner summary panel with activity counts (#4226)
+- Upgrade posthog-js to 1.442 and use env vars as flag fallbacks instead of bootstrapping (#4236)
+- Say analytics are on their way for an org or contract not loaded yet (#4247)
+- Update dependency syncpack to v14.3.1 (#3851)
+- Update dependency pypdf to v6.21.4 [SECURITY] (#4249)
+- Anchor the login and logout URL patterns (#4181)
+- Expire cached views by TTL instead of an hourly clear (#4253)
+- Speed up CI: drop coverage, split out Python checks, unchain the container build (#4259)
+- context and unit claim extraction tasks (#4178)
+- Add an Openly Licensed Content section to the Terms of Service (#4207)
+- Resource card redesign: two-line titles, inline actions, wider search spacing (#4238)
+- Stop the program certificates 500 and give certificates without a MicroMasters id no letter (#4198)
+
+Version 0.86.4
+--------------
+
+- Fix render loop on news and article pages with resource cards (#4269)
+
+Version 0.86.3
+--------------
+
+- Redesign certificate web view and PDF to the new Figma layout (#4228)
+- Add warehouse-pull sync tasks for content files (#4222)
+- Read only the content file columns a YouTube shadow compares (#4245)
+- Fix flaky ResourceCardView test with duplicate metadata labels (#4244)
+- Fix order-dependent learning path bad-data test (#4242)
+- Bump smoot-design to 6.40.0 (#4232)
+- Fold the two YouTube ownership checks into one (#4221)
+- Refuse a learning_resources webhook batch that would mass-unpublish (#4220)
+- Update dependency prek to v0.5.6 (#4217)
+- Gtm cleanup architecture refactor (#4062)
+- feat(b2b-learner-analytics): show content progress, filter the grid by module, and match the enrollment view's counts (#4129)
+- Update dependency pypdf to v6.21.4 [SECURITY] (#4231)
+
+Version 0.86.2
+--------------
+
+- Pin posthog-js to 1.297.2 to restore feature flags on RC (#4230)
+- feat: placement of department's images in hero banners (#4172)
+- Open one letter per program from the letter link (#4218)
+- fix(scim): require the scim OAuth2 scope on SCIM requests (#4191)
+- Remove python-social-auth, unused since the APISIX cutover (#4215)
+- Lock file maintenance (#4213)
+- Load YouTube playlists inline in a shadow run (#4058)
+- Resource card redesign: centre price lines beside the bookmark, "Certificate of Completion" reads "Certificate" (#4211)
+- Run a webhook batch as a shadow when the webhook shadows its pairs (#4057)
+- chore(deps): update prettier to 3.9 and eslint-plugin-styled-components-a11y to 2.2 (#4214)
+- fix(vector_search): retrieve payloads for the final hits only (#4208)
+- Add a shadow run for an ETL source's new pipeline (#4056)
+- chore(load_testing): refresh lockfile (#4209)
+- Remove mit_edx ingestion and the course blocklist (#4193)
+- Gate the course outline section on the CMS show_course_outline toggle (#4043)
+- Show the 404 page for missing or revoked program letters (#4196)
+- Refuse program letters for revoked certificates (#4182)
+- Update dependency pypdf to v6.21.2 [SECURITY] (#4192)
+- Use the generated ol-analytics-api client for the B2B dashboard (#4127)
+- refactor(b2b): read certified_learners from contract utilization (#4116)
+- Remove the Unified Ecommerce cart page and EcommerceFeature (#4205)
+
+Version 0.85.5
+--------------
+
+- Redesign learning resource cards behind the resource-card-redesign flag (#4170)
+- Generate course profile claims for a run's context unit (#4180)
+
+Version 0.85.4
+--------------
+
+- Let the Follow pill follow the end of the channel title (#4202)
+- Program dashboard: show "Other courses in this program" across all tracks (#4169)
+- Treat env feature flags as final when PostHog has no api key (#4189)
+- feat(b2b-learner-analytics): show last activity date in progress grid cells (#4122)
+- Send the learner's name and username with the Contact us intake (#4175)
+- feat(b2b): add shared navigation across contract manager pages (#4125)
+
+Version 0.85.3
+--------------
+
+- Remove the topic channel's pre-redesign page (#4200)
+- Emit Review structured data for product page testimonials (#4084)
+- fix(auth): link email-matched legacy users to their global_id (#4019)
+- add loader that wait for Posthog api call response and then render the Topic pages (#4185)
+- Open the compliance dialog on fields CyberSource rejects (#4085)
+- Remove temporary certifi exclude-newer exemption (#4171)
+- Update dependency litellm to v1.100.4 [SECURITY] (#4179)
+- Show a requirement group's description on its program dashboard cards (#4146)
+- Render user-list and learning-path pages with the condensed card (#4168)
+- Update dependency Django to v5.2.18 (#4161)
+- feat(auth): send an S256 PKCE challenge on account action requests (#4167)
+- Add a warehouse-pull sync task for OCW courses (#4135)
+- adding initial frontend changes (#4158)
+
+Version 0.85.1
+--------------
+
+- Even out the search card's foot when nothing is filtering (#4173)
+- Update dependency pypdf to v6.21.2 [SECURITY] (#4162)
+- Trace LiteLLMEncoder's embedding requests to Opik through ol-llm (#4134)
+- fix(deps): upgrade brotli to 1.2.1 for CVE-2026-111497 (#4163)
+- fix(docker): make production the default build target (#4159)
+- Channel page redesign: filter counts, the search card, the tab row, an empty state, and a white topic hero (#4133)
+- Update dependency pypdf to v6.21.1 [SECURITY] (#4153)
+- Update dependency @sentry/nextjs to v10.75.2 [SECURITY] (#4150)
+- Add certifi>=2026.10.19 constraint (eMudhra CA compromise) (#4152)
+- Update dependency pypdf to v6.21.1 [SECURITY] (#4151)
+- Update dependency djangorestframework to v3.18.2 [SECURITY] (#4149)
+- Fix flaky ArticleEditor autosave tests: bump happy-dom, wait for saves to settle (#4148)
+- Route azure/ models to Azure OpenAI with workload identity (#4020)
+- Bump smoot-design for the outlined chip fix, keeping the homepage trending chips unchanged (#4136)
+- Bump certifi to 2026.10.19 (eMudhra CA compromise) (#4147)
+- Mount the flag-gated Contact Us launcher (#4139)
+- Add Misrepresentation to Honor Code Standards of Conduct (#4143)
+- Check ETL ownership in the remaining legacy entrypoints (#4138)
+- Add warehouse-pull sync tasks for MITx Online courses and programs (#4137)
+- remove clause e (#4144)
+- fix migration (#4145)
+- Generate course profile claims for a unit (#4121)
+- Exclude Sloan and Professional Education from home page featured carousel (#4141)
+- Fix flaky ContractAdminPage CSV export test (#4131)
+- Fixes for canvas pdf processing (#4126)
+- Update opensearchproject/opensearch Docker tag to v3.3.2 (#3911)
+- build(deps): bump next from 16.2.7 to 16.4.2 (#4124)
+- Stop matching asset names that differ by a dropped separator (#4106)
+- Hide edX content files until their release date (#4093)
+- Build course units from edX OLX archives (#4095)
+
 Version 0.84.2
 --------------
 

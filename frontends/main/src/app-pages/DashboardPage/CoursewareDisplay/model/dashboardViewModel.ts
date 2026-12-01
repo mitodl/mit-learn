@@ -21,9 +21,11 @@ import type {
 import type {
   BaseCourseRun,
   CourseRunEnrollmentV3,
+  CourseV3,
   V3UserProgramEnrollment,
 } from "@mitodl/mitxonline-api-axios/v3"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
+import { isInPast } from "ol-utilities"
 import { getRunTimeState } from "../courseDateUtils"
 import type { RunTimeState } from "../courseDateUtils"
 import {
@@ -36,6 +38,7 @@ import type {
   ProgramRequirementSection,
   ProgramTrack,
 } from "@/common/mitxonline"
+import { coursePageView, programPageView } from "@/common/urls"
 
 /**
  * Discriminant constants identifying the three home-dashboard resource shapes.
@@ -78,6 +81,12 @@ export type DashboardCourseEntry = {
   // question tied to new card UX (run selection controlled by card or parent).
   displayedEnrollment: CourseRunEnrollmentV3 | null
   displayedRun: BaseCourseRun | null
+  /**
+   * Ended enrollments listed under an unenrolled card's "Course runs" toggle,
+   * when the course is offered again (see `getRunToStartAgain`). Empty
+   * otherwise.
+   */
+  pastEnrollments: CourseRunEnrollmentV3[]
 }
 
 // ---------------------------------------------------------------------------
@@ -112,6 +121,59 @@ export const getCertificateLink = (
   const pattern = /\/certificate\/([^/]+)\/?$/
   return link.replace(pattern, `/certificate/${certificateType}/$1/`)
 }
+
+/**
+ * Link to a course's product page, or null when the page wouldn't load or the
+ * enrollment comes from a B2B contract.
+ */
+export const getCourseDetailsLink = (
+  course: CourseV3,
+  isContractResource: boolean,
+): string | null =>
+  course.has_live_product_page && !isContractResource
+    ? coursePageView(course.readable_id)
+    : null
+
+/**
+ * Link to a course's product page from v2 course data, or null on a contract
+ * card or when the page wouldn't load. v2 course data has no
+ * has_live_product_page or course `live`, so this checks the CoursePage half
+ * of mitxonline's Course.has_live_product_page.
+ */
+export const getV2CourseDetailsLink = (
+  course: Pick<
+    CourseWithCourseRunsSerializerV2,
+    "readable_id" | "page" | "include_in_learn_catalog"
+  >,
+  isContractResource: boolean,
+): string | null =>
+  course.page?.live && course.include_in_learn_catalog && !isContractResource
+    ? coursePageView(course.readable_id)
+    : null
+
+/**
+ * Link to a program's product page, or null when the page wouldn't load.
+ */
+export const getProgramDetailsLink = (
+  program: Parameters<typeof programPageView>[0],
+  hasLiveProductPage: boolean,
+): string | null => (hasLiveProductPage ? programPageView(program) : null)
+
+/**
+ * v2 program data has no has_live_product_page. This mirrors mitxonline's
+ * Program.has_live_product_page minus its b2b_only check: v2 program lists
+ * leave out b2b_only programs unless filtered by org_id or contract_id, so
+ * don't use this on contract-scoped program data. Remove it once the
+ * dashboard reads programs from v3.
+ */
+export const v2ProgramHasLiveProductPage = (
+  program: Pick<V2ProgramDetail, "live" | "page">,
+): boolean =>
+  Boolean(
+    program.live &&
+    program.page?.live &&
+    program.page?.include_in_learn_catalog,
+  )
 
 export const getDashboardEnrollmentStatus = (
   resource: DashboardResource,
@@ -381,8 +443,9 @@ const sortEnrollmentsByStartDateDesc = (
  * `selectBestEnrollment` (single course) and `pickDisplayedHomeEnrollments`
  * (one group per course+variant).
  *
- * Priority: the most recent run that is underway, else the most recent run
- * that has ended, else the soonest upcoming one.
+ * Priority: the most recent run that is underway, else the soonest upcoming
+ * one, else the most recent run that has ended. A run the learner has signed
+ * up for but not started is more current than one that is over.
  *
  * Runs are classified by `getRunTimeState`, the same helper the card's badge
  * and the sibling-runs accordion label use, so the run this picks can never be
@@ -414,8 +477,8 @@ const pickBestEnrollmentFromGroup = (
   // run and the last upcoming entry is the one starting soonest.
   return (
     byTimeState.underway[0] ??
-    byTimeState.ended[0] ??
     byTimeState.upcoming.at(-1) ??
+    byTimeState.ended[0] ??
     sorted[0]
   )
 }
@@ -647,9 +710,10 @@ const assembleHomeCardList = ({
     ...started.map(courseRunCard),
     ...notStarted.map(courseRunCard),
     ...completed.map(courseRunCard),
-    ...programEnrollments.map(
-      (data): DashboardResource => ({ type: "program-enrollment", data }),
-    ),
+    ...programEnrollments.map((data): DashboardResource => ({
+      type: "program-enrollment",
+      data,
+    })),
   ]
   const expiredCards = expired.map(courseRunCard)
 
@@ -679,14 +743,79 @@ const filterEnrollmentsForContract = (
 }
 
 /**
- * Resolve the `displayedEnrollment` and `displayedRun` for a dashboard course
- * entry.
+ * When every run the learner took of a course has ended without a
+ * certificate, and the course has a next run (`next_run_id`, which mitxonline
+ * decides), the course is offered again: the card shows that run with Start,
+ * and the ended enrollments move under its "Course runs" toggle. A
+ * certificate on any run means the course is done, so it is never offered
+ * again. Nor while an instructor-paced run's certificates are still to come
+ * (`certificate_available_date` in the future), since a learner who passed
+ * gets theirs then.
+ *
+ * Not when the next run has ended. mitxonline falls back to an archived run
+ * (ended, still enrollable) for `next_run_id` when no other run is open, and
+ * an ended run can't be started.
+ *
+ * Contract dashboards are left alone.
+ */
+const getRunToStartAgain = (
+  course: CourseWithCourseRunsSerializerV2,
+  enrollments: CourseRunEnrollmentV3[],
+  contractId?: number,
+): BaseCourseRun | null => {
+  if (typeof contractId === "number") return null
+  const courseEnrollments = enrollments.filter((enrollment) =>
+    enrollmentBelongsToCourse(course, enrollment),
+  )
+  if (courseEnrollments.length === 0) return null
+  if (pickCertificateEnrollment(courseEnrollments)) return null
+  const certificatePending = courseEnrollments.some(
+    (e) =>
+      !e.run.is_self_paced &&
+      !!e.run.certificate_available_date &&
+      isInPast(e.run.certificate_available_date) === false,
+  )
+  if (certificatePending) return null
+  const allEnded = courseEnrollments.every(
+    (e) => getRunTimeState(e.run.start_date, e.run.end_date) === "ended",
+  )
+  if (!allEnded) return null
+  const nextRun = course.courseruns.find((run) => run.id === course.next_run_id)
+  if (!nextRun) return null
+  if (runHasEnded(nextRun)) return null
+  return nextRun
+}
+
+const runHasEnded = (run: BaseCourseRun) =>
+  getRunTimeState(run.start_date, run.end_date) === "ended"
+
+/**
+ * The run an unenrolled dashboard card offers with Start: like
+ * `getBestRun(course, { enrollableOnly: true })`, but never a run that has
+ * ended. Product pages keep using `getBestRun`, which can return an archived
+ * run, so archived courses stay enrollable there.
+ */
+const getBestStartableRun = (course: CourseWithCourseRunsSerializerV2) =>
+  getBestRun(
+    {
+      ...course,
+      courseruns: (course.courseruns ?? []).filter((run) => !runHasEnded(run)),
+    },
+    { enrollableOnly: true },
+  )
+
+/**
+ * Resolve the `displayedEnrollment`, `displayedRun` and `pastEnrollments` for
+ * a dashboard course entry.
  *
  * Filters enrollments to the relevant scope (contract or non-contract) and
- * variant (when a non-default variant is selected), then picks the best
+ * variant (when a non-default variant is selected). If the course is offered
+ * again (`getRunToStartAgain`), the entry is unenrolled on the new run and
+ * the ended enrollments become `pastEnrollments`. Otherwise it picks the best
  * enrollment via `selectBestEnrollment`. If the user is not enrolled, falls
- * back to the best run from `getBestRun` (or `selectVariantRunForCourse` when
- * a variant is active).
+ * back to the best run that hasn't ended from `getBestStartableRun` (or
+ * `selectVariantRunForCourse` when a variant is active). With no such run it
+ * shows `getBestRun`'s pick, whose Start the card disables if it has ended.
  */
 const resolveDisplayedRunAndEnrollment = (
   course: CourseWithCourseRunsSerializerV2,
@@ -699,6 +828,7 @@ const resolveDisplayedRunAndEnrollment = (
 ): {
   displayedEnrollment: CourseRunEnrollmentV3 | null
   displayedRun: BaseCourseRun | null
+  pastEnrollments: CourseRunEnrollmentV3[]
 } => {
   const variantFilter = opts?.variant
     ? runMatchesVariant(opts.variant)
@@ -707,25 +837,35 @@ const resolveDisplayedRunAndEnrollment = (
     .filter(filterEnrollmentsForContract(course, opts?.contractId))
     .filter((e) => variantFilter(e.run))
 
+  const runToStartAgain = getRunToStartAgain(
+    course,
+    relevantEnrollments,
+    opts?.contractId,
+  )
+  if (runToStartAgain) {
+    return {
+      displayedEnrollment: null,
+      displayedRun: runToStartAgain,
+      pastEnrollments: sortEnrollmentsByStartDateDesc(
+        relevantEnrollments.filter((e) => enrollmentBelongsToCourse(course, e)),
+      ),
+    }
+  }
+
   const displayedEnrollment = selectBestEnrollment(course, relevantEnrollments)
   if (displayedEnrollment) {
     const displayedRun =
       course.courseruns.find((r) => r.id === displayedEnrollment.run.id) ??
       displayedEnrollment.run
-    return { displayedEnrollment, displayedRun }
+    return { displayedEnrollment, displayedRun, pastEnrollments: [] }
   }
 
-  const defaultRun =
-    getBestRun(course, {
-      enrollableOnly: true,
-    }) ??
-    getBestRun(course) ??
-    null
+  const defaultRun = getBestStartableRun(course) ?? getBestRun(course) ?? null
   const isNonDefaultVariant = opts?.variant && !opts.variant.default_variant
   const displayedRun = isNonDefaultVariant
     ? selectVariantRunForCourse(opts.variantCandidateRuns ?? [], opts.variant!)
     : defaultRun
-  return { displayedEnrollment: null, displayedRun }
+  return { displayedEnrollment: null, displayedRun, pastEnrollments: [] }
 }
 
 /**
@@ -843,7 +983,7 @@ const buildCourseEntry = (
     variantCandidateRuns?: BaseCourseRun[]
   },
 ): DashboardCourseEntry | null => {
-  const { displayedRun, displayedEnrollment } =
+  const { displayedRun, displayedEnrollment, pastEnrollments } =
     resolveDisplayedRunAndEnrollment(course, enrollments, {
       contractId: opts.contractId,
       variant: opts.variant,
@@ -863,6 +1003,7 @@ const buildCourseEntry = (
     ancestorContext: opts.ancestorContext,
     displayedEnrollment,
     displayedRun,
+    pastEnrollments,
   }
 }
 
@@ -1031,6 +1172,12 @@ const buildRequirementSections = ({
   completedCount: number
   totalCount: number
   trackState: ProgramTrackState | null
+  /**
+   * For a tracked program: enrolled courses and programs from tracks other
+   * than the chosen one (any track, before one is chosen) that no section
+   * already shows. They don't count toward progress.
+   */
+  otherTrackItems: RequirementSectionItem[]
 } => {
   const resolveContext: ResolveRequirementItemContext = {
     coursesById: new Map(programCourses.map((c) => [c.id, c])),
@@ -1081,7 +1228,12 @@ const buildRequirementSections = ({
     const sections = withItems(
       parseProgramRequirementSections(reqTree).map((s) => toSection(s)),
     )
-    return { sections, ...overall(sections), trackState: null }
+    return {
+      sections,
+      ...overall(sections),
+      trackState: null,
+      otherTrackItems: [],
+    }
   }
 
   const before = withItems(
@@ -1127,6 +1279,55 @@ const buildRequirementSections = ({
     currentIndex === -1 ? [] : sectionsByTrack[currentIndex]
   const trackState = { tracks, currentTrack }
 
+  // Courses the learner is enrolled in that sit only in tracks other than the
+  // chosen one would otherwise be hidden, and My Learning skips courses in the
+  // learner's programs too. Contract enrollments are left out, as everywhere
+  // else on this dashboard.
+  type Resource = { type: "course" | "program"; id: number }
+  const resourceKey = (resource: Resource) => `${resource.type}-${resource.id}`
+  const moduleCourseKeys = (resource: Resource) =>
+    resource.type === "program"
+      ? (requiredProgramModuleCoursesByProgramId[resource.id] ?? []).map(
+          (course) => resourceKey({ type: "course", id: course.id }),
+        )
+      : []
+  // A nested program's card also shows its courses, so they count as shown.
+  const seen = new Set(
+    [
+      ...tracked.sectionsBeforeTracks,
+      ...(tracked.tracks[currentIndex]?.sections ?? []),
+      ...tracked.sectionsAfterTracks,
+    ].flatMap((section) =>
+      section.items.flatMap((resource) => [
+        resourceKey(resource),
+        ...moduleCourseKeys(resource),
+      ]),
+    ),
+  )
+  const hasEnrollment = (courseId: number) =>
+    (enrollmentsByCourseId[courseId] ?? []).some(isNonContractEnrollment)
+  const isEnrolled = (resource: Resource) =>
+    resource.type === "course"
+      ? hasEnrollment(resource.id)
+      : Boolean(programEnrollmentsById[resource.id]) ||
+        (requiredProgramModuleCoursesByProgramId[resource.id] ?? []).some(
+          (course) =>
+            !seen.has(resourceKey({ type: "course", id: course.id })) &&
+            hasEnrollment(course.id),
+        )
+  const otherTrackItems = tracked.tracks
+    .flatMap((track) => track.sections.flatMap((section) => section.items))
+    .filter((resource) => {
+      if (seen.has(resourceKey(resource)) || !isEnrolled(resource)) {
+        return false
+      }
+      seen.add(resourceKey(resource))
+      moduleCourseKeys(resource).forEach((key) => seen.add(key))
+      return true
+    })
+    .map((resource) => resolveRequirementItem(resource, resolveContext))
+    .filter((item): item is RequirementSectionItem => item !== null)
+
   if (currentTrackSections.length > 0) {
     const [first, ...rest] = currentTrackSections
     const sections = [
@@ -1135,7 +1336,12 @@ const buildRequirementSections = ({
       ...rest,
       ...after,
     ]
-    return { sections, ...overall(sections), trackState }
+    return {
+      sections,
+      ...overall(sections),
+      trackState,
+      otherTrackItems,
+    }
   }
 
   // No count until a track is chosen: a total of 0 hides it.
@@ -1152,6 +1358,7 @@ const buildRequirementSections = ({
     sections: [...before, placeholder, ...after],
     ...overall([...before, ...after]),
     trackState,
+    otherTrackItems,
   }
 }
 
@@ -1454,9 +1661,10 @@ const runMatchesVariant =
  * If no run matches, returns `null`, signalling to the caller that it should
  * fall back to the course's `next_run_id`-based default.
  *
- * Among matching runs, enrollable runs are preferred first; within each
- * tier, runs are sorted by start date descending (most recent first); runs
- * with no start date are last.
+ * Among matching runs, enrollable runs that haven't ended come first, then
+ * archived runs (ended, still enrollable), then the rest. Within each tier,
+ * runs are sorted by start date descending (most recent first); runs with no
+ * start date are last.
  */
 const selectVariantRunForCourse = (
   runs: BaseCourseRun[],
@@ -1468,10 +1676,9 @@ const selectVariantRunForCourse = (
 
   return (
     [...matching].sort((a, b) => {
-      // Enrollable runs first
-      const aEnrollable = a.is_enrollable ? 0 : 1
-      const bEnrollable = b.is_enrollable ? 0 : 1
-      if (aEnrollable !== bEnrollable) return aEnrollable - bEnrollable
+      const tier = (run: BaseCourseRun) =>
+        !run.is_enrollable ? 2 : runHasEnded(run) ? 1 : 0
+      if (tier(a) !== tier(b)) return tier(a) - tier(b)
 
       // Within each tier: descending by start date, nulls last
       const aMs = a.start_date ? new Date(a.start_date).getTime() : null
@@ -1596,6 +1803,8 @@ export {
   groupCourseRunEnrollmentsByCourseId,
   groupProgramEnrollmentsByProgramId,
   resolveDisplayedRunAndEnrollment,
+  getBestStartableRun,
+  runHasEnded,
   isProgramAsCourse,
   isNonContractEnrollment,
   enrollmentCourseIsInPrograms,

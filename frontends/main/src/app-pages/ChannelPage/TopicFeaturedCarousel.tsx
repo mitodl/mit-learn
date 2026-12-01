@@ -19,9 +19,9 @@ import type { FeaturedChannelType } from "./topicFeatured"
  * channel features nothing.
  */
 const Container = styled.div(({ theme }) => ({
-  marginBottom: "-24px",
+  marginBottom: "-31px",
   ".MitCarousel-track": {
-    marginTop: "8px",
+    marginTop: 0,
   },
   /* The design's heading is darkGray2, where the shared carousel leaves its
      title to inherit black. Scoped here so other carousels are unaffected. */
@@ -100,7 +100,13 @@ const TopicFeaturedCarousel: React.FC<TopicFeaturedCarouselProps> = ({
   )
 
   const config: TabConfig[] = React.useMemo(
-    () => [{ label: "Featured", data: { type: "channel_featured", params } }],
+    () => [
+      {
+        label: "Featured",
+        size: "medium",
+        data: { type: "channel_featured", params },
+      },
+    ],
     [params],
   )
 

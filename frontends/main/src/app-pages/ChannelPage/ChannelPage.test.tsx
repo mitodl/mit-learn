@@ -13,20 +13,22 @@ import ChannelSearch from "./ChannelSearch"
 import { assertHeadings, getByImageSrc } from "ol-test-utilities"
 import invariant from "tiny-invariant"
 import ChannelPage from "./ChannelPage"
-import { useFeatureFlagEnabled } from "posthog-js/react"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
+import { useFeatureFlagsLoaded } from "@/common/useFeatureFlagsLoaded"
 import { FeatureFlags } from "@/common/feature_flags"
 import { DEPARTMENTS_LABEL, TOPICS_LABEL } from "./ChannelPageTemplate"
 
-jest.mock("posthog-js/react", () => ({
-  ...jest.requireActual("posthog-js/react"),
-  useFeatureFlagEnabled: jest.fn(),
-}))
+jest.mock("@/common/useFeatureFlag")
+jest.mock("@/common/useFeatureFlagsLoaded")
 
-/* The topic cases below are the redesigned page, which is behind this flag. */
+/* Every flag off. The topic cases below are the redesigned page, which is no
+   longer behind one; the department cases turn theirs on for themselves. */
 beforeEach(() => {
-  jest
-    .mocked(useFeatureFlagEnabled)
-    .mockImplementation((flag) => flag === FeatureFlags.TopicPageRedesign)
+  jest.mocked(useFeatureFlag).mockImplementation(() => false)
+  /* The page holds a spinner until the flags are in rather than render on an
+     env default, so without this every case here waits on one. Loaded
+     is the state these tests are about; the waiting is its own case below. */
+  jest.mocked(useFeatureFlagsLoaded).mockReturnValue(true)
 })
 
 jest.mock("./ChannelSearch", () => {
@@ -327,15 +329,15 @@ describe.each(NON_UNIT_CHANNEL_TYPES)(
           .backgroundImage.includes(channel.configuration.banner_background)
       // Banner background image
       if (channelType === ChannelTypeEnum.Topic) {
-        /* A topic hero paints the photograph on a band of its own rather than
-           behind the text, so the wash over it can finish exactly where the
-           band ends -- see `HeroPhoto`. So it is somewhere in the hero rather
-           than above the title. */
+        /* The redesigned topic hero paints no photograph: the design dropped
+           it for plain white, so the channel's configured banner is drawn
+           nowhere in the hero -- not behind the title and not on a band of
+           its own. */
         const hero = title.closest("section")
         expect(hero).not.toBe(null)
         expect(
           Array.from(hero!.querySelectorAll("div")).some(paintsBanner),
-        ).toBe(true)
+        ).toBe(false)
       } else {
         expect(someAncestor(title, paintsBanner)).toBe(true)
       }
@@ -382,6 +384,64 @@ describe.each(NON_UNIT_CHANNEL_TYPES)(
  * row. The chips those tests covered are gone with it; subtopic navigation
  * still lives on the topics listing page, which has its own tests.
  */
+describe("while the feature flags are still loading", () => {
+  beforeEach(() => {
+    jest.mocked(useFeatureFlagsLoaded).mockReturnValue(false)
+  })
+
+  /**
+   * The page is behind a flag, and a flag that has not loaded reads its env
+   * default, `false` here -- which is the same thing it reads when the page is
+   * genuinely off. Waiting is what stops a user who is entitled to
+   * the page being shown the one for someone who is not.
+   */
+  test("holds a spinner on a page a flag decides", async () => {
+    const { channel } = setupApis({
+      search_filter: "department=Theater+Arts",
+      channel_type: ChannelTypeEnum.Department,
+    })
+    renderWithProviders(<ChannelPage />, {
+      url: `/c/${channel.channel_type}/${channel.name}`,
+    })
+
+    await screen.findByRole("progressbar")
+    expect(
+      screen.queryByRole("heading", { level: 1, name: channel.title }),
+    ).toBe(null)
+  })
+
+  /**
+   * Only the department page is decided by a flag. Every other channel draws
+   * the same page whatever the flags come back saying -- the topic page among
+   * them, now that the page it had before the redesign is gone -- so waiting on
+   * them buys nothing and costs the reader a spinner.
+   */
+  test.each([
+    {
+      channelType: ChannelTypeEnum.Unit,
+      searchFilter: "department=mechanical",
+    },
+    { channelType: ChannelTypeEnum.Topic, searchFilter: "topic=Physics" },
+  ])(
+    "draws a $channelType page, which no flag decides, rather than waiting",
+    async ({ channelType, searchFilter }) => {
+      const { channel } = setupApis({
+        search_filter: searchFilter,
+        channel_type: channelType,
+      })
+      if (channelType === ChannelTypeEnum.Topic) {
+        setupTopicApis(channel)
+      }
+      renderWithProviders(<ChannelPage />, {
+        url: `/c/${channel.channel_type}/${channel.name}`,
+      })
+
+      await screen.findByRole("heading", { level: 1, name: channel.title })
+      expect(screen.queryByRole("progressbar")).toBe(null)
+    },
+  )
+})
+
 describe("Channel Pages, Topic only", () => {
   test("shows only what the design's hero carries", async () => {
     const { channel } = setupApis({
@@ -404,7 +464,7 @@ describe("Channel Pages, Department only", () => {
   /* The department page is the topic page's, behind a flag of its own. */
   beforeEach(() => {
     jest
-      .mocked(useFeatureFlagEnabled)
+      .mocked(useFeatureFlag)
       .mockImplementation(
         (flag) => flag === FeatureFlags.DepartmentPageRedesign,
       )
@@ -416,8 +476,14 @@ describe("Channel Pages, Department only", () => {
    * The row is asked for whether or not a case cares about it, the hero
    * being drawn differently by whether there is one.
    */
-  const setupDepartment = ({ featuredCount = 2 } = {}) => {
+  const setupDepartment = ({
+    featuredCount = 2,
+    name,
+  }: { featuredCount?: number; name?: string } = {}) => {
     const { channel } = setupApis({
+      /* Only where a case turns on it: the artwork is keyed on the slug, so
+         those cases name a department and the rest take the factory's. */
+      ...(name ? { name } : {}),
       search_filter: "department=Theater+Arts",
       channel_type: ChannelTypeEnum.Department,
     })
@@ -452,8 +518,29 @@ describe("Channel Pages, Department only", () => {
     }
   }, 10000)
 
+  /**
+   * The two halves of the lookup in `DEPARTMENT_BANNERS`, both named rather
+   * than left to the factory's random slug.
+   *
+   * The map is keyed on the channel's own slug, and an entry filed under a
+   * name no department has draws nothing and reports nothing: the page is
+   * simply the white one. Only a case that names a department with artwork
+   * reaches the slug, the image and `backgroundSrcSetCSS` at all.
+   */
+  test("draws the department's own artwork where there is some", async () => {
+    const { channel } = setupDepartment({ name: "theater-arts" })
+
+    renderWithProviders(<ChannelPage />, {
+      url: `/c/${channel.channel_type}/${channel.name}`,
+    })
+
+    await screen.findByRole("heading", { level: 1, name: channel.title })
+    await screen.findByTestId("channel-hero-photo")
+  }, 10000)
+
   test("stands on plain white, with no photograph behind the title", async () => {
-    const { channel } = setupDepartment()
+    /* Concourse is a real department the design has no artwork for. */
+    const { channel } = setupDepartment({ name: "concourse" })
 
     renderWithProviders(<ChannelPage />, {
       url: `/c/${channel.channel_type}/${channel.name}`,
@@ -474,7 +561,7 @@ describe("Channel Pages, Department only", () => {
   }, 10000)
 
   test("draws the old page with the flag off", async () => {
-    jest.mocked(useFeatureFlagEnabled).mockImplementation(() => false)
+    jest.mocked(useFeatureFlag).mockImplementation(() => false)
     const { channel } = setupApis({
       search_filter: "department=Theater+Arts",
       channel_type: ChannelTypeEnum.Department,
@@ -490,17 +577,11 @@ describe("Channel Pages, Department only", () => {
 })
 
 describe("Channel Pages, Topic only, hero", () => {
-  beforeEach(() => {
-    jest
-      .mocked(useFeatureFlagEnabled)
-      .mockImplementation((flag) => flag === FeatureFlags.TopicPageRedesign)
-  })
-
-  test("keeps its photograph, which the department hero does without", async () => {
-    /* The two pages are one template now, told apart by the ground the hero
-       stands on, so this is the half of that the department case cannot
-       cover: a refactor that dropped the photograph would leave every other
-       assertion about a topic page passing. */
+  test("stands on plain white, with no photograph behind the title", async () => {
+    /* The design used to run a photograph across the top of this and no longer
+       does. Asserted for the topic page specifically because the photograph
+       was only ever the topic page's: the department case below passing
+       proves nothing about whether this one still draws one. */
     const { channel } = setupApis({
       search_filter: "topic=Physics",
       channel_type: ChannelTypeEnum.Topic,
@@ -512,7 +593,7 @@ describe("Channel Pages, Topic only, hero", () => {
     })
 
     await screen.findByRole("heading", { level: 1, name: channel.title })
-    await screen.findByTestId("channel-hero-photo")
+    expect(screen.queryByTestId("channel-hero-photo")).toBe(null)
   }, 10000)
 
   test("names the topics trail, not the departments one", async () => {

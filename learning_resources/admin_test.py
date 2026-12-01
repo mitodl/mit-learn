@@ -3,24 +3,38 @@
 import pytest
 from django.contrib.admin.sites import site
 from django.contrib.admin.widgets import AdminTextareaWidget
+from django.contrib.auth.models import Permission
+from django.db import connection
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from learning_resources.admin import (
     CredentialMetadataAdmin,
+    ETLShadowRunAdmin,
     LearningResourceAdmin,
     TutorProblemFileAdmin,
+    UnitAdmin,
+    UnitContentFileInline,
 )
 from learning_resources.factories import (
+    ContentFileFactory,
     CredentialMetadataFactory,
     LearningResourceFactory,
     LearningResourceRunFactory,
     TutorProblemFileFactory,
+    UnitContentFileFactory,
+    UnitFactory,
 )
 from learning_resources.models import (
+    ClaimEvidence,
     CredentialMetadata,
+    ETLShadowRun,
     LearningResource,
+    ProfileClaim,
+    RunProfile,
     TutorProblemFile,
+    Unit,
 )
 
 
@@ -226,3 +240,240 @@ def test_resource_is_named_by_its_title():
     )
 
     assert str(resource) == "Fluid Mechanics (Course: course-v1:MITx+2.006)"
+
+
+@pytest.mark.django_db
+def test_etl_shadow_run_admin_is_read_only(admin_client, admin_user):
+    """A superuser can read a shadow run's report and cannot add, change or delete it."""
+    run = ETLShadowRun.objects.create(
+        etl_source="ocw",
+        resource_type="course",
+        pipeline="warehouse",
+        counts={"created": 1, "unpublished": 2, "updated": 3, "unchanged": 4},
+        details={"created": ["a-new-course"]},
+    )
+    request = RequestFactory().get("/")
+    request.user = admin_user
+    model_admin = ETLShadowRunAdmin(ETLShadowRun, site)
+
+    assert model_admin.has_add_permission(request) is False
+    assert model_admin.has_change_permission(request, run) is False
+    assert model_admin.has_delete_permission(request, run) is False
+
+    changelist = admin_client.get(
+        reverse("admin:learning_resources_etlshadowrun_changelist")
+    )
+    assert changelist.status_code == 200
+    detail = admin_client.get(
+        reverse("admin:learning_resources_etlshadowrun_change", args=(run.id,))
+    )
+    assert detail.status_code == 200
+    assert b"a-new-course" in detail.content
+    delete = admin_client.post(
+        reverse("admin:learning_resources_etlshadowrun_delete", args=(run.id,)),
+        {"post": "yes"},
+    )
+    assert delete.status_code == 403
+    assert ETLShadowRun.objects.filter(id=run.id).exists()
+
+
+@pytest.mark.django_db
+def test_unit_changelist_shows_content_file_counts(admin_client):
+    """The unit list renders with each unit's number of content files"""
+    unit = UnitFactory.create(title="Week 1: Vectors")
+    UnitContentFileFactory.create_batch(3, unit=unit)
+    UnitFactory.create()
+
+    resp = admin_client.get(reverse("admin:learning_resources_unit_changelist"))
+
+    assert resp.status_code == 200
+    assert b"Week 1: Vectors" in resp.content
+    counts = {row.id: row.content_file_count for row in resp.context["cl"].result_list}
+    assert counts[unit.id] == 3
+
+
+@pytest.mark.django_db
+def test_unit_change_view_lists_content_files(admin_client):
+    """A unit's page lists its content files in unit order, linked to each"""
+    unit = UnitFactory.create()
+    later = UnitContentFileFactory.create(
+        unit=unit, position=2, content_file__key="later-file"
+    )
+    earlier = UnitContentFileFactory.create(
+        unit=unit, position=1, content_file__key="earlier-file"
+    )
+    UnitContentFileFactory.create(content_file__key="another-units-file")
+
+    resp = admin_client.get(
+        reverse("admin:learning_resources_unit_change", args=(unit.id,))
+    )
+
+    assert resp.status_code == 200
+    content = resp.content.decode()
+    assert content.index("earlier-file") < content.index("later-file")
+    assert "another-units-file" not in content
+    for membership in (earlier, later):
+        assert (
+            reverse(
+                "admin:learning_resources_contentfile_change",
+                args=(membership.content_file_id,),
+            )
+            in content
+        )
+
+
+@pytest.mark.django_db
+def test_unit_content_files_are_read_only(admin_user):
+    """The content file inline only lists a unit's files"""
+    request = RequestFactory().get("/")
+    request.user = admin_user
+    inline = UnitContentFileInline(Unit, site)
+    unit = UnitFactory.create()
+
+    assert inline.has_add_permission(request, unit) is False
+    assert inline.has_change_permission(request, unit) is False
+    assert inline.has_delete_permission(request, unit) is False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("permission", "can_view"),
+    [("view_unit", True), ("change_unit", True), (None, False)],
+)
+def test_unit_content_files_follow_unit_permissions(
+    django_user_model, permission, can_view
+):
+    """Staff who can see a unit see its content files, with no inline permission"""
+    user = django_user_model.objects.create(username="staff", is_staff=True)
+    if permission:
+        user.user_permissions.add(Permission.objects.get(codename=permission))
+    request = RequestFactory().get("/")
+    request.user = django_user_model.objects.get(id=user.id)
+    inline = UnitContentFileInline(Unit, site)
+
+    assert inline.has_view_permission(request, UnitFactory.create()) is can_view
+
+
+@pytest.mark.django_db
+def test_unit_admin_is_read_only(admin_user):
+    """The ETL owns units, so no one adds, changes or deletes them in the admin"""
+    request = RequestFactory().get("/")
+    request.user = admin_user
+    unit_admin = UnitAdmin(Unit, site)
+    unit = UnitFactory.create()
+
+    assert unit_admin.has_view_permission(request, unit) is True
+    assert unit_admin.has_add_permission(request) is False
+    assert unit_admin.has_change_permission(request, unit) is False
+    assert unit_admin.has_delete_permission(request, unit) is False
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("permission", "linked"),
+    [("view_contentfile", True), ("change_contentfile", True), (None, False)],
+)
+def test_unit_content_files_link_only_when_viewable(
+    django_user_model, permission, linked
+):
+    """Content files link to their admin page only for staff who can open it"""
+    user = django_user_model.objects.create(username="staff", is_staff=True)
+    user.user_permissions.add(Permission.objects.get(codename="view_unit"))
+    if permission:
+        user.user_permissions.add(Permission.objects.get(codename=permission))
+    request = RequestFactory().get("/")
+    request.user = django_user_model.objects.get(id=user.id)
+    inline = UnitContentFileInline(Unit, site)
+
+    fields = inline.get_fields(request, UnitFactory.create())
+
+    assert ("content_file_link" in fields) is linked
+    assert ("content_file_key" in fields) is not linked
+
+
+@pytest.mark.django_db
+def test_profile_claims_filter_by_resource_and_run(admin_client):
+    """A profile's claims show and filter by resource and run."""
+    runs = LearningResourceRunFactory.create_batch(2)
+    rows = [
+        ProfileClaim.objects.create(
+            profile=RunProfile.objects.create(run=run),
+            uid=f"uid-{run.id}",
+            display_id="U01:c1",
+            level=ProfileClaim.Level.UNIT,
+            kind=ProfileClaim.Kind.CONCEPT,
+            label="label",
+            description="description",
+        )
+        for run in runs
+    ]
+    url = reverse("admin:learning_resources_profileclaim_changelist")
+
+    response = admin_client.get(url)
+    assert response.status_code == 200
+    assert {row.id for row in response.context["cl"].result_list} == {
+        row.id for row in rows
+    }
+    for run in runs:
+        assert run.run_id.encode() in response.content
+        assert run.learning_resource.readable_id.encode() in response.content
+
+    for params in (
+        {"readable_id": runs[0].learning_resource.readable_id},
+        {"run_id": f" {runs[0].run_id} "},
+        {"readable_id": runs[0].learning_resource.readable_id, "run_id": ""},
+    ):
+        response = admin_client.get(url, params)
+        assert response.status_code == 200
+        assert [row.id for row in response.context["cl"].result_list] == [rows[0].id]
+
+    # each text box keeps the other filters as hidden inputs
+    response = admin_client.get(url, {"run_id": runs[1].run_id, "o": "1"})
+    assert [row.id for row in response.context["cl"].result_list] == [rows[1].id]
+    content = response.content.decode()
+    assert f'type="hidden" name="run_id" value="{runs[1].run_id}"' in content
+    assert 'type="hidden" name="o" value="1"' in content
+
+
+@pytest.mark.django_db
+def test_profile_claim_change_page_evidence_query_count(admin_client):
+    """
+    A claim's evidence rows load their content files in one query, without
+    their text
+    """
+    run = LearningResourceRunFactory.create()
+    claim = ProfileClaim.objects.create(
+        profile=RunProfile.objects.create(run=run),
+        uid="uid",
+        display_id="U01:c1",
+        level=ProfileClaim.Level.UNIT,
+        kind=ProfileClaim.Kind.CONCEPT,
+        label="label",
+        description="description",
+    )
+    url = reverse("admin:learning_resources_profileclaim_change", args=[claim.id])
+
+    def add_evidence(count):
+        for _ in range(count):
+            ClaimEvidence.objects.create(
+                claim=claim,
+                content_file=ContentFileFactory.create(run=run),
+                passage="a quoted passage",
+                verified="exact",
+            )
+
+    def change_page_queries():
+        with CaptureQueriesContext(connection) as queries:
+            response = admin_client.get(url)
+        assert response.status_code == 200
+        return [query["sql"] for query in queries]
+
+    add_evidence(1)
+    # the first request fills caches the others read
+    change_page_queries()
+    one = change_page_queries()
+    add_evidence(2)
+    three = change_page_queries()
+
+    assert len(three) == len(one)
+    assert not any('"learning_resources_contentfile"."content"' in sql for sql in three)

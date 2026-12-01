@@ -10,17 +10,21 @@ from django.conf import settings
 from django.contrib.auth import get_user_model, login, logout
 from django.contrib.auth.middleware import RemoteUserMiddleware
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import HttpRequest
 from posthog import Posthog
 
 from authentication.api import user_created_actions
 from main.constants import PostHogEvents
+from main.utils import now_in_utc
 from profiles.models import filter_profile_props
 
 log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
     from users.models import User
 
 # User fields synced from the APISIX user headers (defaults match update_or_create).
@@ -121,7 +125,8 @@ def resolve_apisix_user(
 
     Returns:
         (user, created) tuple. user is None if the identity is ambiguous, or if
-        it's unknown and MITOL_APIGATEWAY_USERINFO_CREATE is disabled.
+        it's unknown and MITOL_APIGATEWAY_USERINFO_CREATE is disabled. A legacy
+        user matched by SCIM external id gets global_id set before it's returned.
 
     """
     User = get_user_model()
@@ -133,27 +138,133 @@ def resolve_apisix_user(
     ):
         return request.user, False
 
-    candidates = User.objects.filter(
-        Q(global_id=global_id) | Q(global_id__isnull=True, email=email)
-    ).select_related("profile")
+    users = User.objects.select_related("profile")
 
+    # A row already linked to this subject wins, even when an unlinked row also
+    # matches by email (e.g. an account SCIM provisioned twice). Refusing both
+    # would lock the learner out on every request.
     try:
-        if settings.MITOL_APIGATEWAY_USERINFO_CREATE:
-            return candidates.get_or_create(defaults=user_fields)
-        return candidates.get(), False
-    except User.MultipleObjectsReturned:
-        log.exception(
-            "Ambiguous APISIX user identity for global_id=%s and email=%s",
-            global_id,
-            email,
-        )
+        return users.get(global_id=global_id), False
     except User.DoesNotExist:
+        pass
+
+    user, matched = resolve_legacy_user(users, global_id, email)
+    if matched:
+        return user, False
+
+    if not settings.MITOL_APIGATEWAY_USERINFO_CREATE:
         log.debug(
             "resolve_apisix_user: User %s not found and user creation is disabled",
             global_id,
         )
+        return None, False
 
-    return None, False
+    # get_or_create's retry after an IntegrityError finds a row a concurrent
+    # request created for the same subject.
+    return users.get_or_create(
+        global_id=global_id,
+        defaults={k: v for k, v in user_fields.items() if k != "global_id"},
+    )
+
+
+def resolve_legacy_user(
+    users: "QuerySet[User]", global_id: str, email: str
+) -> "tuple[User | None, bool]":
+    """
+    Find and link the SCIM-provisioned user for a subject no user is linked to yet.
+
+    SCIM-provisioned rows created before mitol-django-scim stamped global_id
+    carry the Keycloak id only as scim_external_id. Rows are never matched by
+    email: it can change in Keycloak, and an unlinked row with a matching email
+    may belong to a different subject.
+
+    Args:
+        users: the User queryset to search
+        global_id: global_id from the APISIX headers
+        email: email from the APISIX headers, for logging
+
+    Returns:
+        (user, matched) tuple. matched is False if no user matched, so the caller
+        may create one. user is None if the match was ambiguous, or if the
+        matched user was linked to another subject first.
+
+    """
+    User = get_user_model()
+    # The global_id match stays in so a row a concurrent request just linked is
+    # found rather than creating a second user for the subject.
+    matches = users.filter(
+        Q(global_id=global_id) | Q(global_id__isnull=True, scim_external_id=global_id)
+    )
+    try:
+        user = matches.get()
+    except User.DoesNotExist:
+        return None, False
+    except User.MultipleObjectsReturned:
+        # A concurrent request may have linked one of the unlinked matches since
+        # the global_id lookup missed. That row wins, as it would have there;
+        # global_id is unique, so there's at most one.
+        user = matches.filter(global_id=global_id).first()
+    if user is None:
+        log.error(
+            "resolve_apisix_user: ambiguous_apisix_identity global_id=%s "
+            "email=%s user_ids=%s",
+            global_id,
+            email,
+            list(matches.values_list("id", flat=True)),
+        )
+        return None, True
+    # Link the legacy user to its Keycloak identity even when
+    # MITOL_APIGATEWAY_USERINFO_UPDATE is off, otherwise it stays matched this
+    # way on every request and is never linked.
+    if user.global_id is None and not link_legacy_user(user, global_id, email):
+        return None, True
+    return user, True
+
+
+def link_legacy_user(user: "User", global_id: str, email: str) -> bool:
+    """
+    Set global_id on a legacy user that was matched by SCIM external id.
+
+    The row is claimed only while it's still unlinked, so a row another request
+    linked after this one loaded it isn't overwritten.
+
+    Args:
+        user: the unlinked legacy user
+        global_id: global_id from the APISIX headers
+        email: email from the APISIX headers
+
+    Returns:
+        True if the user is now linked to global_id, False if a concurrent
+        request linked it, or another user, to a subject first.
+
+    """
+    User = get_user_model()
+    try:
+        with transaction.atomic():
+            User.objects.filter(pk=user.pk, global_id__isnull=True).update(
+                global_id=global_id, updated_on=now_in_utc()
+            )
+    except IntegrityError:
+        # A concurrent request for the same subject linked a different row first.
+        log.exception(
+            "link_legacy_user: global_id_linked_to_other_user "
+            "global_id=%s email=%s user_id=%s",
+            global_id,
+            email,
+            user.pk,
+        )
+        return False
+    user.refresh_from_db(fields=["global_id", "updated_on"])
+    if user.global_id != global_id:
+        log.error(
+            "link_legacy_user: legacy_user_claimed_by_other_subject "
+            "global_id=%s email=%s user_id=%s",
+            global_id,
+            email,
+            user.pk,
+        )
+        return False
+    return True
 
 
 def get_user_from_apisix_headers(

@@ -1,11 +1,10 @@
 """Warehouse-pull ETL for profiles.ProgramCertificate.
 
-Replaces Hightouch as the writer of external.programcertificate
-(mitodl/hq#12954). Unlike learning_resources/etl/catalog_sources.py's
-transform_* functions, this doesn't feed learning_resources.etl.loaders —
-ProgramCertificate is a distinct fact model, not a LearningResource, so it
-gets its own transform + upsert here rather than being forced into the
-catalog contract shape.
+Writes external.programcertificate (mitodl/hq#12954). Unlike
+learning_resources/etl/catalog_sources.py's transform_* functions, this
+doesn't feed learning_resources.etl.loaders — ProgramCertificate is a distinct
+fact model, not a LearningResource, so it gets its own transform + upsert here
+rather than being forced into the catalog contract shape.
 """
 
 from profiles.models import ProgramCertificate
@@ -35,6 +34,11 @@ def transform_program_certificate(row: dict) -> dict:
         "user_address_postal_code": row.get("user_address_postal_code"),
         "user_street_address": row.get("user_street_address"),
         "program_completion_timestamp": row.get("program_completion_timestamp"),
+        # The warehouse view gains is_revoked (boolean, never null) only after
+        # this code ships. Until then it leaves revoked certificates out, so a
+        # row without the column is not revoked. A null value is not defaulted
+        # and fails the upsert.
+        "is_revoked": row.get("is_revoked", False),
     }
 
 

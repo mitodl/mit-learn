@@ -17,9 +17,11 @@ import {
   enrollmentCourseIsInPrograms,
   filterVariantSiblings,
   getCollectionFirstCoursesInDisplayOrder,
+  getCourseDetailsLink,
   getModuleCourseIdsFromPrograms,
   getNonContractProgramEnrollments,
   getProgramCoursesInContractOrder,
+  getProgramDetailsLink,
   getRenderableContractCollections,
   getSortedStandaloneContractPrograms,
   getTopLevelProgramEnrollments,
@@ -34,8 +36,12 @@ import {
   selectBestEnrollment,
   selectVariantRunForCourse,
   sortVariants,
+  v2ProgramHasLiveProductPage,
 } from "./dashboardViewModel"
-import type { RequirementSection } from "./dashboardViewModel"
+import type {
+  RequirementSection,
+  RequirementSectionItem,
+} from "./dashboardViewModel"
 
 const daysFromNow = (days: number) =>
   new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
@@ -381,6 +387,47 @@ describe("dashboardViewModel", () => {
           upcomingEnrollment,
         ]),
       ).toEqual(currentEnrollment)
+    })
+
+    test("prefers an upcoming run over an ended one", () => {
+      const endedRun = factories.courses.courseRun({
+        id: 101,
+        start_date: daysFromNow(-400),
+        end_date: daysFromNow(-370),
+      })
+      const upcomingRun = factories.courses.courseRun({
+        id: 202,
+        start_date: daysFromNow(150),
+        end_date: daysFromNow(240),
+      })
+      const course = factories.courses.course({
+        courseruns: [endedRun, upcomingRun],
+      })
+      const endedEnrollment = factories.enrollment.courseEnrollment({
+        run: {
+          id: endedRun.id,
+          start_date: endedRun.start_date,
+          end_date: endedRun.end_date,
+        },
+        certificate: null,
+        grades: [],
+      })
+      const upcomingEnrollment = factories.enrollment.courseEnrollment({
+        run: {
+          id: upcomingRun.id,
+          start_date: upcomingRun.start_date,
+          end_date: upcomingRun.end_date,
+        },
+        certificate: null,
+        grades: [],
+      })
+
+      expect(
+        selectBestEnrollment(course, [endedEnrollment, upcomingEnrollment]),
+      ).toEqual(upcomingEnrollment)
+      expect(
+        selectBestEnrollment(course, [upcomingEnrollment, endedEnrollment]),
+      ).toEqual(upcomingEnrollment)
     })
 
     test("when every run is upcoming, prefers the soonest one", () => {
@@ -1774,9 +1821,10 @@ describe("dashboardViewModel", () => {
       withCourses(general.addOperator({ operator: "all_of" }), [201, 202])
       const methods = container.addTrack({ title: "Methods" })
       withCourses(methods.addOperator({ operator: "all_of" }), [201, 203])
-      withCourses(root.addOperator({ operator: "all_of", title: "Capstone" }), [
-        301,
-      ])
+      withCourses(
+        root.addOperator({ operator: "all_of", title: "Capstone" }),
+        [301],
+      )
       const programCourses = [101, 102, 201, 202, 203, 301].map((id) =>
         factories.courses.course({ id }),
       )
@@ -1945,7 +1993,7 @@ describe("dashboardViewModel", () => {
     test("returns no track state for an untracked program", () => {
       const root = new RequirementTreeBuilder()
       root.addOperator({ operator: "all_of" }).addCourse({ course: 1 })
-      const { trackState } = buildRequirementSections({
+      const { trackState, otherTrackItems } = buildRequirementSections({
         reqTree: root.serialize(),
         programCourses: [factories.courses.course({ id: 1 })],
         enrollmentsByCourseId: {},
@@ -1954,10 +2002,395 @@ describe("dashboardViewModel", () => {
         requiredProgramModuleCoursesByProgramId: {},
       })
       expect(trackState).toBeNull()
+      expect(otherTrackItems).toEqual([])
+    })
+
+    const itemCourseIds = (items: RequirementSectionItem[]) =>
+      items.map((item) =>
+        item.kind === "course" ? item.entry.course.id : null,
+      )
+
+    test("lists enrolled courses that only another track holds", () => {
+      // 201 is in both tracks, so Methods already shows it; 202 is General's.
+      const { otherTrackItems } = build({
+        track: "Methods",
+        passedCourseIds: [101, 201, 202],
+      })
+      expect(itemCourseIds(otherTrackItems)).toEqual([202])
+    })
+
+    test("lists no other-track courses the learner isn't enrolled in", () => {
+      const { otherTrackItems } = build({
+        track: "Methods",
+        passedCourseIds: [101, 203],
+      })
+      expect(otherTrackItems).toEqual([])
+    })
+
+    test("lists enrolled track courses once each, in tree order, before a track is chosen", () => {
+      const { otherTrackItems } = build({
+        passedCourseIds: [203, 201, 202, 101, 301],
+      })
+      // 101 and 301 are in core and the capstone, which are shown anyway.
+      expect(itemCourseIds(otherTrackItems)).toEqual([201, 202, 203])
+    })
+
+    test("lists a program in another track when the learner is enrolled in one of its courses", () => {
+      const root = new RequirementTreeBuilder()
+      const container = root.addOperator({
+        operator: "min_number_of",
+        operator_value: "1",
+      })
+      const policy = container.addTrack({ title: "Policy" })
+      withCourses(policy.addOperator({ operator: "all_of" }), [1])
+      container
+        .addTrack({ title: "Development" })
+        .addOperator({ operator: "all_of" })
+        .addProgram({ program: 900 })
+      const program = factories.programs.program({
+        id: 900,
+        display_mode: DisplayModeEnum.Course,
+        courses: [11],
+      })
+      const { otherTrackItems } = buildRequirementSections({
+        reqTree: root.serialize(),
+        programCourses: [factories.courses.course({ id: 1 })],
+        enrollmentsByCourseId: { 11: passed(11) },
+        programEnrollmentsById: {},
+        requiredPrograms: [program],
+        requiredProgramModuleCoursesByProgramId: {
+          900: [factories.courses.course({ id: 11 })],
+        },
+        ancestorProgramEnrollment: factories.enrollment.programEnrollmentV3({
+          track: { id: policy.id, title: "Policy" },
+        }),
+      })
+      expect(
+        otherTrackItems.map((item) =>
+          item.kind === "program-as-course" ? item.courseProgram.id : null,
+        ),
+      ).toEqual([900])
+    })
+
+    test("leaves out other-track courses the learner is only enrolled in through a contract", () => {
+      const { reqTree, programCourses, methods } = setup()
+      const { otherTrackItems } = buildRequirementSections({
+        reqTree,
+        programCourses,
+        enrollmentsByCourseId: {
+          202: [
+            factories.enrollment.courseEnrollment({
+              run: { course: { id: 202 } },
+              b2b_contract_id: 5,
+            }),
+          ],
+        },
+        programEnrollmentsById: {},
+        requiredPrograms: [],
+        requiredProgramModuleCoursesByProgramId: {},
+        ancestorProgramEnrollment: factories.enrollment.programEnrollmentV3({
+          track: { id: methods.id, title: "Methods" },
+        }),
+      })
+      expect(otherTrackItems).toEqual([])
+    })
+
+    /**
+     * Policy (chosen) holds `policyItem`; Development holds `devItem`.
+     * Program 900 is a program-as-course whose only module is course 11.
+     */
+    const buildWithNestedProgram = (
+      policyItem: "program" | "course",
+      devItem: "program" | "course",
+    ) => {
+      const root = new RequirementTreeBuilder()
+      const container = root.addOperator({
+        operator: "min_number_of",
+        operator_value: "1",
+      })
+      const add = (track: RequirementTreeBuilder, item: string) => {
+        const op = track.addOperator({ operator: "all_of" })
+        if (item === "program") op.addProgram({ program: 900 })
+        else op.addCourse({ course: 11 })
+      }
+      const policy = container.addTrack({ title: "Policy" })
+      add(policy, policyItem)
+      add(container.addTrack({ title: "Development" }), devItem)
+      const moduleCourse = factories.courses.course({ id: 11 })
+      return buildRequirementSections({
+        reqTree: root.serialize(),
+        programCourses: [moduleCourse],
+        enrollmentsByCourseId: { 11: passed(11) },
+        programEnrollmentsById: {},
+        requiredPrograms: [
+          factories.programs.program({
+            id: 900,
+            display_mode: DisplayModeEnum.Course,
+            courses: [11],
+          }),
+        ],
+        requiredProgramModuleCoursesByProgramId: { 900: [moduleCourse] },
+        ancestorProgramEnrollment: factories.enrollment.programEnrollmentV3({
+          track: { id: policy.id, title: "Policy" },
+        }),
+      })
+    }
+
+    test("does not repeat a course already shown inside a nested program's card", () => {
+      expect(
+        buildWithNestedProgram("program", "course").otherTrackItems,
+      ).toEqual([])
+    })
+
+    test("does not list another track's program just for a course already shown", () => {
+      expect(
+        buildWithNestedProgram("course", "program").otherTrackItems,
+      ).toEqual([])
     })
   })
 
   describe("resolveDisplayedRunAndEnrollment", () => {
+    describe("offering a course again after its runs have ended", () => {
+      const endedRun = (id: number, startDays: number) =>
+        factories.courses.courseRun({
+          id,
+          start_date: daysFromNow(startDays),
+          end_date: daysFromNow(startDays + 30),
+          certificate_available_date: daysFromNow(startDays + 30),
+          is_self_paced: false,
+          is_enrollable: false,
+        })
+      const openRun = factories.courses.courseRun({
+        id: 30,
+        start_date: daysFromNow(60),
+        end_date: daysFromNow(150),
+        certificate_available_date: daysFromNow(150),
+        is_self_paced: false,
+        is_enrollable: true,
+      })
+      const enrollmentIn = (
+        course: { id: number; title: string },
+        run: ReturnType<typeof factories.courses.courseRun>,
+        overrides: Parameters<
+          typeof factories.enrollment.courseEnrollment
+        >[0] = {},
+      ) =>
+        factories.enrollment.courseEnrollment({
+          certificate: null,
+          b2b_contract_id: null,
+          b2b_organization_id: null,
+          ...overrides,
+          run: {
+            id: run.id,
+            start_date: run.start_date,
+            end_date: run.end_date,
+            certificate_available_date: run.certificate_available_date,
+            is_self_paced: run.is_self_paced,
+            course: { id: course.id, title: course.title },
+          },
+        })
+
+      test("shows the open run unenrolled, with the ended enrollments as past runs", () => {
+        const older = endedRun(10, -500)
+        const newer = endedRun(20, -200)
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [older, newer, openRun],
+          next_run_id: openRun.id,
+        })
+        const olderEnrollment = enrollmentIn(course, older)
+        const newerEnrollment = enrollmentIn(course, newer)
+
+        expect(
+          resolveDisplayedRunAndEnrollment(course, [
+            olderEnrollment,
+            newerEnrollment,
+          ]),
+        ).toEqual({
+          displayedEnrollment: null,
+          displayedRun: openRun,
+          pastEnrollments: [newerEnrollment, olderEnrollment],
+        })
+      })
+
+      test("keeps showing the enrollment when any run has a certificate", () => {
+        const ended = endedRun(10, -200)
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [ended, openRun],
+          next_run_id: openRun.id,
+        })
+        const enrollment = enrollmentIn(course, ended, {
+          certificate: { uuid: "abc", link: "/certificate/abc/" },
+        })
+
+        const resolved = resolveDisplayedRunAndEnrollment(course, [enrollment])
+        expect(resolved.displayedEnrollment).toEqual(enrollment)
+        expect(resolved.pastEnrollments).toEqual([])
+      })
+
+      test("keeps showing the enrollment while its certificates are still to come", () => {
+        const ended = {
+          ...endedRun(10, -60),
+          certificate_available_date: daysFromNow(14),
+        }
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [ended, openRun],
+          next_run_id: openRun.id,
+        })
+        const enrollment = enrollmentIn(course, ended)
+
+        const resolved = resolveDisplayedRunAndEnrollment(course, [enrollment])
+        expect(resolved.displayedEnrollment).toEqual(enrollment)
+        expect(resolved.pastEnrollments).toEqual([])
+      })
+
+      test("offers the next run when a self-paced run's certificate date is still ahead", () => {
+        const ended = {
+          ...endedRun(10, -60),
+          certificate_available_date: daysFromNow(14),
+          is_self_paced: true,
+        }
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [ended, openRun],
+          next_run_id: openRun.id,
+        })
+        const enrollment = enrollmentIn(course, ended)
+
+        const resolved = resolveDisplayedRunAndEnrollment(course, [enrollment])
+        expect(resolved.displayedRun).toEqual(openRun)
+        expect(resolved.pastEnrollments).toEqual([enrollment])
+      })
+
+      test("keeps showing the enrollment when a run hasn't ended", () => {
+        const ended = endedRun(10, -200)
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [ended, openRun],
+          next_run_id: openRun.id,
+        })
+        const upcomingEnrollment = enrollmentIn(course, openRun)
+
+        const resolved = resolveDisplayedRunAndEnrollment(course, [
+          enrollmentIn(course, ended),
+          upcomingEnrollment,
+        ])
+        expect(resolved.displayedEnrollment).toEqual(upcomingEnrollment)
+        expect(resolved.pastEnrollments).toEqual([])
+      })
+
+      test("keeps showing the enrollment when the course has no next run", () => {
+        const ended = endedRun(10, -200)
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [ended],
+          next_run_id: null,
+        })
+        const enrollment = enrollmentIn(course, ended)
+
+        const resolved = resolveDisplayedRunAndEnrollment(course, [enrollment])
+        expect(resolved.displayedEnrollment).toEqual(enrollment)
+        expect(resolved.pastEnrollments).toEqual([])
+      })
+
+      test("does not offer the archived run the learner is already in", () => {
+        // Ended but still open for enrollment, as mitxonline's archived runs are.
+        const archived = { ...endedRun(10, -200), is_enrollable: true }
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [archived],
+          next_run_id: archived.id,
+        })
+        const enrollment = enrollmentIn(course, archived)
+
+        const resolved = resolveDisplayedRunAndEnrollment(course, [enrollment])
+        expect(resolved.displayedEnrollment).toEqual(enrollment)
+        expect(resolved.pastEnrollments).toEqual([])
+      })
+
+      test("does not offer the next run when it is archived", () => {
+        const taken = endedRun(10, -400)
+        const archived = { ...endedRun(20, -200), is_enrollable: true }
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [taken, archived],
+          next_run_id: archived.id,
+        })
+        const enrollment = enrollmentIn(course, taken)
+
+        expect(resolveDisplayedRunAndEnrollment(course, [enrollment])).toEqual({
+          displayedEnrollment: enrollment,
+          displayedRun: taken,
+          pastEnrollments: [],
+        })
+      })
+
+      test("does not apply on a contract dashboard", () => {
+        const ended = endedRun(10, -200)
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [ended, openRun],
+          next_run_id: openRun.id,
+        })
+        const enrollment = enrollmentIn(course, ended, { b2b_contract_id: 7 })
+
+        const resolved = resolveDisplayedRunAndEnrollment(
+          course,
+          [enrollment],
+          {
+            contractId: 7,
+          },
+        )
+        expect(resolved.displayedEnrollment).toEqual(enrollment)
+        expect(resolved.pastEnrollments).toEqual([])
+      })
+    })
+
+    describe("never-enrolled course with an archived run", () => {
+      // Ended but still open for enrollment, as mitxonline's archived runs are.
+      const archivedRun = factories.courses.courseRun({
+        id: 10,
+        start_date: daysFromNow(-200),
+        end_date: daysFromNow(-100),
+        is_enrollable: true,
+      })
+      const upcomingRun = factories.courses.courseRun({
+        id: 20,
+        start_date: daysFromNow(30),
+        end_date: daysFromNow(120),
+        is_enrollable: true,
+      })
+
+      test("shows the archived run when it is the only enrollable run", () => {
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [archivedRun],
+          next_run_id: archivedRun.id,
+        })
+
+        // The card disables Start on it, as for a closed run.
+        expect(resolveDisplayedRunAndEnrollment(course, [])).toEqual({
+          displayedEnrollment: null,
+          displayedRun: archivedRun,
+          pastEnrollments: [],
+        })
+      })
+
+      test("offers the upcoming run over the archived next run", () => {
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [archivedRun, upcomingRun],
+          next_run_id: archivedRun.id,
+        })
+
+        expect(
+          resolveDisplayedRunAndEnrollment(course, []).displayedRun,
+        ).toEqual(upcomingRun)
+      })
+    })
+
     test("variant path: prefers an enrolled run matching the variant over candidate runs", () => {
       // User is enrolled in an older run matching the variant. A newer
       // enrollable candidate also matches. The enrolled run must win.
@@ -2570,6 +3003,33 @@ describe("selectVariantRunForCourse", () => {
     expect(selectVariantRunForCourse([older, newer], makeVariant())).toBe(newer)
   })
 
+  test("prefers an enrollable run that hasn't ended over a newer archived one", () => {
+    const underway = makeRun({
+      id: 1,
+      is_enrollable: true,
+      start_date: daysFromNow(-60),
+      end_date: daysFromNow(30),
+    })
+    const archived = makeRun({
+      id: 2,
+      is_enrollable: true,
+      start_date: daysFromNow(-40),
+      end_date: daysFromNow(-10),
+    })
+    const closed = makeRun({
+      id: 3,
+      is_enrollable: false,
+      start_date: daysFromNow(-20),
+      end_date: daysFromNow(60),
+    })
+    expect(
+      selectVariantRunForCourse([closed, archived, underway], makeVariant()),
+    ).toBe(underway)
+    expect(selectVariantRunForCourse([closed, archived], makeVariant())).toBe(
+      archived,
+    )
+  })
+
   test("runs with no start date are ranked last", () => {
     const noDate = makeRun({ id: 1, start_date: null })
     const past = makeRun({ id: 2, start_date: "2020-01-01T00:00:00Z" })
@@ -2874,5 +3334,100 @@ describe("pickDisplayedHomeEnrollments", () => {
       grades: [],
     })
     expect(pickDisplayedHomeEnrollments([enrollment])).toEqual([enrollment])
+  })
+})
+
+describe("getCourseDetailsLink", () => {
+  const course = (hasLiveProductPage: boolean) =>
+    factories.enrollment.courseEnrollment({
+      run: {
+        course: {
+          readable_id: "course-v1:MITx+1.00x",
+          has_live_product_page: hasLiveProductPage,
+        },
+      },
+    }).run.course
+
+  test("links to the course page when it is live", () => {
+    expect(getCourseDetailsLink(course(true), false)).toBe(
+      "/courses/course-v1:MITx+1.00x",
+    )
+  })
+
+  test.each([
+    { hasLiveProductPage: false, isContractResource: false },
+    { hasLiveProductPage: true, isContractResource: true },
+    { hasLiveProductPage: false, isContractResource: true },
+  ])(
+    "returns null when has_live_product_page=$hasLiveProductPage and isContractResource=$isContractResource",
+    ({ hasLiveProductPage, isContractResource }) => {
+      expect(
+        getCourseDetailsLink(course(hasLiveProductPage), isContractResource),
+      ).toBeNull()
+    },
+  )
+})
+
+describe("getProgramDetailsLink", () => {
+  test.each([
+    { displayMode: null, expected: "/programs/program-v1:MITx+P" },
+    {
+      displayMode: DisplayModeEnum.Course,
+      expected: "/courses/p/program-v1:MITx+P",
+    },
+  ])(
+    "links to the product page for display_mode=$displayMode",
+    ({ displayMode, expected }) => {
+      expect(
+        getProgramDetailsLink(
+          { readable_id: "program-v1:MITx+P", display_mode: displayMode },
+          true,
+        ),
+      ).toBe(expected)
+    },
+  )
+
+  test("returns null when the page is not live", () => {
+    expect(
+      getProgramDetailsLink(
+        { readable_id: "program-v1:MITx+P", display_mode: null },
+        false,
+      ),
+    ).toBeNull()
+  })
+})
+
+describe("v2ProgramHasLiveProductPage", () => {
+  const program = ({
+    live = true,
+    pageLive = true,
+    includeInLearnCatalog = true,
+  }: {
+    live?: boolean
+    pageLive?: boolean
+    includeInLearnCatalog?: boolean | null
+  }) =>
+    factories.programs.program({
+      live,
+      page: { live: pageLive, include_in_learn_catalog: includeInLearnCatalog },
+    })
+
+  test("is true when the program and its page are live and in the catalog", () => {
+    expect(v2ProgramHasLiveProductPage(program({}))).toBe(true)
+  })
+
+  test.each([
+    { live: false },
+    { pageLive: false },
+    { includeInLearnCatalog: false },
+    { includeInLearnCatalog: null },
+  ])("is false for %o", (overrides) => {
+    expect(v2ProgramHasLiveProductPage(program(overrides))).toBe(false)
+  })
+
+  test("is false when the program has no page", () => {
+    expect(v2ProgramHasLiveProductPage({ ...program({}), page: null })).toBe(
+      false,
+    )
   })
 })

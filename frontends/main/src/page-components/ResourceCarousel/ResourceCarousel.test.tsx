@@ -10,31 +10,27 @@ import {
   waitFor,
 } from "@/test-utils"
 import { factories, setMockResponse, makeRequest, urls } from "api/test-utils"
-import { LearningResourceCard } from "ol-components"
+import { ResourceCardView } from "@/page-components/ResourceCardView/ResourceCardView"
 import { ControlledPromise, allowConsoleErrors } from "ol-test-utilities"
 import invariant from "tiny-invariant"
-import { usePostHog } from "posthog-js/react"
 import { PostHogEvents } from "@/common/constants"
+import { capturePostHog } from "@/common/analytics/posthog"
 
-jest.mock("posthog-js/react", () => ({
-  ...jest.requireActual("posthog-js/react"),
-  usePostHog: jest.fn(),
+jest.mock("@/common/analytics/posthog", () => ({
+  capturePostHog: jest.fn(),
+  initPostHog: jest.fn(),
 }))
-const mockCapture = jest.fn()
-jest.mocked(usePostHog).mockReturnValue(
-  // @ts-expect-error Not mocking all of posthog
-  { capture: mockCapture },
-)
+const mockCapturePostHog = jest.mocked(capturePostHog)
 
-jest.mock("ol-components", () => {
-  const actual = jest.requireActual("ol-components")
+jest.mock("@/page-components/ResourceCardView/ResourceCardView", () => {
+  const actual = jest.requireActual(
+    "@/page-components/ResourceCardView/ResourceCardView",
+  )
   return {
     ...actual,
-    LearningResourceCard: jest.fn(actual.LearningResourceCard),
+    ResourceCardView: jest.fn(actual.ResourceCardView),
   }
 })
-
-const spyLearningResourceCard = jest.mocked(LearningResourceCard)
 
 describe("ResourceCarousel", () => {
   const setupApis = ({
@@ -69,63 +65,53 @@ describe("ResourceCarousel", () => {
     return { resources, resolve, searchResponse }
   }
 
-  it.each([
-    { cardProps: undefined },
-    { cardProps: { size: "small" } },
-    { cardProps: { size: "medium" } },
-    { cardProps: undefined },
-    { cardProps: { size: "small" } },
-    { cardProps: { size: "medium" } },
-  ] as const)(
-    "Shows loading state then renders results from the correct endpoint with expected props",
-    async ({ cardProps }) => {
-      const config: ResourceCarouselProps["config"] = [
-        {
-          label: "Resources",
-          data: {
-            type: "resources",
-            params: { resource_type: ["video", "podcast"] },
-          },
-          cardProps,
+  it("Shows loading state then renders results from the correct endpoint with expected props", async () => {
+    const config: ResourceCarouselProps["config"] = [
+      {
+        label: "Resources",
+        data: {
+          type: "resources",
+          params: { resource_type: ["video", "podcast"] },
         },
-        {
-          label: "Search",
-          data: {
-            type: "lr_search",
-            params: { professional: true },
-          },
-          cardProps,
+        size: "small",
+      },
+      {
+        label: "Search",
+        data: {
+          type: "lr_search",
+          params: { professional: true },
         },
-      ]
+        size: "small",
+      },
+    ]
 
-      const { resources } = setupApis({ autoResolve: true })
+    const { resources } = setupApis({ autoResolve: true })
 
-      renderWithProviders(
-        <ResourceCarousel
-          titleComponent="h1"
-          title="My Carousel"
-          config={config}
-        />,
-      )
+    renderWithProviders(
+      <ResourceCarousel
+        titleComponent="h1"
+        title="My Carousel"
+        config={config}
+      />,
+    )
 
-      const tabs = await screen.findAllByRole("tab")
+    const tabs = await screen.findAllByRole("tab")
 
-      expect(tabs).toHaveLength(2)
-      expect(tabs[0]).toHaveTextContent("Resources")
-      expect(tabs[1]).toHaveTextContent("Search")
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]).toHaveTextContent("Resources")
+    expect(tabs[1]).toHaveTextContent("Search")
 
-      await screen.findByText(resources.list.results[0].title)
-      await screen.findByText(resources.list.results[1].title)
-      await screen.findByText(resources.list.results[2].title)
-      expectLastProps(spyLearningResourceCard, { ...cardProps })
+    await screen.findByText(resources.list.results[0].title)
+    await screen.findByText(resources.list.results[1].title)
+    await screen.findByText(resources.list.results[2].title)
+    expectLastProps(jest.mocked(ResourceCardView), { size: "small" })
 
-      await user.click(tabs[1])
-      await screen.findByText(resources.search.results[0].title)
-      await screen.findByText(resources.search.results[1].title)
-      await screen.findByText(resources.search.results[2].title)
-      expectLastProps(spyLearningResourceCard, { ...cardProps })
-    },
-  )
+    await user.click(tabs[1])
+    await screen.findByText(resources.search.results[0].title)
+    await screen.findByText(resources.search.results[1].title)
+    await screen.findByText(resources.search.results[2].title)
+    expectLastProps(jest.mocked(ResourceCardView), { size: "small" })
+  })
 
   it.each([{ isLoading: true }, { isLoading: false }])(
     "Hits the carousel endpoint iff not in loading state (isLoading=$isLoading)",
@@ -133,6 +119,7 @@ describe("ResourceCarousel", () => {
       const config: ResourceCarouselProps["config"] = [
         {
           label: "Search",
+          size: "small",
           data: { type: "lr_search", params: { professional: true } },
         },
       ]
@@ -174,6 +161,7 @@ describe("ResourceCarousel", () => {
       const config: ResourceCarouselProps["config"] = labels.map((label) => {
         return {
           label,
+          size: "small",
           data: { type: "lr_search", params: { q: label } },
         }
       })
@@ -206,6 +194,7 @@ describe("ResourceCarousel", () => {
     const config: ResourceCarouselProps["config"] = [
       {
         label: "Resources",
+        size: "small",
         data: {
           type: "resources",
           params: { resource_type: ["course", "program"], professional: true },
@@ -248,6 +237,7 @@ describe("ResourceCarousel", () => {
       const config: ResourceCarouselProps["config"] = [
         {
           label: "Resources",
+          size: "small",
           data: {
             type: "resources",
             params: {
@@ -278,6 +268,7 @@ describe("ResourceCarousel", () => {
     const config: ResourceCarouselProps["config"] = [
       {
         label: "Resources",
+        size: "small",
         data: {
           type: "resources",
           params: { resource_type: ["course", "program"], professional: true },
@@ -302,6 +293,7 @@ describe("ResourceCarousel", () => {
     const config: ResourceCarouselProps["config"] = [
       {
         label: "Resources",
+        size: "small",
         data: {
           type: "resources",
           params: { resource_type: ["course", "program"], professional: true },
@@ -335,6 +327,7 @@ describe("ResourceCarousel", () => {
       const config: ResourceCarouselProps["config"] = [
         {
           label: "Resources",
+          size: "small",
           data: {
             type: "resources",
             params: { resource_type: ["course"] },
@@ -350,12 +343,10 @@ describe("ResourceCarousel", () => {
         />,
       )
 
-      const titleHeading = await screen.findByRole("heading", {
+      await screen.findByRole("heading", {
         name: resources.list.results[0].title,
+        level: expectedLevel,
       })
-      expect(titleHeading.getAttribute("aria-level")).toBe(
-        String(expectedLevel),
-      )
     },
   )
 
@@ -364,6 +355,7 @@ describe("ResourceCarousel", () => {
     const config: ResourceCarouselProps["config"] = [
       {
         label: "Test Carousel",
+        size: "small",
         data: {
           type: "resources",
           params: { resource_type: ["course"] },
@@ -372,7 +364,7 @@ describe("ResourceCarousel", () => {
     ]
     const { resources } = setupApis({ count: 2 })
     process.env.NEXT_PUBLIC_POSTHOG_API_KEY = "test-key"
-    mockCapture.mockClear()
+    mockCapturePostHog.mockClear()
 
     renderWithProviders(
       <ResourceCarousel
@@ -383,12 +375,13 @@ describe("ResourceCarousel", () => {
     )
 
     const firstResource = resources.list.results[0]
-    const card = await screen.findByRole("heading", {
-      name: firstResource.title,
-    })
-    await user.click(card)
+    await user.click(
+      await screen.findByRole("link", {
+        name: new RegExp(firstResource.title),
+      }),
+    )
 
-    expect(mockCapture).toHaveBeenCalledWith(
+    expect(mockCapturePostHog).toHaveBeenCalledWith(
       PostHogEvents.CourseCardClicked,
       expect.objectContaining({
         label: "Test Carousel",
@@ -403,6 +396,7 @@ describe("ResourceCarousel", () => {
     const skipConfig: ResourceCarouselProps["config"] = [
       {
         label: "Resources",
+        size: "small",
         data: { type: "resources", params: { resource_type: ["course"] } },
       },
     ]

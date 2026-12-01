@@ -25,6 +25,7 @@ from learning_resources.etl.constants import (
 )
 from learning_resources.etl.exceptions import ExtractException
 from learning_resources.etl.ownership import Pipeline, writing_as
+from learning_resources.etl.shadow import run_shadow
 from learning_resources.etl.utils import (
     get_department_id_by_name,
     parse_certification,
@@ -35,7 +36,7 @@ from learning_resources.factories import (
     LearningResourceFactory,
     LearningResourcePlatformFactory,
 )
-from learning_resources.models import LearningResource
+from learning_resources.models import ETLSourceOwnership, LearningResource
 from learning_resources.test_utils import set_up_topics
 
 pytestmark = pytest.mark.django_db
@@ -75,11 +76,8 @@ def _setup(mocker, settings):
 
 @pytest.fixture(autouse=True)
 def mock_search(mocker):
-    """Mock out the search index tasks, the topic lookup and the blocklist"""
+    """Mock out the search index tasks and the topic lookup"""
     mocker.patch("learning_resources_search.plugins.get_similar_topics_qdrant")
-    mocker.patch(
-        "learning_resources.etl.loaders.load_course_blocklist", return_value=[]
-    )
     return SimpleNamespace(
         upsert=mocker.patch("learning_resources_search.tasks.upsert_learning_resource"),
         deindex=mocker.patch("learning_resources_search.tasks.deindex_document"),
@@ -657,6 +655,38 @@ def test_sync_programs_writes_nothing_without_the_program_pair(
     mock_load.assert_not_called()
 
 
+def test_sync_as_a_shadow_compares_without_writing(
+    warehouse_owns_mitxonline, api_courses, api_programs
+):
+    """A shadow of the warehouse reaches the loaders' comparison and writes nothing"""
+    courses = [course_row(course) for course in api_courses]
+    runs = [run for course in api_courses for run in run_rows(course)]
+    programs = [program_row(program) for program in api_programs]
+    children = children_rows(api_programs, api_courses)
+    with writing_as(Pipeline.WAREHOUSE):
+        warehouse_mitxonline.sync_courses(courses, runs)
+        warehouse_mitxonline.sync_programs(programs, children, courses)
+    ETLSourceOwnership.objects.filter(etl_source=ETLSource.mitxonline.name).update(
+        owner=Pipeline.LEGACY, shadow=Pipeline.WAREHOUSE
+    )
+    before = list(LearningResource.objects.order_by("id").values())
+
+    with writing_as(Pipeline.WAREHOUSE):
+        _, [course_report] = run_shadow(
+            [(ETLSource.mitxonline.name, COURSE)],
+            lambda: warehouse_mitxonline.sync_courses(courses, runs),
+        )
+        _, [program_report] = run_shadow(
+            [(ETLSource.mitxonline.name, PROGRAM)],
+            lambda: warehouse_mitxonline.sync_programs(programs, children, courses),
+        )
+
+    for report in (course_report, program_report):
+        assert report.error == ""
+        assert report.counts["unchanged"] == report.counts["before"] > 0
+    assert list(LearningResource.objects.order_by("id").values()) == before
+
+
 def test_sync_courses_loads_and_unpublishes(warehouse_owns_mitxonline, api_courses):
     """
     Listed courses are loaded with their runs, B2B and language variants
@@ -850,6 +880,32 @@ def test_sync_courses_refuses_to_unpublish_more_than_the_limit(
         )
 
     for resource in published:
+        resource.refresh_from_db()
+        assert resource.published is True
+
+
+def test_sync_courses_keeps_the_test_mode_courses_the_view_omits(
+    warehouse_owns_mitxonline, api_courses
+):
+    """
+    The course load prunes no test_mode course, so leaving published ones out
+    unpublishes nothing and is not refused
+    """
+    test_mode = LearningResourceFactory.create_batch(
+        5,
+        etl_source=ETLSource.mitxonline.name,
+        resource_type=COURSE,
+        published=True,
+        test_mode=True,
+        platform__code=PlatformType.mitxonline.name,
+    )
+
+    with writing_as(Pipeline.WAREHOUSE):
+        warehouse_mitxonline.sync_courses(
+            [course_row(api_courses[0])], run_rows(api_courses[0])
+        )
+
+    for resource in test_mode:
         resource.refresh_from_db()
         assert resource.published is True
 

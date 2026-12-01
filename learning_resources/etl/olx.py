@@ -5,10 +5,11 @@ import html
 import json
 import logging
 import os
+import posixpath
 import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from functools import cached_property
 from itertools import accumulate
@@ -38,10 +39,15 @@ NON_CONTENT_OLX_FILES = (
 
 # A legacy transcript is named for its video's id rather than for anything the
 # course text contains, so the id is the only link back to the block using it.
+# Its language prefix is missing for English.
 VIDEO_ID_ATTRIBUTES = ("sub", "youtube", "youtube_id_1_0")
 LEGACY_TRANSCRIPT_RE = re.compile(
-    r"^(?:[a-z]{2}(?:[-_][a-z]{2})?_)?subs_(.+)\.srt\.sjson$", re.IGNORECASE
+    r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z]{2})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
+    re.IGNORECASE,
 )
+# A video can have a transcript per language; only one is ingested, in English
+# when the video has one (see _transcript_sort_key)
+ENGLISH = "en"
 
 # edX writes any character in an asset name but a letter, digit, ., - or % as
 # _, so a run of them, or of _, compares equal to one _. A run with anything
@@ -59,6 +65,9 @@ ABOUT_PAGE_FILES = frozenset({"overview.html", "short_description.html"})
 # Folders of course-wide pages rather than steps of the course: the about page,
 # the tabs and the handouts. Their files make up the run's context unit.
 OLX_CONTEXT_FOLDERS = ("about", "tabs", "info")
+# Top folders that hold no blocks, so a subfolder in them is not part of a
+# url_name
+OLX_NON_BLOCK_FOLDERS = frozenset({"static", "policies", *OLX_CONTEXT_FOLDERS})
 TRANSCRIPT_EXTENSIONS = frozenset({".srt", ".sjson", ".vtt"})
 OLX_STRUCTURE_TAGS = frozenset({"sequential", "vertical"})
 # Blocks whose child elements are blocks too. In any other block, like html,
@@ -111,6 +120,11 @@ def get_edx_module_id(path: str, run: LearningResourceRun) -> str:
     )
 
 
+def _pathname(url_name: str) -> str:
+    """Where a block is stored under its type folder: edX writes a:b to a/b"""
+    return url_name.replace(":", "/")
+
+
 def get_root_url_for_source(etl_source: str) -> tuple[str, str]:
     """
     Get the base URL and path for an ETL source
@@ -125,7 +139,6 @@ def get_root_url_for_source(etl_source: str) -> tuple[str, str]:
         ETLSource.mitxonline.value: settings.CONTENT_BASE_URL_MITXONLINE,
         ETLSource.xpro.value: settings.CONTENT_BASE_URL_XPRO,
         ETLSource.oll.value: settings.CONTENT_BASE_URL_OLL,
-        ETLSource.mit_edx.value: settings.CONTENT_BASE_URL_EDX,
     }
     return mapping.get(etl_source)
 
@@ -260,14 +273,49 @@ def _refers_to(
         return True
     legacy = LEGACY_TRANSCRIPT_RE.match(path.name)
     return legacy is not None and (
-        guess or _normalize_asset_ref(legacy.group(1)) in video_ids
+        guess or _normalize_asset_ref(legacy["video_id"]) in video_ids
+    )
+
+
+def _normalize_language(code: str | None) -> str:
+    """Return a language code as transcripts compare it: lowercase, - for _"""
+    return (code or "").strip().lower().replace("_", "-")
+
+
+class _Transcript(NamedTuple):
+    """A video's transcript file and its language"""
+
+    path: Path
+    language: str  # see _normalize_language; "" when the OLX doesn't say
+    is_legacy: bool  # a .srt.sjson named for the video id, not a <transcript> file
+
+
+def _transcript_sort_key(transcript: _Transcript) -> tuple:
+    """
+    Sort key of a video's transcripts; the lowest is the one ingested. A file
+    with content comes before an empty one, which extraction gets no text from.
+    Then English, regional or not, comes first. Then a <transcript> file comes
+    before a legacy .sjson, which edX leaves behind from before edx-val. Ties
+    go to the lower language code (en before en-gb), then filename, so every
+    load keeps the same file.
+    """
+    is_english = transcript.language.partition("-")[0] == ENGLISH
+    return (
+        not transcript.path.stat().st_size,
+        not is_english,
+        transcript.is_legacy,
+        transcript.language,
+        transcript.path.name,
     )
 
 
 def _parse_video_transcripts(
     run: LearningResourceRun, xml_content: str, path: Path
 ) -> dict:
-    """Parse a video block's XML into transcript key -> {video key, title}"""
+    """
+    Parse a video block's XML into transcript key -> {video key, title,
+    language}
+    """
     transcript_mapping = {}
     try:
         root = ElementTree.fromstring(xml_content)
@@ -284,8 +332,11 @@ def _parse_video_transcripts(
                 transcript_mapping[
                     get_edx_module_id(f"static/{transcript_src}", run)
                 ] = {
-                    "module_id": get_edx_module_id(str(path), run),
+                    # by url_name, the id its jump-to URL needs, which a
+                    # colon-named video's path doesn't spell
+                    "module_id": get_edx_module_id(f"video/{video_url_name}.xml", run),
                     "title": video_title,
+                    "language": _normalize_language(transcript.get("language")),
                 }
     except (ElementTree.ParseError, DefusedXmlException):
         log.debug("xml parsing error for %s", path)
@@ -345,6 +396,17 @@ class _StaticTarget(NamedTuple):
     legacy_video_id: str | None  # normalized video id of a legacy transcript
 
 
+class _BlockScan(NamedTuple):
+    """What one walk of a course's blocks finds, see OlxArchive._block_scan"""
+
+    staff_only: set[Path]
+    # Transcripts of visible videos besides the one each video keeps (see
+    # _transcript_sort_key). A file one video keeps stays, even if another video
+    # drops it. Staff-only videos choose nothing: their transcripts are
+    # excluded unless something visible names them.
+    dropped_transcripts: set[Path]
+
+
 class OlxArchive:
     """
     An OLX tree's ingestable files (paths), the ones learners can't reach
@@ -384,7 +446,10 @@ class OlxArchive:
 
     @cached_property
     def excluded(self) -> set[Path]:
-        """Files no learner can reach, plus settings and manifests (not content)"""
+        """
+        Files no learner can reach, settings and manifests (not content), and
+        the transcripts a video has besides the one ingested
+        """
         if not self.is_olx:
             return set()
         excluded = set(self._unreachable)
@@ -398,6 +463,9 @@ class OlxArchive:
         # A hidden video's transcript may also be a visible video's, so put
         # back anything a reachable block still links.
         excluded.difference_update(referenced)
+        # One transcript per video: the others stay out even when something
+        # names them, as the video XML names every language's file
+        excluded.update(self._block_scan.dropped_transcripts)
         # Settings rather than content, but what they name (textbooks, the
         # course image) is shown, so they were still read as references above
         excluded.update(self.root.glob("policies/**/*"))
@@ -420,15 +488,40 @@ class OlxArchive:
             self._date_static_assets(dates)
         return dates
 
+    def key(self, path: Path, run: LearningResourceRun) -> str:
+        """
+        ContentFile key of a file in the tree. In an OLX tree, the folders
+        between a block file and its type folder are part of its url_name, so
+        sequential/a/b.xml is the sequential a:b.
+        """
+        parts = path.relative_to(self.root).parts if self.is_olx else ()
+        if parts and path in self._unspelled_names:
+            return get_edx_module_id(self._unspelled_names[path], run)
+        if len(parts) > 2 and parts[0] not in OLX_NON_BLOCK_FOLDERS:  # noqa: PLR2004
+            return get_edx_module_id(f"{parts[0]}/{':'.join(parts[1:])}", run)
+        return get_edx_module_id(str(path), run)
+
+    @cached_property
+    def _unspelled_names(self) -> dict[Path, str]:
+        """
+        <tag>/<url_name><ext> of the files of named blocks whose path drops part
+        of the url_name: when edX writes a block's : as a /, an empty, . or ..
+        part, as in a::b, :a or a:..:b, is lost from the path
+        """
+        return {
+            path: f"{tag}/{url_name}{path.suffix}"
+            for tag, url_name, _element, *_ in self._blocks
+            if ":" in url_name and {"", ".", ".."} & set(url_name.split(":"))
+            for path in self._files_named(tag, _pathname(url_name))
+        }
+
     def excluded_keys(self, run: LearningResourceRun) -> set[str]:
         """Keys of excluded files, minus any key an ingested path shares"""
         # each path is keyed once; the subtraction is needed because "foo bar.pdf"
         # and "foo_bar.pdf" share a key, and that row stays if either is ingested
         return {
-            get_edx_module_id(str(path), run)
-            for path in self.text_files
-            if path in self.excluded
-        } - {get_edx_module_id(str(path), run) for path in self.paths}
+            self.key(path, run) for path in self.text_files if path in self.excluded
+        } - {self.key(path, run) for path in self.paths}
 
     def key_dates(self, run: LearningResourceRun) -> dict[str, datetime | None]:
         """
@@ -437,7 +530,7 @@ class OlxArchive:
         """
         dates: dict[str, datetime | None] = {}
         for path in self.paths:
-            key = get_edx_module_id(str(path), run)
+            key = self.key(path, run)
             dates[key] = max(
                 filter(None, (dates.get(key), self.release_dates.get(path))),
                 default=None,
@@ -445,7 +538,7 @@ class OlxArchive:
         return dates
 
     def video_metadata(self, run: LearningResourceRun) -> dict:
-        """Transcript key -> its video's key and title"""
+        """Transcript key -> its video's key and title, and its language"""
         mapping = {}
         # yields nothing when there is no video/ dir
         for path in (self.root / "video").rglob("*"):
@@ -476,27 +569,52 @@ class OlxArchive:
 
     def _parse_block(self, tag: str, url_name: str) -> Element | None:
         """
-        Parse <tag>/<url_name>.xml, returning None if missing. Malformed XML
-        raises so a course is never ingested with unverified staff-only status.
+        Parse a block's file, <tag>/<url_name>.xml with each : as a /,
+        returning None if missing. Malformed XML raises so a course is never
+        ingested with unverified staff-only status.
         """
+        path = self._block_xml(tag, url_name)
+        if path is None:
+            return None
         try:
-            return ElementTree.parse(self.root / tag / f"{url_name}.xml").getroot()
+            return ElementTree.parse(path).getroot()
         except (FileNotFoundError, NotADirectoryError):
             return None
+
+    def _in_tree(self, relative: str) -> Path | None:
+        """
+        self.root / relative with // and .. resolved, as edX's file system
+        resolves them, so the path matches the one the tree lists; None if it
+        leads outside the tree
+        """
+        relative = posixpath.normpath(relative.lstrip("/"))
+        return None if relative.split("/")[0] == ".." else self.root / relative
+
+    def _block_xml(self, tag: str, url_name: str) -> Path | None:
+        """Where a block's file would be: <tag>/<url_name>.xml, each : as a /"""
+        return self._in_tree(f"{tag}/{_pathname(url_name)}.xml")
 
     # not cached, like _live_updates: parsed trees and file text would stay in
     # memory for as long as the archive does, i.e. through every extraction
     @property
     def _blocks(self) -> list[tuple[str, str, Element, bool, datetime | None, bool]]:
+        """Named course blocks, see _walk_blocks"""
+        return [block for block in self._walk_blocks() if block[1]]
+
+    def _walk_blocks(
+        self,
+    ) -> Iterator[tuple[str, str | None, Element, bool, datetime | None, bool]]:
         """
-        Named course blocks as (tag, url_name, element, staff_only, release,
-        inline), each (tag, url_name, staff_only, release) once. release ignores
-        the root <course>'s own start so an upcoming run stays indexed.
+        Yield the course tree's elements as (tag, url_name, element,
+        staff_only, release, inline), staff_only and release inherited from
+        their parents. A named block comes once per (tag, url_name, staff_only,
+        release); an unnamed element, whose url_name is None and which is
+        always inline, each time its parent is walked. release ignores the root
+        <course>'s own start so an upcoming run stays indexed.
         """
         course = self._course
         if course is None:
-            return []
-        blocks = []
+            return
         seen: set[tuple[str, str, bool, datetime | None]] = set()
         stack = [(course, "course", course.get("url_name"), False, None)]
         while stack:
@@ -522,14 +640,11 @@ class OlxArchive:
                 if state in seen:
                     continue
                 seen.add(state)
-                blocks.append(
-                    (tag, url_name, element, staff_only, release, element is pointer)
-                )
+            yield (tag, url_name, element, staff_only, release, element is pointer)
             stack.extend(
                 (child, child.tag, child.get("url_name"), staff_only, release)
                 for child in element
             )
-        return blocks
 
     def _block_files(
         self, tag: str, url_name: str | None, element: Element
@@ -539,18 +654,42 @@ class OlxArchive:
         unnamed inline block has no files of its own, but can still have the
         others.
         """
-        files = self._files_named(tag, url_name) if url_name else set()
+        files = self._files_named(tag, _pathname(url_name)) if url_name else set()
         if tag == "html" and element.get("filename"):
-            files.update(self._files_named("html", element.get("filename")))
+            # edX reads the body relative to the block's own folder
+            folder = posixpath.dirname(_pathname(url_name or ""))
+            body = posixpath.join(folder, element.get("filename"))
+            bodies = self._files_named("html", body)
+            # edX reads <filename>.html, and only if that is missing, a filename
+            # already ending in .html as it is
+            if body.endswith(".html") and not any(
+                path.suffix == ".html" for path in bodies
+            ):
+                bodies |= {
+                    path
+                    for path in self._files_named("html", body.removesuffix(".html"))
+                    if path.suffix == ".html"
+                }
+            files.update(bodies)
         if tag == "video":
-            # a transcript the export doesn't have is skipped
             files.update(
-                path
-                for transcript in element.iter("transcript")
-                if transcript.get("src")
-                and (path := self.root / "static" / transcript.get("src")).is_file()
+                transcript.path for transcript in self._declared_transcripts(element)
             )
         return files
+
+    def _declared_transcripts(self, video: Element) -> list[_Transcript]:
+        """
+        Return the transcripts a video's <transcript> elements declare,
+        skipping any whose file the export doesn't have
+        """
+        return [
+            _Transcript(
+                path, _normalize_language(transcript.get("language")), is_legacy=False
+            )
+            for transcript in video.iter("transcript")
+            if transcript.get("src")
+            and (path := self.root / "static" / transcript.get("src")).is_file()
+        ]
 
     def _files_named(self, folder: str, name: str) -> set[Path]:
         """
@@ -559,35 +698,91 @@ class OlxArchive:
         url_name with [ still finds its file. Only the name before the last dot
         counts, so notes doesn't also take notes.extra.html.
         """
-        path = self.root / folder / name
-        if path.parent not in self._listings:
+        # only the folders are normalized; the name is matched as written (a:..
+        # is the file ...xml). A url_name ending in : has no name, and its file,
+        # .xml, is never ingested.
+        parent, _, stem = f"{folder}/{name}".rpartition("/")
+        directory = self._in_tree(parent)
+        if directory is None or not stem:
+            return set()
+        if directory not in self._listings:
             listing = defaultdict(list)
             try:
-                entries = list(os.scandir(path.parent))
+                entries = list(os.scandir(directory))
             except (FileNotFoundError, NotADirectoryError):
                 entries = []
             for entry in entries:
                 if entry.is_file() and "." in entry.name:
                     listing[Path(entry.name).stem].append(Path(entry.path))
-            self._listings[path.parent] = listing
-        return set(self._listings[path.parent].get(path.name, ()))
+            self._listings[directory] = listing
+        return set(self._listings[directory].get(stem, ()))
 
     @cached_property
     def _staff_only(self) -> set[Path]:
         """Files of staff-only blocks no visible parent also holds"""
+        return self._block_scan.staff_only
+
+    @cached_property
+    def _block_scan(self) -> _BlockScan:
+        """
+        _staff_only and the transcripts videos drop, from one walk of the
+        course tree. Unnamed videos inline in another block choose a transcript
+        too; staff-only parents hide them as they do named blocks.
+        """
         staff_files: dict[tuple[str, str], set[Path]] = {}
         reachable: set[tuple[str, str]] = set()
-        for tag, url_name, element, staff_only, _release, _inline in self._blocks:
+        candidates: set[Path] = set()
+        kept: set[Path] = set()
+        for tag, url_name, element, staff_only, *_ in self._walk_blocks():
+            # an unnamed element has no file of its own to hide or reach; it
+            # counts only as a video choosing among its transcripts
             if staff_only:
-                staff_files[tag, url_name] = self._block_files(tag, url_name, element)
-            else:
+                if url_name:
+                    staff_files[tag, url_name] = self._block_files(
+                        tag, url_name, element
+                    )
+                continue
+            if url_name:
                 reachable.add((tag, url_name))
-        return {
-            path
-            for block, files in staff_files.items()
-            if block not in reachable
-            for path in files
-        }
+            if tag == "video" and (transcripts := self._transcript_candidates(element)):
+                candidates.update(transcript.path for transcript in transcripts)
+                kept.add(min(transcripts, key=_transcript_sort_key).path)
+        return _BlockScan(
+            staff_only={
+                path
+                for block, files in staff_files.items()
+                if block not in reachable
+                for path in files
+            },
+            dropped_transcripts=candidates - kept,
+        )
+
+    def _transcript_candidates(self, video: Element) -> list[_Transcript]:
+        """
+        Return the transcripts a video block chooses from: its declared ones,
+        and each legacy .srt.sjson named for one of its video ids
+        """
+        return self._declared_transcripts(video) + [
+            transcript
+            for video_id in self._video_ids_of(video)
+            for transcript in self._legacy_transcripts_by_video_id.get(video_id, ())
+        ]
+
+    @cached_property
+    def _legacy_transcripts_by_video_id(self) -> dict[str, list[_Transcript]]:
+        """Legacy transcripts in static/, by the normalized video id they name"""
+        by_video_id = defaultdict(list)
+        for path in self._static_files:
+            legacy = LEGACY_TRANSCRIPT_RE.match(path.name)
+            if legacy:
+                by_video_id[_normalize_asset_ref(legacy["video_id"])].append(
+                    _Transcript(
+                        path,
+                        _normalize_language(legacy["language"]) or ENGLISH,
+                        is_legacy=True,
+                    )
+                )
+        return by_video_id
 
     @cached_property
     def _course_policy(self) -> dict | None:
@@ -819,15 +1014,14 @@ class OlxArchive:
         course = self._resolve(course_pointer)
         course_file = self._block_file(course_pointer) or self.root / "course.xml"
         context_files = {
-            get_edx_module_id(str(path), run): UnitContentFile.Relation.CORE
+            self.key(path, run): UnitContentFile.Relation.CORE
             for folder in OLX_CONTEXT_FOLDERS
             for path in sorted((self.root / folder).rglob("*"))
             if path.is_file() and path not in self.excluded
         }
         for path in self._context_static_files():
             context_files.setdefault(
-                get_edx_module_id(str(path), run),
-                UnitContentFile.Relation.SUPPLEMENTARY,
+                self.key(path, run), UnitContentFile.Relation.SUPPLEMENTARY
             )
         units = []
         # hide_from_toc is inherited, so _children skipping a hidden chapter
@@ -868,7 +1062,7 @@ class OlxArchive:
                 _StaticTarget(
                     path,
                     _normalize_asset_ref(path.name),
-                    _normalize_asset_ref(legacy.group(1)) if legacy else None,
+                    _normalize_asset_ref(legacy["video_id"]) if legacy else None,
                 )
             )
         return targets
@@ -881,8 +1075,8 @@ class OlxArchive:
     def _block_file(self, pointer: Element) -> Path | None:
         """Return the file a pointer's block is stored in, or None if inline"""
         url_name = pointer.get("url_name")
-        path = self.root / pointer.tag / f"{url_name}.xml"
-        return path if url_name and path.is_file() else None
+        path = self._block_xml(pointer.tag, url_name) if url_name else None
+        return path if path is not None and path.is_file() else None
 
     def _resolve(self, pointer: Element) -> Element:
         """Return the block a pointer names: its own file if present, else it"""
@@ -898,7 +1092,7 @@ class OlxArchive:
         """
         url_name = pointer.get("url_name")
         if url_name and not len(pointer) and self._block_file(pointer) is None:
-            msg = f"{pointer.tag}/{url_name}.xml is missing"
+            msg = f"{pointer.tag}/{_pathname(url_name)}.xml is missing"
             raise ValueError(msg)
 
     def _children(self, element: Element, tag: str):
@@ -951,8 +1145,7 @@ class OlxArchive:
             or url_name,
             "url": get_jump_to_url(run, url_name),
             "content_files": {
-                get_edx_module_id(str(path), run): relation
-                for path, relation in files.items()
+                self.key(path, run): relation for path, relation in files.items()
             },
         }
 
@@ -980,9 +1173,7 @@ class OlxArchive:
             pointer, tag, block_name, container, element = stack.pop()
             if element is None:
                 element = self._resolve(pointer)
-            own_file = (
-                None if element is pointer else self.root / tag / f"{block_name}.xml"
-            )
+            own_file = None if element is pointer else self._block_xml(tag, block_name)
             if _is_set("visible_to_staff_only", pointer, element):
                 continue
             if tag in OLX_STRUCTURE_TAGS:
@@ -1001,10 +1192,17 @@ class OlxArchive:
                 self._block_files(tag, block_name, element),
                 key=lambda path: (path.parent.name == "static", str(path)),
             )
-            files = [] if tag in OLX_STRUCTURE_TAGS else [(p, relation) for p in paths]
+            # only the ingested ones, so a video links the one transcript it keeps
+            files = (
+                []
+                if tag in OLX_STRUCTURE_TAGS
+                else [(p, relation) for p in paths if p not in self.excluded]
+            )
             # an inline component's text is in the file that holds it, unless
             # it is an html block whose body has a file of its own
-            has_body = tag == "html" and any(p.parent.name == "html" for p in paths)
+            has_body = tag == "html" and any(
+                p.relative_to(self.root).parts[0] == "html" for p in paths
+            )
             if (
                 own_file is None
                 and tag not in OLX_STRUCTURE_TAGS

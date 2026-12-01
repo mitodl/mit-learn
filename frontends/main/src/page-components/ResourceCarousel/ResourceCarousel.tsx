@@ -1,6 +1,5 @@
 "use client"
 
-import { env } from "@/env"
 import React from "react"
 import { learningResourceQueries } from "api/hooks/learningResources"
 import { channelQueries } from "api/hooks/channels"
@@ -22,8 +21,7 @@ import {
   UseQueryResult,
   UseQueryOptions,
 } from "@tanstack/react-query"
-import { usePostHog } from "posthog-js/react"
-import { PostHogEvents } from "@/common/constants"
+import { analytics } from "@/common/analytics"
 
 /**
  * Only surface the "Skip {title}" affordance once the active tab holds enough
@@ -33,12 +31,15 @@ import { PostHogEvents } from "@/common/constants"
  */
 const SKIP_LINK_CARD_THRESHOLD = 3
 
-const StyledCarouselV2 = styled(CarouselV2)({
+const StyledCarouselV2 = styled(CarouselV2)(({ theme }) => ({
   margin: "24px 0",
   ".MitCarousel-track": {
     paddingBottom: "4px",
   },
-})
+  [theme.breakpoints.down("sm")]: {
+    marginTop: 0,
+  },
+}))
 
 /* Leaving for reference while we determine whether to swap out for CarouselV2
 const StyledCarousel = styled(Carousel)({
@@ -244,7 +245,6 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
   titleVariant = "h4",
   excludeResourceId,
 }) => {
-  const posthog = usePostHog()
   const [tab, setTab] = React.useState("0")
   const [ref, setRef] = React.useState<HTMLDivElement | null>(null)
   const queries = useQueries({
@@ -342,7 +342,7 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
                           key={index}
                           resource={null}
                           parentHeadingEl={titleComponent}
-                          {...tabConfig.cardProps}
+                          size={tabConfig.size}
                         />
                       ))
                     : resources
@@ -352,22 +352,17 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
                             key={resource.id}
                             resource={resource}
                             parentHeadingEl={titleComponent}
-                            {...tabConfig.cardProps}
-                            onCardClick={() => {
-                              if (env("NEXT_PUBLIC_POSTHOG_API_KEY")) {
-                                posthog.capture(
-                                  PostHogEvents.CourseCardClicked,
-                                  {
-                                    label: title,
-                                    resourceId: resource.id,
-                                    readableId: resource.readable_id,
-                                    resourceType: resource.resource_type,
-                                    platformCode: resource.platform?.code,
-                                    position: index,
-                                  },
-                                )
-                              }
-                            }}
+                            size={tabConfig.size}
+                            onCardClick={() =>
+                              analytics.courseCardClicked({
+                                label: title,
+                                resourceId: resource.id,
+                                readableId: resource.readable_id,
+                                resourceType: resource.resource_type,
+                                platformCode: resource.platform?.code,
+                                position: index,
+                              })
+                            }
                           />
                         ))}
                 </StyledCarouselV2>

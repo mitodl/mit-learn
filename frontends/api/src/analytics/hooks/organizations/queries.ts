@@ -1,14 +1,60 @@
 import { queryOptions } from "@tanstack/react-query"
-import { analyticsContractsApi, analyticsOrganizationsApi } from "../../clients"
 import type {
-  AnalyticsPageParams,
-  LearnerProgressParams,
-  LearnersParams,
-} from "../../types"
+  LearnersApiLearnersListRequest,
+  LearnersApiLearnersProgressRetrieveRequest,
+  OrganizationsApiOrganizationsContractUtilizationRetrieveRequest,
+  OrgAnalyticsResponseContractUtilization,
+} from "@mitodl/ol-analytics-dashboard-api-axios"
+import { contractsApi, learnersApi } from "../../clients"
 
 /**
- * `orgId` in every key is the Keycloak organization UUID — see
- * `analyticsOrganizationsApi`. Keys are namespaced under "analytics" so the
+ * LIMIT/OFFSET paging, shared by every multi-row endpoint. The API caps `limit`
+ * at its own `max_page_size` and rejects anything larger with a 422.
+ */
+type AnalyticsPageParams = Omit<
+  OrganizationsApiOrganizationsContractUtilizationRetrieveRequest,
+  "organization_id"
+>
+
+/**
+ * The org-scope envelope, generic over its row type. The generated client
+ * declares one envelope per row type (`OrgAnalyticsResponseContractUtilization`,
+ * ...), all with the same fields; this is that shape with `data` widened, so a
+ * component can take any section's response.
+ *
+ * `as_of` is the last refresh time of the single materialized view backing
+ * the endpoint, so it is per-section rather than per-page, and `null` until
+ * that view has refreshed for the first time. `total_count` is the row count
+ * across every page, already net of the anonymity floor; `data.length` alone
+ * cannot distinguish a complete result from one truncated at the page cap.
+ */
+type OrgAnalyticsResponse<RowT> = Omit<
+  OrgAnalyticsResponseContractUtilization,
+  "data"
+> & { data: RowT[] }
+
+type ContractRequestIds = "organization_id" | "contract_id"
+
+/**
+ * `completion_status` additionally takes `unknown` to select rows whose
+ * outcomes are withheld. Those rows match NEITHER value of `needs_attention`,
+ * mirroring the consent gating on the row field, so a request that sets it
+ * never returns them.
+ */
+type LearnerProgressParams = Omit<
+  LearnersApiLearnersProgressRetrieveRequest,
+  ContractRequestIds
+>
+
+/** `limit` and `offset` count learners, not enrollments; the API caps `limit` at 100. */
+type LearnersParams = Omit<LearnersApiLearnersListRequest, ContractRequestIds>
+
+/**
+ * `orgId` in every key is the Keycloak organization UUID
+ * (`sso_organization_id`), not the org slug and not MITx Online's numeric org
+ * id. It is the only identifier that is stable across the JWT, MITx Online and
+ * StarRocks, so the analytics API keys every org endpoint on it (see
+ * mitodl/ol-analytics-api#13). Keys are namespaced under "analytics" so the
  * whole dashboard can be invalidated without touching mitxonline or learn
  * queries.
  */
@@ -16,8 +62,6 @@ const analyticsOrganizationKeys = {
   root: ["analytics", "organizations"] as const,
   organization: (orgId: string) =>
     [...analyticsOrganizationKeys.root, orgId] as const,
-  resource: (orgId: string, resource: string, page?: AnalyticsPageParams) =>
-    [...analyticsOrganizationKeys.organization(orgId), resource, page] as const,
 }
 
 /**
@@ -31,73 +75,21 @@ const ANALYTICS_STALE_TIME = 5 * 60 * 1000
 /** See `analyticsContractQueries.learnerProgress`. */
 const LEARNER_PROGRESS_STALE_TIME = 60 * 1000
 
-const analyticsOrganizationQueries = {
-  contractUtilization: (orgId: string, page?: AnalyticsPageParams) =>
-    queryOptions({
-      queryKey: analyticsOrganizationKeys.resource(
-        orgId,
-        "contract-utilization",
-        page,
-      ),
-      staleTime: ANALYTICS_STALE_TIME,
-      queryFn: async ({ signal }) =>
-        analyticsOrganizationsApi
-          .contractUtilization(orgId, page, signal)
-          .then((res) => res.data),
-    }),
-
-  enrollmentFunnel: (orgId: string, page?: AnalyticsPageParams) =>
-    queryOptions({
-      queryKey: analyticsOrganizationKeys.resource(
-        orgId,
-        "enrollment-funnel",
-        page,
-      ),
-      staleTime: ANALYTICS_STALE_TIME,
-      queryFn: async ({ signal }) =>
-        analyticsOrganizationsApi
-          .enrollmentFunnel(orgId, page, signal)
-          .then((res) => res.data),
-    }),
-
-  engagementTrend: (orgId: string, page?: AnalyticsPageParams) =>
-    queryOptions({
-      queryKey: analyticsOrganizationKeys.resource(
-        orgId,
-        "engagement-trend",
-        page,
-      ),
-      staleTime: ANALYTICS_STALE_TIME,
-      queryFn: async ({ signal }) =>
-        analyticsOrganizationsApi
-          .engagementTrend(orgId, page, signal)
-          .then((res) => res.data),
-    }),
-
-  contentEngagement: (orgId: string, page?: AnalyticsPageParams) =>
-    queryOptions({
-      queryKey: analyticsOrganizationKeys.resource(
-        orgId,
-        "content-engagement",
-        page,
-      ),
-      staleTime: ANALYTICS_STALE_TIME,
-      queryFn: async ({ signal }) =>
-        analyticsOrganizationsApi
-          .contentEngagement(orgId, page, signal)
-          .then((res) => res.data),
-    }),
-}
-
 /**
  * Contract-scoped keys nest under the org's, so invalidating an organization
  * drops its contracts' cached sections too — they are views of the same
  * underlying data and can never be stale independently.
  *
- * `contractId` is MITx Online's contract id, not the route's slug.
+ * `contractId` is MITx Online's `ContractPage.page_ptr_id`, the same value the
+ * manager dashboard puts in its own URLs and what the analytics API filters
+ * on. NOT the contract slug the MIT Learn route carries, and NOT the
+ * warehouse's `contract_pk` surrogate; resolve the slug to an id from the
+ * org's `contracts` list first. The org stays in the path even though a
+ * contract id is unique on its own: the API filters on both, so a manager of
+ * one org cannot read another's contract by naming it.
  */
 const analyticsContractKeys = {
-  contract: (orgId: string, contractId: string) =>
+  contract: (orgId: string, contractId: number) =>
     [
       ...analyticsOrganizationKeys.organization(orgId),
       "contracts",
@@ -105,7 +97,7 @@ const analyticsContractKeys = {
     ] as const,
   resource: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     resource: string,
     page?: AnalyticsPageParams,
   ) =>
@@ -120,7 +112,7 @@ const analyticsContractKeys = {
    */
   learnerProgress: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     params?: LearnerProgressParams,
   ) =>
     [
@@ -133,7 +125,7 @@ const analyticsContractKeys = {
 const analyticsContractQueries = {
   contractUtilization: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     page?: AnalyticsPageParams,
   ) =>
     queryOptions({
@@ -145,14 +137,17 @@ const analyticsContractQueries = {
       ),
       staleTime: ANALYTICS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .contractUtilization(orgId, contractId, page, signal)
+        contractsApi
+          .contractsContractUtilizationRetrieve(
+            { organization_id: orgId, contract_id: contractId, ...page },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 
   enrollmentFunnel: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     page?: AnalyticsPageParams,
   ) =>
     queryOptions({
@@ -164,14 +159,17 @@ const analyticsContractQueries = {
       ),
       staleTime: ANALYTICS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .enrollmentFunnel(orgId, contractId, page, signal)
+        contractsApi
+          .contractsEnrollmentFunnelRetrieve(
+            { organization_id: orgId, contract_id: contractId, ...page },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 
   engagementTrend: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     page?: AnalyticsPageParams,
   ) =>
     queryOptions({
@@ -183,14 +181,17 @@ const analyticsContractQueries = {
       ),
       staleTime: ANALYTICS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .engagementTrend(orgId, contractId, page, signal)
+        contractsApi
+          .contractsEngagementTrendRetrieve(
+            { organization_id: orgId, contract_id: contractId, ...page },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 
   contentEngagement: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     page?: AnalyticsPageParams,
   ) =>
     queryOptions({
@@ -202,8 +203,11 @@ const analyticsContractQueries = {
       ),
       staleTime: ANALYTICS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .contentEngagement(orgId, contractId, page, signal)
+        contractsApi
+          .contractsContentEngagementRetrieve(
+            { organization_id: orgId, contract_id: contractId, ...page },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 
@@ -214,7 +218,7 @@ const analyticsContractQueries = {
    */
   learnerProgress: (
     orgId: string,
-    contractId: string,
+    contractId: number,
     params?: LearnerProgressParams,
   ) =>
     queryOptions({
@@ -225,16 +229,19 @@ const analyticsContractQueries = {
       ),
       staleTime: LEARNER_PROGRESS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .learnerProgress(orgId, contractId, params, signal)
+        learnersApi
+          .learnersProgressRetrieve(
+            { organization_id: orgId, contract_id: contractId, ...params },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 
   /**
-   * One page of learners, each with all of their enrollments. `params.limit`
+   * One page of learners, each with one enrollment per course. `params.limit`
    * and `params.offset` count learners.
    */
-  learners: (orgId: string, contractId: string, params?: LearnersParams) =>
+  learners: (orgId: string, contractId: number, params?: LearnersParams) =>
     queryOptions({
       queryKey: [
         ...analyticsContractKeys.contract(orgId, contractId),
@@ -243,55 +250,48 @@ const analyticsContractQueries = {
       ] as const,
       staleTime: LEARNER_PROGRESS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .learners(orgId, contractId, params, signal)
+        learnersApi
+          .learnersList(
+            { organization_id: orgId, contract_id: contractId, ...params },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 
   /**
-   * The module filter's options. Kept on the shared five-minute
-   * `ANALYTICS_STALE_TIME` rather than `learnerProgress`'s shorter one: a
-   * contract's set of course runs changes when the contract does, not as
-   * learners move through it. Five minutes is still short enough that a
-   * consumer has to expect a mid-session refetch.
+   * The Learners page's columns and module filter options, in the learner
+   * dashboard's order. Kept on the shared five-minute `ANALYTICS_STALE_TIME`
+   * rather than `learnerProgress`'s shorter one: a contract's set of courses
+   * changes when the contract does, not as learners move through it. Five
+   * minutes is still short enough that a consumer has to expect a mid-session
+   * refetch.
    */
-  courseRuns: (orgId: string, contractId: string, page?: AnalyticsPageParams) =>
+  courses: (orgId: string, contractId: number, page?: AnalyticsPageParams) =>
     queryOptions({
       queryKey: analyticsContractKeys.resource(
         orgId,
         contractId,
-        "course-runs",
+        "courses",
         page,
       ),
       staleTime: ANALYTICS_STALE_TIME,
       queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .courseRuns(orgId, contractId, page, signal)
-          .then((res) => res.data),
-    }),
-
-  /**
-   * On `learnerProgress`'s stale time, not the rollups': it is computed from
-   * the same rows at query time, and the count should not lag the directory a
-   * manager clicks through to.
-   */
-  needsAttention: (orgId: string, contractId: string) =>
-    queryOptions({
-      queryKey: analyticsContractKeys.resource(
-        orgId,
-        contractId,
-        "needs-attention",
-      ),
-      staleTime: LEARNER_PROGRESS_STALE_TIME,
-      queryFn: async ({ signal }) =>
-        analyticsContractsApi
-          .needsAttention(orgId, contractId, undefined, signal)
+        learnersApi
+          .learnersCoursesRetrieve(
+            { organization_id: orgId, contract_id: contractId, ...page },
+            { signal },
+          )
           .then((res) => res.data),
     }),
 }
 
+export type {
+  AnalyticsPageParams,
+  LearnerProgressParams,
+  LearnersParams,
+  OrgAnalyticsResponse,
+}
 export {
-  analyticsOrganizationQueries,
   analyticsOrganizationKeys,
   analyticsContractQueries,
   analyticsContractKeys,

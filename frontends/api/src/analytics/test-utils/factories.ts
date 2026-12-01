@@ -4,17 +4,17 @@ import type {
   ContentEngagementDepth,
   ContractContentEngagementDepth,
   ContractMonthlyEngagementTrend,
-  ContractNeedsAttention,
   ContractUtilization,
-  CourseRun,
+  Course,
   EnrollmentCompletionFunnel,
+  LearnerEnrollment,
   LearnerProgress,
   LearnerProgressResponse,
   MonthlyEngagementTrend,
-  OrgAnalyticsResponse,
   LearnersResponse,
   LearnerWithEnrollments,
-} from "../types"
+} from "@mitodl/ol-analytics-dashboard-api-axios"
+import type { OrgAnalyticsResponse } from "../hooks/organizations"
 
 /**
  * Factories for the analytics API's org-scoped responses.
@@ -49,7 +49,7 @@ const contractUtilization = (
     casing: "lower",
     prefix: "",
   }),
-  contract_id: String(faker.number.int({ min: 1, max: 10000 })),
+  contract_id: faker.number.int({ min: 1, max: 10000 }),
   b2b_contract_name: `${faker.company.name()} Contract`,
   b2b_contract_is_active: true,
   b2b_contract_start_date: "2026-01-01",
@@ -57,7 +57,11 @@ const contractUtilization = (
   seat_limit: 100,
   b2b_contract_membership_type: "fixed",
   seats_consumed: 62,
+  actively_enrolled_learners: 48,
+  // Deprecated alias the API still sends, always equal to actively_enrolled_learners.
   active_learners: 48,
+  certified_learners: 20,
+  // Deprecated alias the API still sends, always equal to certified_learners.
   learners_certified: 20,
   seat_utilization_pct: 62,
   completion_rate_pct: 32.3,
@@ -74,7 +78,7 @@ const enrollmentCompletionFunnel = (
     casing: "lower",
     prefix: "",
   }),
-  contract_id: String(faker.number.int({ min: 1, max: 10000 })),
+  contract_id: faker.number.int({ min: 1, max: 10000 }),
   b2b_contract_name: `${faker.company.name()} Contract`,
   courserun_pk: faker.string.hexadecimal({
     length: 32,
@@ -84,9 +88,12 @@ const enrollmentCompletionFunnel = (
   courserun_readable_id: `course-v1:MITx+${faker.string.alphanumeric(5)}+2026`,
   courserun_title: faker.commerce.productName(),
   enrolled_learners: 40,
+  actively_enrolled_learners: 31,
+  // Deprecated aliases the API still sends, always equal to the actively_enrolled_* fields.
   active_learners: 31,
   passing_learners: 18,
   certified_learners: 16,
+  actively_enrolled_rate_pct: 77.5,
   active_rate_pct: 77.5,
   completion_rate_pct: 40,
   ...overrides,
@@ -102,6 +109,8 @@ const monthlyEngagementTrend = (
   new_enrollments: 12,
   enrolling_learners: 9,
   certificates_earned: 5,
+  newly_certified_learners: 5,
+  // Deprecated alias the API still sends, always equal to newly_certified_learners.
   certified_learners: 5,
   total_videos_watched: 900,
   video_watchers: 22,
@@ -120,8 +129,10 @@ const contentEngagementDepth = (
   courserun_readable_id: `course-v1:MITx+${faker.string.alphanumeric(5)}+2026`,
   courserun_title: faker.commerce.productName(),
   // Internally consistent with the view's arithmetic: the rates divide by
-  // total_enrolled_learners, the averages by engaged_learners (800/28, 1000/28),
+  // actively_enrolled_learners, the averages by engaged_learners (800/28, 1000/28),
   // and every activity cohort is a subset of engaged_learners.
+  actively_enrolled_learners: 40,
+  // Deprecated alias the API still sends, always equal to actively_enrolled_learners.
   total_enrolled_learners: 40,
   engaged_learners: 28,
   engagement_rate_pct: 70,
@@ -144,7 +155,7 @@ const contractIdentity = () => ({
     casing: "lower",
     prefix: "",
   }),
-  contract_id: String(faker.number.int({ min: 1, max: 10000 })),
+  contract_id: faker.number.int({ min: 1, max: 10000 }),
   b2b_contract_name: `${faker.company.name()} Contract`,
 })
 
@@ -196,65 +207,40 @@ const learnerProgress = (
   is_passing: false,
   grade: 0.42,
   letter_grade: null,
+  content_progress: 0.35,
   certificate_issued_on: null,
   certificate_is_revoked: null,
   last_active_on: null,
   needs_attention: false,
+  days_active: faker.number.int({ min: 0, max: 30 }),
+  videos_watched: faker.number.int({ min: 0, max: 60 }),
+  problems_attempted: faker.number.int({ min: 0, max: 40 }),
+  chatbot_interactions: faker.number.int({ min: 0, max: 20 }),
   ...overrides,
 })
 
-/**
- * A learner who has not consented. The API nulls every outcome field server
- * side, so this factory does too — a fixture that left them populated would
- * let a component pass its test while rendering data the API never sends.
- */
-const withheldLearnerProgress = (
-  overrides: Partial<LearnerProgress> = {},
-): LearnerProgress =>
-  learnerProgress({
-    outcomes_consent_status: "declined",
-    outcomes_shared: false,
-    completion_status: null,
-    is_passing: null,
-    grade: null,
-    letter_grade: null,
-    certificate_issued_on: null,
-    certificate_is_revoked: null,
-    last_active_on: null,
-    needs_attention: null,
-    ...overrides,
-  })
-
-/**
- * `courserun_id` holds a readable id, matching the API's own alias — see
- * `CourseRun`. Pair with `envelope` for a `CourseRunsResponse`.
- */
-const courseRun = (overrides: Partial<CourseRun> = {}): CourseRun => ({
-  courserun_id: `course-v1:MITxT+${faker.string.alphanumeric(6)}+2T2026`,
-  courserun_title: faker.company.catchPhrase(),
-  courserun_start_on: "2026-02-01T00:00:00Z",
-  courserun_end_on: "2026-08-01T00:00:00Z",
+/** Pair with `envelope` for a `CoursesResponse`. */
+const course = (overrides: Partial<Course> = {}): Course => ({
+  course_readable_id: `course-v1:MITxT+${faker.string.alphanumeric(6)}`,
+  course_title: faker.company.catchPhrase(),
   ...overrides,
 })
 
-const contractNeedsAttention = (
-  overrides: Partial<ContractNeedsAttention> = {},
-): ContractNeedsAttention => {
-  const considered = faker.number.int({ min: 20, max: 500 })
-  return {
-    contract_id: faker.number.int(),
-    learners_considered: considered,
-    learners_needing_attention: faker.number.int({ min: 0, max: considered }),
-    learners_outcomes_withheld: 0,
-    ...overrides,
-  }
-}
+/** A `/learners` entry with its learner's fields, as `learnersFromRows` takes them. */
+type LearnerRow = LearnerProgress &
+  Pick<LearnerEnrollment, "course_readable_id" | "course_title">
+
+const learnerRow = (overrides: Partial<LearnerRow> = {}): LearnerRow => ({
+  ...learnerProgress(),
+  ...course(),
+  ...overrides,
+})
 
 /**
  * Tallies `data` by `completion_status`, the same default-from-rows approach
  * `outcomes_withheld_count` above takes. A row with no status (withheld
- * consent) is not counted here either — see the type's own header comment for
- * why that's fine in every environment today.
+ * consent) is not counted here either — see `CompletionStatusCounts` in
+ * `hooks/organizations` for why the buckets need not sum to `total_count`.
  */
 const completionStatusCounts = (
   data: LearnerProgress[],
@@ -286,13 +272,10 @@ const learnerProgressEnvelope = (
 })
 
 /**
- * Splits `LearnerProgress` rows sharing a `learner_id` into one learner with
- * its enrollments, in first-seen order, as the `/learners` endpoint returns
- * them.
+ * Splits rows sharing a `learner_id` into one learner with its enrollments, in
+ * first-seen order, as the `/learners` endpoint returns them.
  */
-const learnersFromRows = (
-  rows: LearnerProgress[],
-): LearnerWithEnrollments[] => {
+const learnersFromRows = (rows: LearnerRow[]): LearnerWithEnrollments[] => {
   const byId = new Map<string, LearnerWithEnrollments>()
   for (const row of rows) {
     const { learner_id: id, email, full_name: name, ...enrollment } = row
@@ -315,6 +298,9 @@ const learnersEnvelope = (
   organization_id: organizationId(),
   as_of: "2026-07-01T04:00:00Z",
   total_count: data.length,
+  outcomes_withheld_count: data.filter((learner) =>
+    learner.enrollments.some((enrollment) => !enrollment.outcomes_shared),
+  ).length,
   data,
   ...overrides,
 })
@@ -324,16 +310,15 @@ export {
   contentEngagementDepth,
   contractContentEngagementDepth,
   contractMonthlyEngagementTrend,
-  contractNeedsAttention,
   contractUtilization,
-  courseRun,
+  course,
   enrollmentCompletionFunnel,
   envelope,
   learnerProgress,
   learnerProgressEnvelope,
+  learnerRow,
   learnersEnvelope,
   learnersFromRows,
   monthlyEngagementTrend,
   organizationId,
-  withheldLearnerProgress,
 }

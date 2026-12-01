@@ -1,12 +1,11 @@
-import { env } from "@/env"
 import React, { useMemo } from "react"
 import Link from "next/link"
 import { styled, Typography } from "ol-components"
-import { useFeatureFlagEnabled, usePostHog } from "posthog-js/react"
 import { FeatureFlags } from "@/common/feature_flags"
 import { programPageView } from "@/common/urls"
-import { PostHogEvents } from "@/common/constants"
+import { analytics } from "@/common/analytics"
 import type { RegisteredSearchParams } from "@/common/searchParams"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
 
 const BANNER_SEARCH_TERMS = [
   "artificial intelligence",
@@ -89,6 +88,9 @@ const BannerLink = styled(Link)(({ theme }) => ({
     backgroundColor: theme.custom.colors.lightGray1,
     fontWeight: theme.typography.fontWeightBold,
   },
+  [theme.breakpoints.down("sm")]: {
+    padding: "0px 16px 0px 0",
+  },
 }))
 
 const BannerDescription = styled(Typography)(({ theme }) => ({
@@ -105,11 +107,9 @@ const UniversalAIBanner: React.FC<UniversalAIBannerProps> = ({
   searchParams,
 }) => {
   const searchTerm = searchParams.get("q")
-  const featureFlagEnabled = useFeatureFlagEnabled(
+  const featureFlagEnabled = useFeatureFlag(
     FeatureFlags.UniversalAISearchBanner,
   )
-  const posthog = usePostHog()
-
   const matchesSearchTerm = useMemo(() => {
     if (!searchTerm) return true // If no search term, show the banner by default
     const normalized = searchTerm.trim().toLowerCase()
@@ -126,12 +126,10 @@ const UniversalAIBanner: React.FC<UniversalAIBannerProps> = ({
   })
 
   const handleCTAClick = () => {
-    if (env("NEXT_PUBLIC_POSTHOG_API_KEY")) {
-      posthog.capture(PostHogEvents.CallToActionClicked, {
-        label: "Learn more about Universal AI",
-        readableId: UAI_PROGRAM_READABLE_ID,
-      })
-    }
+    analytics.ctaClicked({
+      label: "Learn more about Universal AI",
+      readableId: UAI_PROGRAM_READABLE_ID,
+    })
   }
 
   if (!showBanner) return null

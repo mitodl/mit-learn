@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 import pytest
 from django.test import RequestFactory
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils.http import urlencode
 
 from authentication.views import CustomLoginView, get_redirect_url
@@ -193,7 +193,8 @@ def test_custom_login_view_authenticated_user_needs_onboarding(
             == f"/onboarding?{urlencode({'next': expected_redirect, 'is_new_user': '1'})}"
         )
     else:
-        assert response.url == expected_redirect
+        separator = "&" if "?" in expected_redirect else "?"
+        assert response.url == f"{expected_redirect}{separator}is_new_user=1"
     mock_send_welcome_email.assert_called_once_with(request.user.id)
 
 
@@ -218,7 +219,10 @@ def test_custom_login_view_authenticated_user_who_has_logged_in_before(mocker):
 
 
 def test_custom_login_view_anonymous_user(mocker):
-    """Test redirect for anonymous user"""
+    """
+    An anonymous user on the gateway's login path is sent on to next, since
+    going back through the gateway would land them here again
+    """
     factory = RequestFactory()
     request = factory.get(
         reverse("login"), {"next": "/some-url", "signup_next": "/irrelevant"}
@@ -229,6 +233,53 @@ def test_custom_login_view_anonymous_user(mocker):
 
     assert response.status_code == 302
     assert response.url == "/some-url"
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_redirect"),
+    [
+        ("?next=/some-url", "/login?next=%2Fsome-url"),
+        (
+            "?next=/a&signup_next=/b&skip_onboarding=1",
+            "/login?next=%2Fa&signup_next=%2Fb&skip_onboarding=1",
+        ),
+        ("", "/login"),
+    ],
+)
+def test_custom_login_view_anonymous_user_off_login_path(
+    client, query, expected_redirect
+):
+    """
+    An anonymous user who reached the view without going through the gateway's
+    login path is sent there instead of on to next
+    """
+    response = client.get(f"/login/{query}")
+
+    assert response.status_code == 302
+    assert response.url == expected_redirect
+
+
+@pytest.mark.parametrize(
+    ("path", "view_name"),
+    [
+        ("/login", "login"),
+        ("/login/", "login"),
+        ("/logout", "logout"),
+        ("/logout/", "logout"),
+        ("/loginfoo", None),
+        ("/login/foo", None),
+        ("/logoutfoo", None),
+        ("/logout/foo", None),
+    ],
+)
+def test_login_logout_urls_are_anchored(path, view_name):
+    """Only the exact login/logout paths, with or without a slash, resolve"""
+    try:
+        match = resolve(path)
+    except Resolver404:
+        match = None
+
+    assert (match.url_name if match else None) == view_name
 
 
 def test_custom_login_view_first_time_login_sets_has_logged_in(mocker):
@@ -275,12 +326,12 @@ class LoginOrgUserRedirectParams(NamedTuple):
         LoginOrgUserRedirectParams(
             has_logged_in=False,
             login_url="/login/?next=/dashboard",
-            expected_redirect="/dashboard",
+            expected_redirect="/dashboard?is_new_user=1",
         ),
         LoginOrgUserRedirectParams(
             has_logged_in=False,
             login_url="/login/?next=/dashboard&signup_next=/somewhere-else",
-            expected_redirect="/somewhere-else",
+            expected_redirect="/somewhere-else?is_new_user=1",
         ),
         LoginOrgUserRedirectParams(
             has_logged_in=True,
@@ -375,8 +426,13 @@ def account_action_settings(settings):
     ],
 )
 @pytest.mark.usefixtures("mock_is_sso_user")
-def test_account_action_start(settings, client, action, kc_action):
+def test_account_action_start(mocker, settings, client, action, kc_action):
     """The start view should send the user to Keycloak with the right kc_action"""
+    # The verifier/challenge pair from RFC 7636 Appendix B
+    mocker.patch(
+        "authentication.views.secrets.token_urlsafe",
+        return_value="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+    )
     next_url = urljoin(settings.APP_BASE_URL, "/dashboard/settings")
     resp = client.get(
         f"{reverse('account-action-start', kwargs={'action': action})}"
@@ -403,7 +459,20 @@ def test_account_action_start(settings, client, action, kc_action):
         "response_type": ["code"],
         "client_id": [settings.KEYCLOAK_CLIENT_ID],
         "redirect_uri": [expected_callback],
+        "code_challenge": ["E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"],
+        "code_challenge_method": ["S256"],
     }
+
+
+@pytest.mark.usefixtures("mock_is_sso_user")
+def test_account_action_start_fresh_code_challenge(client):
+    """Each authorization request should carry its own code challenge"""
+    url = reverse("account-action-start", kwargs={"action": "update-email"})
+    first, second = (
+        parse_qs(urlparse(client.get(url).headers["Location"]).query) for _ in range(2)
+    )
+
+    assert first["code_challenge"] != second["code_challenge"]
 
 
 @pytest.mark.usefixtures("mock_is_sso_user")

@@ -7,7 +7,6 @@ import { pagesQueries } from "api/mitxonline-hooks/pages"
 import { useQuery } from "@tanstack/react-query"
 import { styled } from "@mitodl/smoot-design"
 import { coursesQueries } from "api/mitxonline-hooks/courses"
-import { useFeatureFlagEnabled } from "posthog-js/react"
 import { FeatureFlags } from "@/common/feature_flags"
 import { notFound } from "next/navigation"
 import { getOutlineCoursewareId, HeadingIds } from "./util"
@@ -22,12 +21,12 @@ import HowYoullLearnSection from "./HowYoullLearnSection"
 import { DEFAULT_RESOURCE_IMG } from "ol-utilities"
 import CourseInfoBox from "./InfoBoxCourse"
 import CourseOutlineSection from "./CourseOutlineSection"
-import {
-  trackViewCoursePage,
-  trackCourseProgramView,
-} from "@/common/analytics/gtm"
+import { analytics } from "@/common/analytics"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
 import HeaderEnrollButton from "./HeaderEnrollButton"
 import { useCourseEnrollment } from "./useCourseEnrollment"
+import { useCertificatePricing } from "./useCertificatePricing"
+import { canPurchaseRun } from "@/common/mitxonline"
 import { getSelectedRun } from "./courseRun"
 import type {
   CourseRunV2,
@@ -48,25 +47,26 @@ const CourseHeaderEnrollButton: React.FC<{
   course: CourseWithCourseRunsSerializerV2
   selectedRun: CourseRunV2 | undefined
 }> = ({ course, selectedRun }) => {
-  const [anchor, setAnchor] = React.useState<null | HTMLButtonElement>(null)
-
   const { state, isStatusLoading, isPending, error } = useCourseEnrollment(
     course,
     selectedRun,
     {
       tracking: { placement: "header" },
-      onRequireSignup: setAnchor,
     },
+  )
+  const { price, breakdown } = useCertificatePricing(
+    course,
+    selectedRun?.products?.[0],
+    { purchasable: selectedRun ? canPurchaseRun(selectedRun) : false },
   )
 
   return (
     <HeaderEnrollButton
       state={state}
+      price={breakdown?.todaysPrice ?? price}
       isStatusLoading={isStatusLoading}
       isPending={isPending}
       error={error}
-      anchor={anchor}
-      onAnchorClose={() => setAnchor(null)}
     />
   )
 }
@@ -81,9 +81,8 @@ const CoursePage: React.FC<CoursePageProps> = ({ readableId }) => {
   const effectiveOutlineCoursewareId = course
     ? getOutlineCoursewareId(course)
     : undefined
-  const showCourseOutline = useFeatureFlagEnabled(
-    FeatureFlags.CourseOutlineSection,
-  )
+  const outlineFlagEnabled = useFeatureFlag(FeatureFlags.CourseOutlineSection)
+  const showCourseOutline = outlineFlagEnabled && page?.show_course_outline
   const outline = useQuery({
     ...coursesQueries.courseOutline(effectiveOutlineCoursewareId ?? ""),
     enabled: Boolean(showCourseOutline && effectiveOutlineCoursewareId),
@@ -93,8 +92,11 @@ const CoursePage: React.FC<CoursePageProps> = ({ readableId }) => {
   const [selectedRunId, setSelectedRunId] = React.useState<number | null>(null)
   useEffect(() => {
     if (!course) return
-    trackViewCoursePage(course.title)
-    trackCourseProgramView({ name: course.title, id: course.readable_id })
+    analytics.coursePageViewed(course.title)
+    analytics.courseProgramViewed({
+      name: course.title,
+      id: course.readable_id,
+    })
   }, [course])
 
   const doneLoading = pages.isSuccess && courses.isSuccess
@@ -158,7 +160,11 @@ const CoursePage: React.FC<CoursePageProps> = ({ readableId }) => {
       ) : null}
       {page.faqs.length ? <FaqsSection faqs={page.faqs} /> : null}
       {page.testimonials.length ? (
-        <TestimonialsSection testimonials={page.testimonials} />
+        <TestimonialsSection
+          testimonials={page.testimonials}
+          itemReviewedName={page.title}
+          itemReviewedDescription={page.course_details.page?.description}
+        />
       ) : null}
     </ProductPageTemplate>
   )

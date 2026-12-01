@@ -10,16 +10,17 @@ import { useReplaceBasketItem } from "@/common/mitxonline/useReplaceBasketItem"
 import { useComplianceGate } from "@/common/mitxonline/useComplianceGate"
 import { enrollmentAlertSuccessUrl } from "@/common/mitxonline"
 import { useRouter } from "next-nprogress-bar"
-import { usePostHog } from "posthog-js/react"
-import {
-  trackCourseEnrolled,
-  trackStartEnrollment,
-  trackBeginCheckout,
-} from "@/common/analytics/gtm"
+import { analytics } from "@/common/analytics"
 import { DASHBOARD_HOME } from "@/common/urls"
-import { getCourseScenario, type CourseScenario } from "./courseRun"
+import {
+  getCourseScenario,
+  getEnrollableRuns,
+  type CourseScenario,
+} from "./courseRun"
 import { useCourseEnrolledRunIds } from "./useCourseEnrolledRunIds"
-import { fireEnrollCta, type EnrollCtaPlacement } from "./enrollAnalytics"
+import { type EnrollCtaPlacement } from "./enrollAnalytics"
+import { signupToEnrollUrl, useResumeEnrollment } from "./enrollResume"
+import { offers } from "./enrollTypes"
 import type {
   EnrollAction,
   EnrollActionKind,
@@ -44,8 +45,13 @@ export type UseCourseEnrollment = {
 type UseCourseEnrollmentOptions = {
   /** Analytics-only metadata for the `enroll_cta_clicked` event; no behavior. */
   tracking: { placement: EnrollCtaPlacement }
-  /** Behavioral: called when an unauthenticated user clicks an enroll action. */
-  onRequireSignup?: (anchor: HTMLButtonElement) => void
+  /**
+   * Finish an enrollment started before sign-up. Set on one instance per page,
+   * so the enrollment runs once.
+   */
+  resume?: boolean
+  /** Select the run a resumed enrollment is for, so retries and errors refer to it. */
+  onResumeRun?: (runId: number) => void
 }
 
 export const useCourseEnrollment = (
@@ -59,18 +65,20 @@ export const useCourseEnrollment = (
   })
   const isAuthenticated = !!me.data?.is_authenticated
 
-  const { runIds: enrolledRunIds, isLoading: enrollmentsIsLoading } =
-    useCourseEnrolledRunIds(course)
+  const {
+    runIds: enrolledRunIds,
+    isLoading: enrollmentsIsLoading,
+    isError: enrollmentsIsError,
+  } = useCourseEnrolledRunIds(course)
 
   // This area renders its own inline enrollment-failure alert (see
   // EnrollOfferingBoxes `error`), so suppress the global error toast.
   const replaceBasketItem = useReplaceBasketItem({ meta: SILENCE_ERROR_TOAST })
   const createEnrollment = useCreateEnrollment({ meta: SILENCE_ERROR_TOAST })
   const router = useRouter()
-  const posthog = usePostHog()
   // Paid enrollments are gated inside useReplaceBasketItem; the free track
   // calls the enrollment endpoint directly and so gates here.
-  const { ensureCompliance } = useComplianceGate()
+  const { mutateWithCompliance } = useComplianceGate()
 
   const isEnrolledInSelected =
     selectedRun !== undefined && enrolledRunIds.includes(selectedRun.id)
@@ -88,50 +96,80 @@ export const useCourseEnrollment = (
   // a misleading "problem processing your enrollment" message.
   const error = replaceBasketItem.error ?? createEnrollment.error
 
-  const makeOnClick =
-    (kind: EnrollActionKind, label: string): EnrollAction["onClick"] =>
-    async (e) => {
-      fireEnrollCta(posthog, {
-        placement: opts?.tracking.placement,
-        kind,
-        label,
-        resourceType: "course",
-        readableId: course.readable_id,
-      })
-      if (!me.data?.is_authenticated) {
-        opts?.onRequireSignup?.(e.currentTarget)
-        return
+  const startEnrollment = async (
+    kind: EnrollActionKind,
+    run: CourseRunV2 | undefined,
+  ) => {
+    analytics.enrollmentStarted(course.title)
+    if (kind === "paid") {
+      const product = run?.products?.[0]
+      if (run && product) {
+        analytics.checkoutStarted({
+          courseName: course.title,
+          courseId: course.readable_id,
+          value: product.price ? parseFloat(product.price) : 0,
+        })
+        replaceBasketItem.mutate(product.id, {
+          type: "course_run",
+          id: run.id,
+        })
       }
-      trackStartEnrollment(course.title)
-      if (kind === "paid") {
-        const product = selectedRun?.products?.[0]
-        if (product) {
-          trackBeginCheckout({
-            courseName: course.title,
-            courseId: course.readable_id,
-            value: product.price ? parseFloat(product.price) : 0,
-          })
-          replaceBasketItem.mutate(product.id)
-        }
-      } else if (kind === "free") {
-        if (selectedRun) {
-          if (!(await ensureCompliance())) return
-          createEnrollment.mutate(
-            { run_id: selectedRun.id },
-            {
-              onSuccess: () => {
-                trackCourseEnrolled(course.title)
-                router.push(
-                  enrollmentAlertSuccessUrl({
-                    title: course.title ?? "your enrollment",
-                  }),
-                )
-              },
+    } else if (kind === "free") {
+      if (run) {
+        await mutateWithCompliance(
+          createEnrollment,
+          { run_id: run.id },
+          {
+            onSuccess: () => {
+              analytics.courseEnrolled(course.title)
+              router.push(
+                enrollmentAlertSuccessUrl({
+                  title: course.title ?? "your enrollment",
+                }),
+              )
             },
-          )
-        }
+          },
+        )
       }
     }
+  }
+
+  const makeOnClick =
+    (kind: EnrollActionKind, label: string): EnrollAction["onClick"] =>
+    async () => {
+      analytics.enrollCtaClicked({
+        placement: opts?.tracking.placement,
+        kind,
+        resourceType: "course",
+        readableId: course.readable_id,
+        label,
+      })
+      if (!me.data?.is_authenticated) {
+        window.location.assign(signupToEnrollUrl(kind, selectedRun?.id))
+        return
+      }
+      await startEnrollment(kind, selectedRun)
+    }
+
+  useResumeEnrollment({
+    enabled: !!opts?.resume,
+    // Only once both checks have succeeded: a failed enrollments lookup can't
+    // rule out that the learner is already enrolled.
+    ready: me.isSuccess && !enrollmentsIsLoading && !enrollmentsIsError,
+    onResume: (kind, runId) => {
+      // The run the learner chose before signing up, while it still makes the
+      // same offer and they are not already enrolled in it.
+      const run =
+        runId === null
+          ? selectedRun
+          : getEnrollableRuns(course).find((r) => r.id === runId)
+      if (!isAuthenticated || !run || enrolledRunIds.includes(run.id)) return
+      if (offers(getCourseScenario(run).offering, kind)) {
+        if (run.id !== selectedRun?.id) opts?.onResumeRun?.(run.id)
+        startEnrollment(kind, run)
+      }
+    },
+  })
 
   // Enrolled in the selected run — supersedes everything
   if (isEnrolledInSelected) {

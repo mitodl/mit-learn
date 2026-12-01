@@ -1,6 +1,9 @@
 """Authentication views"""
 
+import hashlib
 import logging
+import secrets
+from base64 import urlsafe_b64encode
 from urllib.parse import urlparse, urlunparse
 
 from django.conf import settings
@@ -91,6 +94,18 @@ class CustomLoginView(View):
         """
         GET endpoint for logging a user in.
         """
+        if request.user.is_anonymous and request.path != settings.LOGIN_URL:
+            # The gateway always requires authentication on LOGIN_URL, but not
+            # on every variant of it (the local APISIX config passes /login/
+            # through unauthenticated). Send the user through the gateway's
+            # login path rather than on to `next` without logging them in.
+            # LOGIN_URL itself is excluded because sending an anonymous user
+            # there again would only loop back here.
+            query = request.GET.urlencode()
+            return redirect(
+                f"{settings.LOGIN_URL}?{query}" if query else settings.LOGIN_URL
+            )
+
         redirect_url = get_redirect_url(request, ["next"])
         signup_redirect_url = get_redirect_url(request, ["signup_next", "next"])
         should_skip_onboarding = request.GET.get("skip_onboarding", "0") != "0"
@@ -109,7 +124,11 @@ class CustomLoginView(View):
 
             if not profile.has_logged_in:
                 if should_skip_onboarding:
-                    redirect_url = signup_redirect_url
+                    # Onboarding normally reports the new account; tell the
+                    # destination page instead.
+                    redirect_url = with_query_params(
+                        signup_redirect_url, {"is_new_user": "1"}
+                    )
                 else:
                     params = urlencode(
                         {"next": signup_redirect_url, "is_new_user": "1"}
@@ -150,9 +169,8 @@ def build_account_action_callback_url(request, *, next_url, action):
     """
     Build the callback URL Keycloak returns the user to.
 
-    Both legs of the flow must produce a byte-identical string: it is sent as
-    `redirect_uri` in the authorization request, and again when exchanging the
-    authorization code, where Keycloak requires an exact match.
+    It is sent as `redirect_uri` in the authorization request, and Keycloak
+    checks it against the client's registered redirect URIs.
 
     Keycloak returns the user to the API domain, which is where APISIX (and so
     the OIDC client's registered redirect URIs) lives.
@@ -223,16 +241,24 @@ class AccountActionStartView(RedirectView):
             self.request, next_url=next_url, action=action
         )
 
+        # Keycloak's pkce-enforcer client policy rejects an authorization
+        # request without an S256 challenge. The callback never redeems the
+        # code (it only reads kc_action_status), so the verifier isn't kept.
+        code_verifier = secrets.token_urlsafe(64)
+        code_challenge = (
+            urlsafe_b64encode(hashlib.sha256(code_verifier.encode()).digest())
+            .decode()
+            .rstrip("=")
+        )
+
         qs = {
             "client_id": settings.KEYCLOAK_CLIENT_ID,
             "response_type": "code",
             "redirect_uri": callback_url,
-            # `email` is requested explicitly so the code we exchange on the
-            # callback can read the updated address. It is one of Keycloak's
-            # default client scopes, but relying on that being true of every
-            # environment's client would fail silently and confusingly.
             "scope": "openid email",
             "kc_action": KEYCLOAK_ACTIONS[action],
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
         }
 
         return "".join(

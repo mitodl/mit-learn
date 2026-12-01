@@ -33,13 +33,14 @@ import ProgramInfoBox from "./InfoBoxProgram"
 import RequirementItemCard from "./RequirementItemCard"
 import {
   RequirementsListing,
+  ReqDescription,
   ReqSubsectionTitle,
   ReqTitleNote,
 } from "./RequirementStyles"
 import ProgramTracksSection from "./ProgramTracksSection"
 import ProgramTrackCompareSection from "./ProgramTrackCompareSection"
 import ProgramHeaderEnrollButton from "./ProgramHeaderEnrollButton"
-import { trackCourseProgramView } from "@/common/analytics/gtm"
+import { analytics } from "@/common/analytics"
 import { keyBy } from "lodash"
 import { parseTrackedProgramRequirements } from "@/common/mitxonline"
 
@@ -139,6 +140,9 @@ const RequirementsSection: React.FC<RequirementsSectionProps> = ({
           {note ? ": " : ""}
           {note ? <ReqTitleNote>{note}</ReqTitleNote> : null}
         </ReqSubsectionTitle>
+        {req.description ? (
+          <ReqDescription>{req.description}</ReqDescription>
+        ) : null}
         <RequirementsListing>
           {req.items.map((item) => (
             <RequirementItemCard
@@ -232,7 +236,10 @@ const ProgramPage: React.FC<ProgramPageProps> = ({ readableId }) => {
 
   useEffect(() => {
     if (!program) return
-    trackCourseProgramView({ name: program.title, id: program.readable_id })
+    analytics.courseProgramViewed({
+      name: program.title,
+      id: program.readable_id,
+    })
   }, [program])
 
   const isLoading = pages.isLoading || programs.isLoading
@@ -307,7 +314,11 @@ const ProgramPage: React.FC<ProgramPageProps> = ({ readableId }) => {
       ) : null}
       {page.faqs.length ? <FaqsSection faqs={page.faqs} /> : null}
       {page.testimonials.length ? (
-        <TestimonialsSection testimonials={page.testimonials} />
+        <TestimonialsSection
+          testimonials={page.testimonials}
+          itemReviewedName={page.title}
+          itemReviewedDescription={page.program_details.page?.description}
+        />
       ) : null}
     </ProductPageTemplate>
   )

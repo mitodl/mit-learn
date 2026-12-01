@@ -3,12 +3,14 @@ Validate that our settings functions work
 """
 
 import importlib
+import os
 import re
 import sys
 import tomllib
 from unittest import mock
 
 import pytest
+from celery.schedules import crontab
 from django.conf import settings
 from django.core import mail
 from django.core.exceptions import ImproperlyConfigured
@@ -347,6 +349,29 @@ class TestSettings(TestCase):
             settings_vars = self.reload_settings(module="main.settings_celery")
             assert settings_vars["CELERY_RESULT_EXPIRES"] == 120
 
+    def test_sweep_empty_ovs_playlists_beat_entry(self):
+        """The OVS playlist sweep runs daily"""
+        with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
+            settings_vars = self.reload_settings(module="main.settings_celery")
+            entry = settings_vars["CELERY_BEAT_SCHEDULE"][
+                "sweep-empty-ovs-playlists-every-1-days"
+            ]
+            assert entry["task"] == "learning_resources.tasks.sweep_empty_ovs_playlists"
+            assert entry["schedule"] == crontab(minute=45, hour=9)
+
+    def test_ovs_playlist_sweep_unpublish_floor(self):
+        """The sweep's floor defaults to 1 and is read from the environment"""
+        with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
+            settings_vars = self.reload_settings(module="main.settings_course_etl")
+            assert settings_vars["OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR"] == 1
+        with mock.patch.dict(
+            "os.environ",
+            {**REQUIRED_SETTINGS, "OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR": "3"},
+            clear=True,
+        ):
+            settings_vars = self.reload_settings(module="main.settings_course_etl")
+            assert settings_vars["OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR"] == 3
+
     def test_program_certificates_beat_entry_absent_without_starrocks_host(self):
         """The certificate-sync beat entry isn't registered when StarRocks
         isn't configured, so it can't fail on every tick in an environment
@@ -418,6 +443,18 @@ class TestSettings(TestCase):
             ),
             "warehouse-sync-mitxonline-programs-every-1-days": (
                 "learning_resources.tasks.SyncMITxOnlineProgramsTask"
+            ),
+            "warehouse-sync-ocw-courses-every-1-days": (
+                "learning_resources.tasks.SyncOCWCoursesTask"
+            ),
+            "warehouse-sync-xpro-content-files-every-1-days": (
+                "learning_resources.tasks.SyncXproContentFilesTask"
+            ),
+            "warehouse-sync-ocw-content-files-every-1-days": (
+                "learning_resources.tasks.SyncOCWContentFilesTask"
+            ),
+            "warehouse-sync-mitxonline-content-files-every-1-days": (
+                "learning_resources.tasks.SyncMITxOnlineContentFilesTask"
             ),
         }
         with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
@@ -565,3 +602,22 @@ class TestSettings(TestCase):
                         custom_domain=test_case["custom_domain"],
                         s3_prefix=test_case["s3_prefix"],
                     )
+
+
+@pytest.mark.parametrize("name", ["OPIK_SENTRY_ENABLE", "OPIK_ANALYTICS_ENABLE"])
+def test_opik_reporting_disabled(name):
+    """The Opik SDK's Sentry client and Comet analytics stay off unless set"""
+    from opik.config import OpikConfig
+
+    with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
+        importlib.reload(sys.modules["main.settings"])
+        assert os.environ[name] == "false"
+        config = OpikConfig()
+        assert config.sentry_enable is False
+        assert config.analytics_enable is False
+
+    with mock.patch.dict("os.environ", {**REQUIRED_SETTINGS, name: "true"}, clear=True):
+        importlib.reload(sys.modules["main.settings"])
+        assert os.environ[name] == "true"
+
+    importlib.reload(sys.modules["main.settings"])

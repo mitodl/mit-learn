@@ -16,11 +16,15 @@ import {
   TitleText,
   CourseDateSummary,
   UpgradedBanner,
+  RunsCardShell,
+  CardHeaderContent,
+  MobileAccordionWrapper,
 } from "./CardShared"
 import {
   EnrollmentStatus,
   DashboardType,
   getCertificateLink,
+  getCourseDetailsLink,
   getDashboardEnrollmentStatus,
   pickCertificateEnrollment,
 } from "./model/dashboardViewModel"
@@ -29,7 +33,10 @@ import {
   getCourseDateText,
   hasCourseStaffRole,
 } from "./courseDateUtils"
-import { isVerifiedEnrollmentMode } from "@/common/mitxonline"
+import {
+  isPaidProgramEnrollmentMode,
+  isVerifiedEnrollmentMode,
+} from "@/common/mitxonline"
 import { RiArrowUpCircleLine, RiAwardLine, RiMore2Line } from "@remixicon/react"
 import { useReplaceBasketItem } from "@/common/mitxonline/useReplaceBasketItem"
 import { useComplianceGate } from "@/common/mitxonline/useComplianceGate"
@@ -44,7 +51,6 @@ import { SiblingRunsPanel, SiblingRunsToggle } from "./SiblingRunsAccordion"
 import { EnrollmentStatusIcon } from "./EnrollmentStatus"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
 import { useQuery } from "@tanstack/react-query"
-import { coursePageView } from "@/common/urls"
 import { getRunMenuItems } from "./runMenuItems"
 import { useOrderIdForRun } from "@/common/mitxonline/useOrderIdForResource"
 import type { SimpleMenuItem } from "ol-components"
@@ -87,6 +93,8 @@ const UpgradeBanner: React.FC<
     certificateUpgradeDeadline?: string | null
     certificateUpgradePrice?: string | null
     productId?: number | null
+    /** The run the upgrade product is for, for the compliance check. */
+    runId?: number
     isVerifiedProgramEnrollment?: boolean
     readableId?: string
     coursewareUrl?: string
@@ -99,6 +107,7 @@ const UpgradeBanner: React.FC<
   certificateUpgradeDeadline,
   certificateUpgradePrice,
   productId,
+  runId,
   isVerifiedProgramEnrollment,
   readableId,
   coursewareUrl,
@@ -117,7 +126,7 @@ const UpgradeBanner: React.FC<
   const replaceBasketItem = useReplaceBasketItem(upgradeErrorMeta)
   const createVerifiedProgramEnrollment =
     useCreateVerifiedProgramEnrollment(upgradeErrorMeta)
-  const { ensureCompliance } = useComplianceGate()
+  const { mutateWithCompliance } = useComplianceGate()
 
   const programRequestBody = programReadableIds?.length
     ? programReadableIds
@@ -136,32 +145,36 @@ const UpgradeBanner: React.FC<
     e.preventDefault()
 
     if (canOneClickUpgrade) {
-      // Gated before the try/catch: a dismissed compliance dialog is not an
-      // upgrade failure and must not surface onUpgradeFailure's error
-      // message. The checkout fallback below is gated inside
-      // useReplaceBasketItem instead, so it isn't checked twice.
-      if (!(await ensureCompliance())) return
-      try {
-        await createVerifiedProgramEnrollment.mutateAsync({
-          courserun_id: readableId!,
-          request_body: programRequestBody,
-        })
-        if (coursewareUrl) {
-          window.location.href = coursewareUrl
-        }
-      } catch (error) {
-        onUpgradeFailure?.(
-          badRequestDetail(error) ??
-            "There was a problem upgrading your enrollment. Please try again.",
-        )
-      }
+      // A dismissed compliance dialog is not an upgrade failure, so
+      // mutateWithCompliance skips onError for it. The checkout fallback below
+      // is gated inside useReplaceBasketItem instead, so it isn't checked twice.
+      await mutateWithCompliance(
+        createVerifiedProgramEnrollment,
+        { courserun_id: readableId!, request_body: programRequestBody },
+        {
+          onSuccess: () => {
+            if (coursewareUrl) {
+              window.location.href = coursewareUrl
+            }
+          },
+          onError: (error) => {
+            onUpgradeFailure?.(
+              badRequestDetail(error) ??
+                "There was a problem upgrading your enrollment. Please try again.",
+            )
+          },
+        },
+      )
       return
     }
 
     if (!productId) return
 
     try {
-      await replaceBasketItem.mutateAsync(productId)
+      await replaceBasketItem.mutateAsync(
+        productId,
+        runId ? { type: "course_run", id: runId } : undefined,
+      )
     } catch (error) {
       onUpgradeFailure?.(
         badRequestDetail(error) ??
@@ -203,42 +216,6 @@ const UpgradeBanner: React.FC<
     </SubtitleLinkRoot>
   )
 }
-
-const EnrolledCardShell = styled.div(({ theme }) => ({
-  border: `1px solid ${theme.custom.colors.lightGray2}`,
-  borderRadius: "8px",
-  overflow: "hidden",
-  backgroundColor: theme.custom.colors.white,
-  [theme.breakpoints.down("sm")]: {
-    display: "none",
-  },
-  '&[data-layout="compact"]': {
-    border: "none",
-    borderBottom: `1px solid ${theme.custom.colors.lightGray2}`,
-    borderRadius: "0px !important",
-    boxShadow: "none",
-    "&:first-of-type": {
-      borderTopLeftRadius: "8px !important",
-      borderTopRightRadius: "8px !important",
-    },
-    "&:last-of-type": {
-      borderBottomLeftRadius: "8px !important",
-      borderBottomRightRadius: "8px !important",
-      borderBottom: "none",
-    },
-  },
-}))
-
-const CardHeaderContent = styled.div({
-  padding: "16px",
-  display: "flex",
-  gap: "8px",
-  alignItems: "center",
-})
-
-const MobileAccordionWrapper = styled.div({
-  width: "100%",
-})
 
 type EnrolledCourseCardProps = {
   enrollment: CourseRunEnrollmentV3
@@ -327,7 +304,7 @@ export const EnrolledCourseCard = ({
     !(run?.upgrade_deadline && isInPast(run.upgrade_deadline))
   const isVerifiedProgramEnrollment =
     Boolean(ancestorContext?.useVerifiedEnrollment) ||
-    isVerifiedEnrollmentMode(
+    isPaidProgramEnrollmentMode(
       ancestorContext?.programEnrollment?.enrollment_mode,
     )
   const enrollmentStatus = getDashboardEnrollmentStatus({
@@ -347,16 +324,16 @@ export const EnrolledCourseCard = ({
   const createB2bEnrollment = useCreateB2bEnrollment({
     meta: SILENCE_ERROR_TOAST,
   })
-  const { ensureCompliance } = useComplianceGate()
+  const { mutateWithCompliance } = useComplianceGate()
   const handleContinueClick = async (e: React.MouseEvent<HTMLElement>) => {
     if (!needsContractUpgrade || !run?.courseware_id || !coursewareUrl) return
     e.preventDefault()
     if (createB2bEnrollment.isPending) return
-    if (!(await ensureCompliance())) return
     const b2bProgramId =
       ancestorContext?.parentProgramReadableIds?.[0] ??
       ancestorContext?.programEnrollment?.program.readable_id
-    createB2bEnrollment.mutate(
+    await mutateWithCompliance(
+      createB2bEnrollment,
       {
         readable_id: run.courseware_id,
         B2BEnrollRequestRequest: b2bProgramId
@@ -389,6 +366,7 @@ export const EnrolledCourseCard = ({
       certificateUpgradeDeadline={run?.upgrade_deadline}
       certificateUpgradePrice={run?.upgrade_product_price}
       productId={run?.upgrade_product_id}
+      runId={run?.id}
       isVerifiedProgramEnrollment={isVerifiedProgramEnrollment}
       readableId={run?.courseware_id}
       coursewareUrl={coursewareOpen ? (coursewareUrl ?? undefined) : undefined}
@@ -502,10 +480,9 @@ export const EnrolledCourseCard = ({
     ctaButton
   )
   const menuItems: SimpleMenuItem[] = []
-  const readableId = run?.course.readable_id
-  const detailsUrl = readableId ? coursePageView(readableId) : undefined
+  const detailsUrl = getCourseDetailsLink(course, isContractPageResource)
 
-  if (detailsUrl && !isContractPageResource) {
+  if (detailsUrl) {
     menuItems.push({
       className: "dashboard-card-menu-item",
       key: "view-course-details",
@@ -514,7 +491,12 @@ export const EnrolledCourseCard = ({
     })
   }
 
-  menuItems.push(...getRunMenuItems({ enrollment, title, receiptResolution }))
+  const hasMultipleRuns = (siblingEnrollments?.length ?? 0) > 0
+  // With several runs, each accordion row carries its own run's actions, so
+  // the card keeps only course-level items rather than an unlabeled duplicate.
+  if (!hasMultipleRuns) {
+    menuItems.push(...getRunMenuItems({ enrollment, title, receiptResolution }))
+  }
 
   const menuButton = (
     <MenuButton
@@ -548,7 +530,6 @@ export const EnrolledCourseCard = ({
       </Stack>
     )
 
-  const hasMultipleRuns = (siblingEnrollments?.length ?? 0) > 0
   const showEnrollmentStatusIcon =
     !isContractPageResource && isModule && isCompact
   const runCount = (siblingEnrollments?.length ?? 0) + 1
@@ -562,7 +543,7 @@ export const EnrolledCourseCard = ({
   return (
     <>
       {hasMultipleRuns ? (
-        <EnrolledCardShell
+        <RunsCardShell
           data-testid="enrollment-card-desktop"
           data-layout={layout}
           className={className}
@@ -611,7 +592,7 @@ export const EnrolledCourseCard = ({
             labelledBy={desktopRunsToggleId}
             disabled={disabled}
           />
-        </EnrolledCardShell>
+        </RunsCardShell>
       ) : (
         <CardRoot
           screenSize="desktop"

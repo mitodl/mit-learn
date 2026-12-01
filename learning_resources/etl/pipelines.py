@@ -10,13 +10,10 @@ from toolz import compose, curry
 from learning_resources.constants import LearningResourceType
 from learning_resources.etl import (
     loaders,
-    mit_edx,
-    mit_edx_programs,
     mitpe,
     mitxonline,
     ocw,
     oll,
-    ovs,
     podcast,
     posthog,
     sloan,
@@ -39,34 +36,6 @@ load_courses = curry(loaders.load_courses)
 COURSE = LearningResourceType.course.name
 PROGRAM = LearningResourceType.program.name
 
-
-mit_edx_courses_etl = when_owned(
-    ETLSource.mit_edx.name,
-    COURSE,
-    compose(
-        load_courses(
-            ETLSource.mit_edx.name,
-            config=CourseLoaderConfig(prune=True),
-        ),
-        mit_edx.transform,
-        mit_edx.extract,
-    ),
-)
-
-mit_edx_programs_etl = when_owned(
-    ETLSource.mit_edx.name,
-    PROGRAM,
-    compose(
-        load_programs(
-            ETLSource.mit_edx.name,
-            config=ProgramLoaderConfig(
-                courses=CourseLoaderConfig(fetch_only=True), prune=True
-            ),
-        ),
-        mit_edx_programs.transform,
-        mit_edx_programs.extract,
-    ),
-)
 
 mitxonline_programs_etl = when_owned(
     ETLSource.mitxonline.name,
@@ -163,6 +132,7 @@ def ocw_courses_etl(
     force_overwrite: bool,
     start_timestamp: datetime | None = None,
     skip_content_files: bool = settings.OCW_SKIP_CONTENT_FILES,
+    ocr_pdfs: bool = False,
 ):
     """
     Sync OCW courses to the database
@@ -172,6 +142,8 @@ def ocw_courses_etl(
         force_overwrite (bool): force incoming course data to overwrite existing data
         start_timestamp (datetime or None): backpopulate start time
         skip_content_files (bool): skip loading content files
+        ocr_pdfs (bool): reload the courses, re-extracting their PDFs with LLM
+            OCR; other files are re-extracted only if force_overwrite
     """
     if not may_write(ETLSource.ocw.name, COURSE):
         return
@@ -190,19 +162,20 @@ def ocw_courses_etl(
             data = ocw.extract_course(
                 url_path=url_path,
                 s3_resource=s3_resource,
-                force_overwrite=force_overwrite,
+                # an unchanged course is otherwise skipped before its files
+                force_overwrite=force_overwrite or ocr_pdfs,
                 start_timestamp=start_timestamp,
             )
             if data:
                 ocw_course_data = ocw.transform_course(data)
-                course_resource = loaders.load_course(ocw_course_data, [])
+                course_resource = loaders.load_course(ocw_course_data)
                 course_run = course_resource.runs.filter(published=True).first()
 
                 if course_resource and not skip_content_files:
                     content_file_ids = loaders.load_content_files(
                         course_run,
                         ocw.transform_content_files(
-                            s3_resource, url_path, force_overwrite
+                            s3_resource, url_path, force_overwrite, ocr_pdfs=ocr_pdfs
                         ),
                         calc_completeness=True,
                     )
@@ -220,12 +193,6 @@ def ocw_courses_etl(
         )
         raise ExtractException(message)
 
-
-ovs_etl = when_owned(
-    ETLSource.ovs.name,
-    [LearningResourceType.video_playlist.name, LearningResourceType.video.name],
-    compose(loaders.load_ovs_playlists, ovs.transform, ovs.extract),
-)
 
 posthog_etl = compose(
     posthog.load_posthog_lrd_view_events,

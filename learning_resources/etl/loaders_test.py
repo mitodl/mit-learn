@@ -1,6 +1,8 @@
 """Tests for ETL loaders"""
 
 import json
+import threading
+import time
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -9,8 +11,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from django.db import connection
+from django.db import connection, connections
 from django.forms.models import model_to_dict
+from django.test import override_settings
 
 from learning_resources.constants import (
     CONTENT_TYPE_FILE,
@@ -46,8 +49,7 @@ from learning_resources.etl.loaders import (
     load_image,
     load_instructors,
     load_offered_by,
-    load_ovs_playlist,
-    load_ovs_playlists,
+    load_ovs_video_from_webhook,
     load_playlist,
     load_podcast,
     load_podcast_episode,
@@ -64,12 +66,23 @@ from learning_resources.etl.loaders import (
     load_video_with_content_file,
     load_videos,
     load_videos_from_content_files,
+    prune_ovs_playlists,
+    unpublish_empty_ovs_playlists,
     unpublish_orphaned_videos,
     unpublish_removed_playlists,
     unpublish_removed_youtube_channels,
 )
 from learning_resources.etl.mitxonline import transform_programs
-from learning_resources.etl.ownership import CONTENT_FILE
+from learning_resources.etl.ownership import (
+    CONTENT_FILE,
+    OwnershipError,
+    shadowing,
+)
+from learning_resources.etl.practice_problems_test import (
+    _header,
+    _node,
+    structured_markdown,
+)
 from learning_resources.etl.utils import get_s3_prefix_for_source
 from learning_resources.etl.xpro import _parse_datetime
 from learning_resources.factories import (
@@ -100,10 +113,10 @@ from learning_resources.models import (
     LearningResource,
     LearningResourceImage,
     LearningResourceOfferor,
-    LearningResourcePlatform,
     LearningResourceRelationship,
     LearningResourceRun,
     PodcastEpisode,
+    PracticeProblem,
     Program,
     TutorProblemFile,
     Unit,
@@ -113,6 +126,8 @@ from learning_resources.test_utils import set_up_topics
 from main.utils import now_in_utc
 
 pytestmark = pytest.mark.django_db
+
+LOCK_WAIT_TIMEOUT_SECONDS = 30
 
 non_transformable_attributes = (
     "id",
@@ -142,14 +157,6 @@ def climate_platform():
 def ovs_platform():
     """Fixture for an OVS video platform"""
     return LearningResourcePlatformFactory.create(code=PlatformType.ovs.name)
-
-
-@pytest.fixture(autouse=True)
-def mock_blocklist(mocker):
-    """Mock the load_course_blocklist function"""
-    return mocker.patch(
-        "learning_resources.etl.loaders.load_course_blocklist", return_value=[]
-    )
 
 
 @pytest.fixture
@@ -217,6 +224,7 @@ def learning_resource_offeror():
 @pytest.mark.parametrize("delivery", [LearningResourceDelivery.in_person.name, None])
 def test_load_program(  # noqa: PLR0913
     mock_upsert_tasks,
+    django_capture_on_commit_callbacks,
     program_exists,
     is_published,
     courses_exist,
@@ -273,29 +281,29 @@ def test_load_program(  # noqa: PLR0913
     }
 
     delivery_data = {"delivery": [delivery]} if delivery else {}
-    result, _, _ = load_program(
-        {
-            "platform": platform.code,
-            "readable_id": program.learning_resource.readable_id,
-            "professional": False,
-            "title": program.learning_resource.title,
-            "url": program.learning_resource.url,
-            "image": {"url": program.learning_resource.image.url},
-            "published": is_published,
-            "runs": [run_data],
-            "availability": program.learning_resource.availability,
-            "courses": [
-                {
-                    "readable_id": course.learning_resource.readable_id,
-                    "platform": platform.code,
-                    "availability": course.learning_resource.availability,
-                }
-                for course in courses
-            ],
-            **delivery_data,
-        },
-        [],
-    )
+    with django_capture_on_commit_callbacks(execute=True):
+        result, _, _ = load_program(
+            {
+                "platform": platform.code,
+                "readable_id": program.learning_resource.readable_id,
+                "professional": False,
+                "title": program.learning_resource.title,
+                "url": program.learning_resource.url,
+                "image": {"url": program.learning_resource.image.url},
+                "published": is_published,
+                "runs": [run_data],
+                "availability": program.learning_resource.availability,
+                "courses": [
+                    {
+                        "readable_id": course.learning_resource.readable_id,
+                        "platform": platform.code,
+                        "availability": course.learning_resource.availability,
+                    }
+                    for course in courses
+                ],
+                **delivery_data,
+            },
+        )
 
     assert Program.objects.count() == 1
     assert Course.objects.count() == after_course_count
@@ -362,7 +370,6 @@ def test_load_program_preserves_preset_resource_category(mock_upsert_tasks):
             "courses": [],
             "resource_category": LearningResourceType.course.value,
         },
-        [],
     )
 
     assert result.resource_category == LearningResourceType.course.value
@@ -396,7 +403,6 @@ def test_load_program_defaults_resource_category(mock_upsert_tasks):
             "runs": [run_data],
             "courses": [],
         },
-        [],
     )
 
     assert result.resource_category == LearningResourceType.program.value
@@ -482,7 +488,7 @@ def test_load_program_bad_platform(mocker):
         "published": True,
         "courses": [],
     }
-    result, _, _ = load_program(props, [], config=ProgramLoaderConfig(prune=True))
+    result, _, _ = load_program(props, config=ProgramLoaderConfig(prune=True))
     assert result is None
     mock_log.assert_called_once_with(
         "Platform %s is null or not in database: %s", bad_platform, "abc123"
@@ -492,16 +498,15 @@ def test_load_program_bad_platform(mocker):
 @pytest.mark.parametrize("course_exists", [True, False])
 @pytest.mark.parametrize("is_published", [True, False])
 @pytest.mark.parametrize("is_run_published", [True, False])
-@pytest.mark.parametrize("blocklisted", [False, True])
 @pytest.mark.parametrize("delivery", [LearningResourceDelivery.hybrid.name, None])
 @pytest.mark.parametrize("has_upcoming_run", [True, False])
 @pytest.mark.parametrize("has_departments", [True, False])
 def test_load_course(  # noqa: PLR0913, PLR0912, PLR0915
     mock_upsert_tasks,
+    django_capture_on_commit_callbacks,
     course_exists,
     is_published,
     is_run_published,
-    blocklisted,
     delivery,
     has_upcoming_run,
     has_departments,
@@ -606,12 +611,11 @@ def test_load_course(  # noqa: PLR0913, PLR0912, PLR0915
     else:
         props["runs"] = []
 
-    blocklist = [learning_resource.readable_id] if blocklisted else []
-
-    result = load_course(props, blocklist, config=CourseLoaderConfig(prune=True))
+    with django_capture_on_commit_callbacks(execute=True):
+        result = load_course(props, config=CourseLoaderConfig(prune=True))
     assert result.professional is True
 
-    if is_published and is_run_published and not blocklisted and has_upcoming_run:
+    if is_published and is_run_published and has_upcoming_run:
         assert result.next_start_date == start_date
     else:
         assert result.next_start_date is None
@@ -626,11 +630,11 @@ def test_load_course(  # noqa: PLR0913, PLR0912, PLR0915
         else []
     )
 
-    if course_exists and ((not is_published or not is_run_published) or blocklisted):
+    if course_exists and (not is_published or not is_run_published):
         mock_upsert_tasks.deindex_learning_resource_immutable_signature.assert_called_with(
             result.id, result.resource_type
         )
-    elif is_published and is_run_published and not blocklisted:
+    elif is_published and is_run_published:
         mock_upsert_tasks.upsert_learning_resource_immutable_signature.assert_called_with(
             result.id
         )
@@ -638,7 +642,7 @@ def test_load_course(  # noqa: PLR0913, PLR0912, PLR0915
         mock_upsert_tasks.deindex_learning_resource_immutable_signature.assert_not_called()
         mock_upsert_tasks.upsert_learning_resource_immutable_signature.assert_not_called()
 
-    if course_exists and is_published and not blocklisted:
+    if course_exists and is_published:
         course.refresh_from_db()
         assert course.learning_resource.runs.last().published is is_run_published
         assert course.learning_resource.published == (is_published and is_run_published)
@@ -703,7 +707,7 @@ def test_load_course_updates_course_numbers(mock_upsert_tasks):
         "course": {"course_numbers": new_course_numbers},
     }
 
-    load_course(props, [], config=CourseLoaderConfig(prune=True))
+    load_course(props, config=CourseLoaderConfig(prune=True))
 
     assert Course.objects.count() == 1
     course.refresh_from_db()
@@ -732,7 +736,7 @@ def test_load_course_bad_platform(mocker):
             }
         ],
     }
-    result = load_course(props, [], config=CourseLoaderConfig(prune=True))
+    result = load_course(props, config=CourseLoaderConfig(prune=True))
     assert result is None
     mock_log.assert_called_once_with(
         "Platform %s is null or not in database: %s", bad_platform, "abc123"
@@ -783,7 +787,7 @@ def test_load_course_prune_preserves_checksum_on_unpublished_runs():
         ],
     }
 
-    load_course(props, [], config=CourseLoaderConfig(prune=True))
+    load_course(props, config=CourseLoaderConfig(prune=True))
 
     retained_run.refresh_from_db()
     pruned_run.refresh_from_db()
@@ -837,7 +841,6 @@ def test_load_program_prune_preserves_checksum_on_unpublished_runs():
             ],
             "courses": [],
         },
-        [],
     )
 
     retained_run.refresh_from_db()
@@ -881,7 +884,7 @@ def test_load_course_unique_urls(unique_url):
             }
         ],
     }
-    result = load_course(props, [])
+    result = load_course(props)
     assert result.readable_id == readable_id
     assert result.url == unique_url
     assert result.published is True
@@ -924,7 +927,7 @@ def test_load_course_old_id_new_url():
             }
         ],
     }
-    result = load_course(props, [])
+    result = load_course(props)
     assert result.readable_id == readable_id
     assert result.url == unique_url
     assert result.published is True
@@ -951,7 +954,7 @@ def test_load_course_fetch_only(mocker, course_exists):
         "platform": platform.code,
         "offered_by": {"code": OfferedBy.ocw.name},
     }
-    result = load_course(props, [], config=CourseLoaderConfig(fetch_only=True))
+    result = load_course(props, config=CourseLoaderConfig(fetch_only=True))
     if course_exists:
         assert result == resource
         mock_warn.assert_not_called()
@@ -1074,7 +1077,7 @@ def test_load_run_none_instructors_and_prices_leave_existing_values_alone(mocker
 
 @pytest.mark.parametrize(
     "etl_source",
-    [ETLSource.mit_edx.value, ETLSource.mitxonline.value, ETLSource.xpro.value],
+    [ETLSource.mitxonline.value, ETLSource.xpro.value],
 )
 @pytest.mark.django_db(transaction=True)
 def test_load_run_calls_import_content_files_for_best_run(mocker, etl_source):
@@ -1120,7 +1123,7 @@ def test_load_run_calls_import_content_files_for_best_run(mocker, etl_source):
 
 @pytest.mark.parametrize(
     "etl_source",
-    [ETLSource.mit_edx.value, ETLSource.mitxonline.value, ETLSource.xpro.value],
+    [ETLSource.mitxonline.value, ETLSource.xpro.value],
 )
 @pytest.mark.parametrize("run_exists", [True, False])
 @pytest.mark.django_db(transaction=True)
@@ -1184,7 +1187,7 @@ def test_load_run_calls_import_content_files_for_test_mode(
 
 @pytest.mark.parametrize(
     "etl_source",
-    [ETLSource.mit_edx.value, ETLSource.mitxonline.value, ETLSource.xpro.value],
+    [ETLSource.mitxonline.value, ETLSource.xpro.value],
 )
 def test_load_run_skips_import_content_files_for_non_best_run_published_course(
     mocker, etl_source
@@ -1268,7 +1271,7 @@ def test_load_run_skips_import_content_files_for_unsupported_sources(
 
 @pytest.mark.parametrize(
     "etl_source",
-    [ETLSource.mit_edx.value, ETLSource.mitxonline.value, ETLSource.xpro.value],
+    [ETLSource.mitxonline.value, ETLSource.xpro.value],
 )
 @pytest.mark.django_db(transaction=True)
 def test_load_run_skips_import_content_files_when_content_files_exist(
@@ -1343,7 +1346,6 @@ def test_load_run_content_files_loaded_actions_only_on_republish(mocker, new_pub
     [
         ETLSource.mitxonline.value,
         ETLSource.xpro.value,
-        ETLSource.mit_edx.value,
         ETLSource.oll.value,
     ],
 )
@@ -1531,7 +1533,7 @@ def test_load_offered_bys(
 
 
 @pytest.mark.parametrize("prune", [True, False])
-def test_load_courses(mocker, mock_blocklist, prune):
+def test_load_courses(mocker, prune):
     """Test that load_courses calls the expected functions"""
 
     course_to_unpublish = CourseFactory.create(etl_source=ETLSource.xpro.name)
@@ -1550,18 +1552,13 @@ def test_load_courses(mocker, mock_blocklist, prune):
     load_courses(ETLSource.xpro.name, courses_data, config=config)
     assert mock_load_course.call_count == len(courses)
     for course_data in courses_data:
-        mock_load_course.assert_any_call(
-            course_data,
-            mock_blocklist.return_value,
-            config=config,
-        )
-    mock_blocklist.assert_called_once_with()
+        mock_load_course.assert_any_call(course_data, config=config)
     course_to_unpublish.refresh_from_db()
     assert course_to_unpublish.learning_resource.published is not prune
 
 
 @pytest.mark.parametrize("prune_empty", [True, False])
-def test_load_courses_empty(mock_blocklist, prune_empty):
+def test_load_courses_empty(prune_empty):
     """An empty course set prunes the source only when prune_empty is set"""
     course = CourseFactory.create(etl_source=ETLSource.xpro.name)
     test_mode_course = CourseFactory.create(
@@ -1579,6 +1576,36 @@ def test_load_courses_empty(mock_blocklist, prune_empty):
     test_mode_course.refresh_from_db()
     assert course.learning_resource.published is not prune_empty
     assert test_mode_course.learning_resource.published is True
+
+
+@pytest.mark.parametrize("resource_type", ["course", "program"])
+def test_prune_leaves_unpublished_resources_alone(mocker, resource_type):
+    """A prune doesn't save or requeue search removal for one already unpublished"""
+    factory = CourseFactory if resource_type == "course" else ProgramFactory
+    published = factory.create(learning_resource__etl_source=ETLSource.mitpe.name)
+    unpublished = factory.create(
+        learning_resource__etl_source=ETLSource.mitpe.name,
+        learning_resource__published=False,
+    )
+    updated_on = unpublished.learning_resource.updated_on
+    mock_unpublished_actions = mocker.patch(
+        "learning_resources.etl.loaders.resource_unpublished_actions"
+    )
+
+    if resource_type == "course":
+        load_courses(
+            ETLSource.mitpe.name, [], config=CourseLoaderConfig(prune_empty=True)
+        )
+    else:
+        load_programs(
+            ETLSource.mitpe.name, [], config=ProgramLoaderConfig(prune_empty=True)
+        )
+
+    published.learning_resource.refresh_from_db()
+    unpublished.learning_resource.refresh_from_db()
+    assert published.learning_resource.published is False
+    assert unpublished.learning_resource.updated_on == updated_on
+    mock_unpublished_actions.assert_called_once_with(published.learning_resource)
 
 
 def test_load_courses_skips_write_when_not_owned(mocker):
@@ -1606,7 +1633,7 @@ def test_load_courses_skips_write_when_not_owned(mocker):
     assert course_to_unpublish.learning_resource.published is True
 
 
-def test_load_programs(mocker, mock_blocklist):
+def test_load_programs(mocker):
     """Test that load_programs calls the expected functions"""
     program_data = [{"courses": [{"platform": "a"}, {}], "id": 5}]
 
@@ -1621,11 +1648,10 @@ def test_load_programs(mocker, mock_blocklist):
     )
     load_programs("mitx", program_data, config=ProgramLoaderConfig(prune=True))
     assert mock_load_program.call_count == len(program_data)
-    mock_blocklist.assert_called_once()
 
 
 @pytest.mark.parametrize("prune_empty", [True, False])
-def test_load_programs_empty(mock_blocklist, prune_empty):
+def test_load_programs_empty(prune_empty):
     """An empty program set prunes the source only when prune_empty is set"""
     program = ProgramFactory.create(learning_resource__etl_source=ETLSource.mitpe.name)
 
@@ -1847,7 +1873,6 @@ def test_load_program_honors_explicit_course_position(mock_upsert_tasks):
             "availability": program.learning_resource.availability,
             "courses": program_courses,
         },
-        [],
     )
 
     positions_by_readable = {
@@ -2201,6 +2226,91 @@ def test_load_content_files_failed_keys_untouched(mocker, has_release_date):
     assert (stale_cf.published, stale_cf.release_date) == (False, release_date)
 
 
+def test_load_content_files_keeps_a_file_that_fails_to_save(mocker):
+    """A file the load couldn't save is reported and is not unpublished"""
+    course = LearningResourceFactory.create(is_course=True, create_runs=False)
+    course_run = LearningResourceRunFactory.create(
+        published=True, learning_resource=course
+    )
+    loaded_cf, failing_cf = (
+        ContentFileFactory.create(run=course_run, published=True, key=key)
+        for key in ("loaded-key", "failing-key")
+    )
+    mocker.patch(
+        "learning_resources.etl.loaders.load_content_file",
+        side_effect=[loaded_cf.id, None],
+        autospec=True,
+    )
+    mocker.patch(
+        "learning_resources.etl.loaders.content_files_loaded_actions",
+        autospec=True,
+    )
+    failed_keys = []
+
+    load_content_files(
+        course_run,
+        [{"key": "loaded-key"}, {"key": "failing-key"}],
+        failed_keys=failed_keys,
+    )
+
+    failing_cf.refresh_from_db()
+    assert failing_cf.published is True
+    assert failed_keys == ["failing-key"]
+
+
+def test_load_content_files_keeps_a_failed_save_with_no_failed_keys(mocker):
+    """The caller doesn't need to pass failed_keys for a failed save to be kept"""
+    course = LearningResourceFactory.create(is_course=True, create_runs=False)
+    course_run = LearningResourceRunFactory.create(
+        published=True, learning_resource=course
+    )
+    loaded_cf, failing_cf = (
+        ContentFileFactory.create(run=course_run, published=True, key=key)
+        for key in ("loaded-key", "failing-key")
+    )
+    mocker.patch(
+        "learning_resources.etl.loaders.load_content_file",
+        side_effect=[loaded_cf.id, None],
+        autospec=True,
+    )
+    mocker.patch(
+        "learning_resources.etl.loaders.content_files_loaded_actions",
+        autospec=True,
+    )
+
+    load_content_files(course_run, [{"key": "loaded-key"}, {"key": "failing-key"}])
+
+    failing_cf.refresh_from_db()
+    assert failing_cf.published is True
+
+
+def test_load_content_files_prune_false_leaves_missing_files_published(mocker):
+    """A load that may be partial unpublishes nothing but still runs its actions"""
+    course = LearningResourceFactory.create(is_course=True, create_runs=False)
+    course_run = LearningResourceRunFactory.create(
+        published=True, learning_resource=course
+    )
+    loaded_cf, missing_cf = (
+        ContentFileFactory.create(run=course_run, published=True, key=key)
+        for key in ("loaded-key", "missing-key")
+    )
+    mocker.patch(
+        "learning_resources.etl.loaders.load_content_file",
+        return_value=loaded_cf.id,
+        autospec=True,
+    )
+    mock_actions = mocker.patch(
+        "learning_resources.etl.loaders.content_files_loaded_actions",
+        autospec=True,
+    )
+
+    load_content_files(course_run, [{"key": "loaded-key"}], prune=False)
+
+    missing_cf.refresh_from_db()
+    assert missing_cf.published is True
+    mock_actions.assert_called_once_with(run=course_run)
+
+
 @pytest.mark.parametrize(
     ("owner", "writes"),
     [
@@ -2211,13 +2321,13 @@ def test_load_content_files_failed_keys_untouched(mocker, has_release_date):
 def test_load_content_files_skips_write_when_not_owned(mocker, owner, writes):
     """load_content_files writes and prunes only when legacy owns the source's content files"""
     course = LearningResourceFactory.create(
-        is_course=True, create_runs=False, etl_source=ETLSource.mit_edx.name
+        is_course=True, create_runs=False, etl_source=ETLSource.xpro.name
     )
     course_run = LearningResourceRunFactory.create(
         published=True, learning_resource=course
     )
     ETLSourceOwnershipFactory.create(
-        etl_source=ETLSource.mit_edx.name, resource_type=CONTENT_FILE, owner=owner
+        etl_source=ETLSource.xpro.name, resource_type=CONTENT_FILE, owner=owner
     )
     kept_cf = ContentFileFactory.create(run=course_run, published=True)
     stale_cf = ContentFileFactory.create(run=course_run, published=True)
@@ -2252,7 +2362,7 @@ def test_load_test_mode_resource_content_files(
         create_runs=False,
         test_mode=test_mode,
         published=False,
-        etl_source=ETLSource.mit_edx.name,
+        etl_source=ETLSource.xpro.name,
     )
     course_run = LearningResourceRunFactory.create(
         published=True, learning_resource=course, checksum="testing124"
@@ -2662,8 +2772,9 @@ def test_load_podcasts_nothing_tracked_raises(podcast_platform):
 
 @pytest.mark.parametrize("podcast_episode_exists", [True, False])
 @pytest.mark.parametrize("is_published", [True, False])
-def test_load_podcast_episode(
+def test_load_podcast_episode(  # noqa: PLR0913
     mock_upsert_tasks,
+    django_capture_on_commit_callbacks,
     learning_resource_offeror,
     podcast_platform,
     podcast_episode_exists,
@@ -2688,7 +2799,8 @@ def test_load_podcast_episode(
     )
     props["topics"] = [model_to_dict(topic, exclude=["id"]) for topic in topics]
 
-    result = load_podcast_episode(props)
+    with django_capture_on_commit_callbacks(execute=True):
+        result = load_podcast_episode(props)
 
     assert PodcastEpisode.objects.count() == 1
 
@@ -2732,8 +2844,9 @@ def test_load_podcast_no_episodes(mock_upsert_tasks, podcast_platform):
 
 @pytest.mark.parametrize("podcast_exists", [True, False])
 @pytest.mark.parametrize("is_published", [True, False])
-def test_load_podcast(
+def test_load_podcast(  # noqa: PLR0913
     mock_upsert_tasks,
+    django_capture_on_commit_callbacks,
     learning_resource_offeror,
     podcast_platform,
     podcast_exists,
@@ -2776,7 +2889,8 @@ def test_load_podcast(
     episode_data["offered_by"] = {"name": learning_resource_offeror.name}
 
     podcast_data["episodes"] = [episode_data]
-    result = load_podcast(podcast_data)
+    with django_capture_on_commit_callbacks(execute=True):
+        result = load_podcast(podcast_data)
 
     new_podcast = LearningResource.objects.get(readable_id=podcast.readable_id)
     new_podcast_episode = new_podcast.resources.order_by("-created_on").first()
@@ -3429,244 +3543,373 @@ def test_unpublish_orphaned_videos_sweeps_everything(mock_upsert_tasks):
     assert listed_video.published is True
 
 
-@pytest.mark.parametrize("playlist_exists", [True, False])
-def test_load_ovs_playlist(mocker, playlist_exists, mock_get_similar_topics_qdrant):
-    """Test load_ovs_playlist creates/updates a playlist and its videos"""
-    expected_topics = [{"name": "Biology"}, {"name": "Physics"}]
-    [
-        LearningResourceTopicFactory.create(name=topic["name"])
-        for topic in expected_topics
-    ]
-
-    mock_most_common_topics = mocker.patch(
-        "learning_resources.etl.loaders.most_common_topics",
-        return_value=expected_topics,
+def test_prune_ovs_playlists_unpublishes_only_the_playlists_it_checked(mocker):
+    """A video removed after the check leaves that playlist to its own prune."""
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    mock_unpublished = mocker.patch(
+        "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
     )
-    mock_bulk_unpublish = mocker.patch(
-        "learning_resources.etl.loaders.bulk_resources_unpublished_actions",
+    empty_playlist = VideoPlaylistFactory.create().learning_resource
+    playlist = VideoPlaylistFactory.create().learning_resource
+    _add_playlist_videos(playlist, [VideoFactory.create().learning_resource])
+
+    def remove_video_before_update(execute, sql, params, many, context):
+        """Stand in for a concurrent removal, which takes no playlist lock"""
+        if sql.startswith('UPDATE "learning_resources_learningresource"'):
+            playlist.children.all().delete()
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(remove_video_before_update):
+        prune_ovs_playlists([empty_playlist.id, playlist.id])
+
+    empty_playlist.refresh_from_db()
+    playlist.refresh_from_db()
+    assert empty_playlist.published is False
+    assert playlist.published is True
+    mock_unpublished.assert_called_once_with(
+        [empty_playlist.id], LearningResourceType.video_playlist.name
     )
 
-    if playlist_exists:
-        existing = VideoPlaylistFactory.create().learning_resource
-        existing.platform = LearningResourcePlatform.objects.get(
-            code=PlatformType.ovs.name
-        )
-        existing.save()
-        deleted_video = VideoFactory.create().learning_resource
-        existing.resources.add(
-            deleted_video,
-            through_defaults={
-                "relation_type": LearningResourceRelationTypes.PLAYLIST_VIDEOS,
-                "position": 1,
-            },
-        )
-        playlist_readable_id = existing.readable_id
-    else:
-        playlist_readable_id = "ovs-test-playlist-key"
+    mock_unpublished.reset_mock()
+    prune_ovs_playlists([playlist.id])
 
-    video_resources = [video.learning_resource for video in VideoFactory.build_batch(3)]
-    videos_data = [
-        {
-            **model_to_dict(video, exclude=non_transformable_attributes),
-            "platform": PlatformType.ovs.name,
-            "offered_by": {"code": LearningResourceOfferorFactory.create().code},
-        }
-        for video in video_resources
-    ]
+    playlist.refresh_from_db()
+    assert playlist.published is False
+    mock_unpublished.assert_called_once_with(
+        [playlist.id], LearningResourceType.video_playlist.name
+    )
 
-    props = {
-        "playlist_id": playlist_readable_id,
-        "platform": PlatformType.ovs.name,
-        "title": "Test OVS Collection",
-        "description": "A test collection",
-        "url": "https://video.odl.mit.edu/collections/test-key",
-        "published": True,
-        "videos": videos_data,
+
+@pytest.fixture
+def ovs_media_settings(settings):
+    """Allow the media host _ovs_video_payload uses"""
+    settings.OVS_API_BASE_URL = "https://video.odl.mit.edu"
+    settings.OVS_ALLOWED_MEDIA_HOSTS = [".cloudfront.net"]
+    return settings
+
+
+def _ovs_video_payload(
+    key, collection_title="A collection", collection_key="ovs_collection"
+):
+    """Build a minimal OVS payload for a video in one collection"""
+    return {
+        "key": key,
+        "title": key,
+        "status": "Complete",
+        "is_public": True,
+        "sources": [
+            {"src": f"https://du3yhovcx8dht.cloudfront.net/{key}/video__index.m3u8"}
+        ],
+        "collection": {"key": collection_key, "title": collection_title},
     }
 
-    result = load_ovs_playlist(props)
 
-    assert isinstance(result, LearningResource)
-    assert result.platform.code == PlatformType.ovs.name
-    assert result.video_playlist.channel.channel_id == "ovs"
-    mock_most_common_topics.assert_called_once()
-    assert result.resources.count() == len(video_resources)
-
-    if playlist_exists:
-        deleted_video.refresh_from_db()
-        assert not deleted_video.published
-        mock_bulk_unpublish.assert_called_once_with(
-            [deleted_video.id],
-            LearningResourceType.video.name,
-        )
-    else:
-        mock_bulk_unpublish.assert_called_once_with(
-            [],
-            LearningResourceType.video.name,
-        )
-
-
-def test_load_ovs_playlists_unpublish(mocker):
-    """Test load_ovs_playlists unpublishes stale playlists and orphaned videos"""
-    mocker.patch("learning_resources_search.tasks.bulk_deindex_learning_resources.si")
-    mock_bulk_unpublish = mocker.patch(
-        "learning_resources.etl.loaders.bulk_resources_unpublished_actions",
+def _ovs_playlist(readable_id):
+    return LearningResource.objects.get(
+        readable_id=readable_id,
+        resource_type=LearningResourceType.video_playlist.name,
     )
 
-    ovs_platform = LearningResourcePlatform.objects.get(code=PlatformType.ovs.name)
 
-    # Create 3 existing OVS playlists
-    playlists = []
-    for _ in range(3):
-        vp = VideoPlaylistFactory.create()
-        vp.learning_resource.platform = ovs_platform
-        vp.learning_resource.save()
-        playlists.append(vp)
-
-    playlists.sort(key=lambda p: p.id)
-
-    # Add a video to the playlist that will become stale
-    stale_video = VideoFactory.create().learning_resource
-    stale_video.platform = ovs_platform
-    stale_video.save()
-    playlists[1].learning_resource.resources.add(
-        stale_video,
-        through_defaults={
-            "relation_type": LearningResourceRelationTypes.PLAYLIST_VIDEOS.value,
-            "position": 0,
-        },
-    )
-
-    # Only include the first playlist in the new data
-    kept = playlists[0]
-    playlists_data = [
-        {
-            "playlist_id": kept.learning_resource.readable_id,
-            "platform": PlatformType.ovs.name,
-            "title": kept.learning_resource.title,
-            "url": "https://video.odl.mit.edu/collections/test",
-            "published": True,
-            "videos": [],
-        }
-    ]
-
-    load_ovs_playlists(playlists_data)
-
-    # Only the kept playlist should remain published
-    assert (
-        LearningResource.objects.filter(
-            resource_type="video_playlist",
-            platform=ovs_platform,
-            published=True,
-        ).count()
-        == 1
-    )
-
-    # Stale playlists should be unpublished
-    for playlist in playlists[1:]:
-        playlist.learning_resource.refresh_from_db()
-        assert playlist.learning_resource.published is False
-
-    # Check bulk_unpublish was called for stale playlists
-    expected_stale_ids = sorted(p.learning_resource.id for p in playlists[1:])
-    playlist_unpublish_call = next(
-        call
-        for call in mock_bulk_unpublish.call_args_list
-        if call[0][1] == LearningResourceType.video_playlist.name
-    )
-    assert sorted(playlist_unpublish_call[0][0]) == expected_stale_ids
-
-    # Orphaned video in stale playlist should be unpublished
-    stale_video.refresh_from_db()
-    assert stale_video.published is False
-
-
-@pytest.mark.django_db
-def test_load_ovs_playlists_shared_video_not_unpublished(
-    mocker, mock_get_similar_topics_qdrant
+def test_load_ovs_video_from_webhook_indexes_a_moved_video_after_the_move(
+    ovs_media_settings, mocker
 ):
-    """A video in both a kept and a stale playlist should stay published"""
-    mocker.patch("learning_resources_search.tasks.bulk_deindex_learning_resources.si")
+    """The video is indexed once, after its relationships change and commit."""
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action", return_value=[]
+    )
     mocker.patch("learning_resources.etl.loaders.bulk_resources_unpublished_actions")
-    mocker.patch("learning_resources.etl.loaders.update_index")
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+    load_ovs_video_from_webhook(
+        _ovs_video_payload("moved", collection_key="old_collection")
+    )
+    baseline_depth = len(connection.savepoint_ids)
+    seen_by_video_index = []
 
-    ovs_platform = LearningResourcePlatform.objects.get(code=PlatformType.ovs.name)
+    def record_video_state(resource, newly_created):
+        if resource.resource_type == LearningResourceType.video.name:
+            seen_by_video_index.append(
+                (
+                    list(
+                        resource.playlists.values_list("parent__readable_id", flat=True)
+                    ),
+                    len(connection.savepoint_ids),
+                )
+            )
 
-    # Create two OVS playlists
-    kept_vp = VideoPlaylistFactory.create()
-    kept_vp.learning_resource.platform = ovs_platform
-    kept_vp.learning_resource.save()
+    mock_update_index.side_effect = record_video_state
+    load_ovs_video_from_webhook(
+        _ovs_video_payload("moved", collection_key="new_collection")
+    )
 
-    stale_vp = VideoPlaylistFactory.create()
-    stale_vp.learning_resource.platform = ovs_platform
-    stale_vp.learning_resource.save()
+    assert seen_by_video_index == [(["new_collection"], baseline_depth)]
 
-    # Create a video that belongs to BOTH playlists
-    shared_video = VideoFactory.create().learning_resource
-    shared_video.platform = ovs_platform
-    shared_video.save()
 
-    for vp in [kept_vp, stale_vp]:
-        vp.learning_resource.resources.add(
-            shared_video,
-            through_defaults={
-                "relation_type": LearningResourceRelationTypes.PLAYLIST_VIDEOS.value,
-                "position": 0,
-            },
+class _IndexEnqueueError(Exception):
+    """Stand in for a search task that couldn't be queued"""
+
+
+def test_load_ovs_video_from_webhook_prunes_before_a_failed_video_index(
+    ovs_media_settings, mocker
+):
+    """A video index failure leaves the prune done, and the retry reindexes."""
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action", return_value=[]
+    )
+    mock_unpublished = mocker.patch(
+        "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
+    )
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+    load_ovs_video_from_webhook(
+        _ovs_video_payload("moved", collection_key="old_collection")
+    )
+
+    def fail_for_the_video(resource, newly_created):
+        if resource.resource_type == LearningResourceType.video.name:
+            raise _IndexEnqueueError
+
+    mock_update_index.side_effect = fail_for_the_video
+    with pytest.raises(_IndexEnqueueError):
+        load_ovs_video_from_webhook(
+            _ovs_video_payload("moved", collection_key="new_collection")
         )
 
-    # Include the kept playlist with the shared video in its videos list
-    playlists_data = [
-        {
-            "playlist_id": kept_vp.learning_resource.readable_id,
-            "platform": PlatformType.ovs.name,
-            "title": kept_vp.learning_resource.title,
-            "url": "https://video.odl.mit.edu/collections/test",
-            "published": True,
-            "videos": [
-                {
-                    "readable_id": shared_video.readable_id,
-                    "platform": PlatformType.ovs.name,
-                    "etl_source": "ovs",
-                    "resource_type": LearningResourceType.video.name,
-                    "title": shared_video.title,
-                    "url": "https://video.odl.mit.edu/videos/test",
-                    "published": True,
-                    "video": {"duration": "PT0S"},
-                },
-            ],
-        }
+    old_playlist = _ovs_playlist("old_collection")
+    assert old_playlist.published is False
+    mock_unpublished.assert_called_once_with(
+        [old_playlist.id], LearningResourceType.video_playlist.name
+    )
+
+    mock_update_index.side_effect = None
+    mock_update_index.reset_mock()
+    video = load_ovs_video_from_webhook(
+        _ovs_video_payload("moved", collection_key="new_collection")
+    )
+
+    mock_update_index.assert_any_call(video, newly_created=False)
+    assert list(video.playlists.values_list("parent__readable_id", flat=True)) == [
+        "new_collection"
     ]
 
-    load_ovs_playlists(playlists_data)
 
-    # Stale playlist should be unpublished
-    stale_vp.learning_resource.refresh_from_db()
-    assert stale_vp.learning_resource.published is False
+def _wait_for_blocked_learning_resource_query():
+    """
+    Wait until a query on learning resources is blocked on a lock in this database.
 
-    # Shared video should remain published because it's still in the kept playlist
-    shared_video.refresh_from_db()
-    assert shared_video.published is True
+    A query blocked in Postgres can't signal the test, so pg_stat_activity is how
+    the test sees it. A passing run doesn't depend on the timeout, which only
+    bounds a failure.
+    """
+    deadline = time.monotonic() + LOCK_WAIT_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database()
+                AND pid <> pg_backend_pid()
+                AND wait_event_type = 'Lock'
+                AND query LIKE '%%learning_resources_learningresource%%'
+                """
+            )
+            if cursor.fetchone()[0]:
+                return True
+        time.sleep(0.01)
+    return False
 
 
-def test_load_ovs_playlists_empty_aborts(mocker):
-    """Test load_ovs_playlists returns early when no playlists are provided"""
-    mock_log = mocker.patch("learning_resources.etl.loaders.log")
+@pytest.mark.django_db(transaction=True)
+def test_prune_ovs_playlists_waits_for_a_push_into_the_playlist(
+    ovs_media_settings, mocker
+):
+    """A push in flight keeps its playlist published, with the title it wrote."""
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    mock_unpublished = mocker.patch(
+        "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
+    )
+    mock_topics = mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action", return_value=[]
+    )
+    load_ovs_video_from_webhook(_ovs_video_payload("last_video")).delete()
+    playlist = _ovs_playlist("ovs_collection")
+    push_holds_playlist = threading.Event()
+    push_may_commit = threading.Event()
 
-    ovs_platform = LearningResourcePlatform.objects.get(code=PlatformType.ovs.name)
+    def hold_push_open(_resource):
+        """Stay in the push's transaction, which has written the playlist"""
+        push_holds_playlist.set()
+        assert push_may_commit.wait(LOCK_WAIT_TIMEOUT_SECONDS)
+        return []
 
-    # Create an existing published OVS playlist
-    vp = VideoPlaylistFactory.create()
-    vp.learning_resource.platform = ovs_platform
-    vp.learning_resource.save()
+    mock_topics.side_effect = hold_push_open
+    errors = []
 
-    result = load_ovs_playlists([])
+    def start(function, *args):
+        def run():
+            try:
+                function(*args)
+            except Exception as error:  # noqa: BLE001
+                errors.append(error)
+            finally:
+                connections.close_all()
 
-    assert result == []
-    mock_log.warning.assert_called_once()
-    # Existing playlist should NOT be unpublished
-    vp.learning_resource.refresh_from_db()
-    assert vp.learning_resource.published is True
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
+
+    push = start(
+        load_ovs_video_from_webhook, _ovs_video_payload("new_video", "A new title")
+    )
+    threads = [push]
+    try:
+        assert push_holds_playlist.wait(LOCK_WAIT_TIMEOUT_SECONDS)
+        threads.append(start(prune_ovs_playlists, [playlist.id]))
+        assert _wait_for_blocked_learning_resource_query()
+    finally:
+        push_may_commit.set()
+        for thread in threads:
+            thread.join(LOCK_WAIT_TIMEOUT_SECONDS)
+
+    assert errors == []
+    playlist.refresh_from_db()
+    assert playlist.published is True
+    assert playlist.title == "A new title"
+    assert playlist.resources.filter(readable_id="new_video").exists()
+    mock_unpublished.assert_not_called()
+
+
+def _playlist_with_videos(platform, *, published=1, unpublished=0):
+    """Create a playlist on a platform holding published and unpublished videos"""
+    playlist = VideoPlaylistFactory.create(
+        learning_resource__platform=platform
+    ).learning_resource
+    _add_playlist_videos(
+        playlist,
+        [VideoFactory.create().learning_resource for _ in range(published)]
+        + [
+            VideoFactory.create(is_unpublished=True).learning_resource
+            for _ in range(unpublished)
+        ],
+    )
+    return playlist
+
+
+def test_unpublish_empty_ovs_playlists(mocker, ovs_platform, youtube_video_platform):
+    """OVS playlists with no published video are unpublished, and nothing else is"""
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    mock_unpublished = mocker.patch(
+        "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
+    )
+    # 2 empty of 20 published is the MAX_UNPUBLISH_SHARE limit, so it's allowed
+    kept = [_playlist_with_videos(ovs_platform) for _ in range(18)]
+    empty = _playlist_with_videos(ovs_platform, published=0)
+    unpublished_videos_only = _playlist_with_videos(
+        ovs_platform, published=0, unpublished=1
+    )
+    youtube_empty = _playlist_with_videos(youtube_video_platform, published=0)
+
+    swept = unpublish_empty_ovs_playlists()
+
+    assert swept == sorted([empty.id, unpublished_videos_only.id])
+    for playlist in (empty, unpublished_videos_only):
+        playlist.refresh_from_db()
+        assert playlist.published is False
+    for playlist in [*kept, youtube_empty]:
+        playlist.refresh_from_db()
+        assert playlist.published is True
+    mock_unpublished.assert_called_once_with(
+        swept, LearningResourceType.video_playlist.name
+    )
+
+    assert unpublish_empty_ovs_playlists() == []
+
+
+@pytest.fixture
+def mock_ovs_prune_hooks(mocker):
+    """Mock the search work prune_ovs_playlists triggers"""
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    return mocker.patch(
+        "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
+    )
+
+
+def _ovs_playlists_with_empty(ovs_platform, *, total, empty):
+    """Create `total` published OVS playlists, `empty` of them with no video"""
+    for _ in range(total - empty):
+        _playlist_with_videos(ovs_platform)
+    return [_playlist_with_videos(ovs_platform, published=0) for _ in range(empty)]
+
+
+def test_unpublish_empty_ovs_playlists_unpublishes_one_of_nine_by_default(
+    mock_ovs_prune_hooks, ovs_platform
+):
+    """
+    One leftover of 9 is over MAX_UNPUBLISH_SHARE, but within the default
+    floor. 9 is production's count on 2026-11-02.
+    """
+    [empty] = _ovs_playlists_with_empty(ovs_platform, total=9, empty=1)
+
+    assert unpublish_empty_ovs_playlists() == [empty.id]
+    empty.refresh_from_db()
+    assert empty.published is False
+
+
+def test_unpublish_empty_ovs_playlists_refuses_past_the_floor_and_share(
+    mock_ovs_prune_hooks, ovs_platform
+):
+    """Over both the floor and MAX_UNPUBLISH_SHARE it unpublishes nothing"""
+    empty = _ovs_playlists_with_empty(ovs_platform, total=9, empty=2)
+    empty_ids = sorted(playlist.id for playlist in empty)
+
+    with pytest.raises(
+        ExtractException,
+        match=(
+            rf"Refusing to sweep: 2 of 9 .*floor of 1 .*\[{empty_ids[0]}, "
+            rf"{empty_ids[1]}\]"
+        ),
+    ):
+        unpublish_empty_ovs_playlists()
+
+    for playlist in empty:
+        playlist.refresh_from_db()
+        assert playlist.published is True
+    mock_ovs_prune_hooks.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("floor", "empty_count", "refused"),
+    [(0, 1, True), (2, 2, False), (2, 3, True)],
+)
+def test_unpublish_empty_ovs_playlists_uses_the_floor_setting(
+    mock_ovs_prune_hooks, ovs_platform, floor, empty_count, refused
+):
+    """OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR sets how many it may unpublish"""
+    empty = _ovs_playlists_with_empty(ovs_platform, total=9, empty=empty_count)
+
+    with override_settings(OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR=floor):
+        if refused:
+            with pytest.raises(ExtractException, match="Refusing to sweep"):
+                unpublish_empty_ovs_playlists()
+        else:
+            assert unpublish_empty_ovs_playlists() == sorted(p.id for p in empty)
+
+    for playlist in empty:
+        playlist.refresh_from_db()
+        assert playlist.published is refused
+
+
+def test_unpublish_empty_ovs_playlists_override_skips_the_bound(
+    mock_ovs_prune_hooks, ovs_platform
+):
+    """allow_mass_unpublish unpublishes past both the floor and the share"""
+    empty = _ovs_playlists_with_empty(ovs_platform, total=9, empty=3)
+
+    assert unpublish_empty_ovs_playlists(allow_mass_unpublish=True) == sorted(
+        playlist.id for playlist in empty
+    )
+    for playlist in empty:
+        playlist.refresh_from_db()
+        assert playlist.published is False
 
 
 def test_unpublish_removed_youtube_channels(mock_upsert_tasks):
@@ -3703,10 +3946,10 @@ def test_unpublish_removed_youtube_channels(mock_upsert_tasks):
 def test_load_course_percolation(
     mocker,
     mock_upsert_tasks,
+    django_capture_on_commit_callbacks,
     course_exists,
 ):
     """Test loading a new course triggers percolation"""
-    blocklisted = False
     is_published = True
     is_run_published = True
     """Test that load_course loads the course"""
@@ -3751,8 +3994,8 @@ def test_load_course_percolation(
     else:
         props["runs"] = []
 
-    blocklist = [learning_resource.readable_id] if blocklisted else []
-    result = load_course(props, blocklist, config=CourseLoaderConfig(prune=True))
+    with django_capture_on_commit_callbacks(execute=True):
+        result = load_course(props, config=CourseLoaderConfig(prune=True))
     mock_upsert_tasks.upsert_learning_resource_immutable_signature.assert_called_with(
         result.id
     )
@@ -4051,28 +4294,9 @@ def test_course_with_unpublished_force_ingest_is_test_mode():
             }
         ],
     }
-    course = load_course(course_data, [])
+    course = load_course(course_data)
     assert course.require_summaries is True
     assert course.test_mode is True
-    assert course.published is False
-
-
-@pytest.mark.parametrize("force_ingest", [True, False])
-def test_load_course_blocklist_clears_test_mode(force_ingest):
-    """A blocklisted course leaves test_mode, even when force ingested"""
-    course = LearningResourceFactory.create(
-        is_course=True, published=False, test_mode=True
-    )
-    course_data = {
-        "readable_id": course.readable_id,
-        "platform": course.platform.code,
-        "title": "test",
-        "url": "http://test.com",
-        "force_ingest": force_ingest,
-        "runs": [{"run_id": "test-run"}],
-    }
-    course = load_course(course_data, [course.readable_id])
-    assert course.test_mode is False
     assert course.published is False
 
 
@@ -4193,33 +4417,23 @@ def test_load_learning_materials(
     )
 
     if create_hidden_ocw_learning_materials:
-        # Programming assignments and Open Textbooks are promoted
-        assert load_learning_materials_spy.call_count == 2
-        load_learning_materials_spy.assert_any_call(
-            ocw_course.learning_resource.runs.first(),
-            assignments_content_file,
-            {"Programming Assignments"},
-        )
+        # Open Textbooks are promoted; the assignment was not converted to
+        # structured markdown, so it has no problems and is not promoted
+        assert load_learning_materials_spy.call_count == 1
         load_learning_materials_spy.assert_any_call(
             ocw_course.learning_resource.runs.first(),
             textbook_content_file,
             {"Open Textbooks"},
         )
         resource_relationships = ocw_course.learning_resource.children.all()
-        assert resource_relationships.count() == 2
-
-        # Verify resource categories
-        categories = set(
+        assert resource_relationships.count() == 1
+        assert set(
             resource_relationships.values_list("child__resource_category", flat=True)
-        )
-        assert categories == {
-            OCW_CONTENT_CATEGORY_OPEN_TEXTBOOKS,
-            "Practice & Assignment",
-        }
+        ) == {OCW_CONTENT_CATEGORY_OPEN_TEXTBOOKS}
 
-        # 2 load_learning_material calls (each calls update_index)
+        # 1 load_learning_material call (which calls update_index)
         # + 1 for unpublishing no_longer_relevant_resource
-        assert mock_index.call_count == 3
+        assert mock_index.call_count == 2
 
         no_longer_relevant_resource.refresh_from_db()
         assert no_longer_relevant_resource.published is False
@@ -4330,6 +4544,207 @@ def test_load_learning_materials_preserves_videos(mocker, settings):
 
     # update_index should not have been called (no changes needed)
     mock_index.assert_not_called()
+
+
+def _practice_problem_setup(
+    content=None, tag="Problem Sets", extension=".pdf", **file_kwargs
+):
+    """Create an OCW course run with a problem set PDF"""
+    ocw = LearningResourcePlatformFactory.create(code=PlatformType.ocw.name)
+    ocw_course = CourseFactory.create(
+        platform=ocw.code,
+        learning_resource__is_course=True,
+    )
+    run = ocw_course.learning_resource.runs.first()
+    content_file = ContentFileFactory.create(
+        run=run,
+        content_tags=[LearningResourceContentTagFactory.create(name=tag)],
+        content_type=CONTENT_TYPE_FILE,
+        file_extension=extension,
+        title="Problem Set 1",
+        url="https://ocw.mit.edu/courses/x/resources/ps1.pdf",
+        image_src=None,
+        content=structured_markdown() if content is None else content,
+        **file_kwargs,
+    )
+    return run, content_file
+
+
+@pytest.mark.django_db
+def test_load_learning_materials_practice_problems(mocker, settings):
+    """A structured problem set PDF becomes a learning material per problem"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    whole_file = LearningResourceFactory.create(
+        resource_type=LearningResourceType.document.name, published=True
+    )
+    run, content_file = _practice_problem_setup(direct_learning_resource=whole_file)
+    mock_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    loaders.load_learning_materials(run, [content_file.id])
+
+    problems = PracticeProblem.objects.filter(content_file=content_file).order_by(
+        "number"
+    )
+    assert [p.number for p in problems] == ["1", "2"]
+    first, second = problems
+    resource = first.learning_resource
+    assert resource.readable_id == f"{run.run_id}-{content_file.key}#problem-1"
+    assert resource.resource_type == LearningResourceType.document.name
+    assert resource.resource_category == "Practice & Assignment"
+    assert resource.title == "Car and Bicycle Rider"
+    assert resource.url == f"{content_file.url}#page=1"
+    assert resource.published is True
+    assert resource.platform == run.learning_resource.platform
+    assert resource.offered_by == run.learning_resource.offered_by
+    assert resource.description.startswith("A car moves at speed $v_0$. Find")
+    assert list(resource.resource_tags.values_list("name", flat=True)) == [
+        "Problem Sets"
+    ]
+    assert first.statement == "A car moves at speed $v_0$."
+    assert [part["label"] for part in first.parts] == ["a", "b"]
+    assert first.solution
+    assert first.pages == [1, 2]
+    assert first.document_title == "Problem Set 1"
+    # no friendly title: the file's title names the problem
+    assert second.learning_resource.title == "Problem Set 1: Problem 2"
+    # a problem's image is its first figure, if it has one
+    assert resource.image.url == "https://example.com/p1_1.png"
+    assert resource.image.alt == "a velocity plot"
+    assert second.learning_resource.image is None
+
+    assert set(
+        run.learning_resource.children.filter(
+            relation_type=LearningResourceRelationTypes.COURSE_LEARNING_MATERIALS
+        ).values_list("child_id", flat=True)
+    ) == {first.learning_resource_id, second.learning_resource_id}
+
+    # the whole file is no longer a learning material
+    whole_file.refresh_from_db()
+    assert whole_file.published is False
+    content_file.refresh_from_db()
+    assert content_file.direct_learning_resource is None
+    mock_index.assert_any_call(whole_file, newly_created=False)
+    mock_index.assert_any_call(first.learning_resource, True)  # noqa: FBT003
+
+
+@pytest.mark.django_db
+def test_load_learning_materials_practice_problems_reloaded(mocker, settings):
+    """Loading again keeps problems' ids and unpublishes problems that are gone"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    run, content_file = _practice_problem_setup()
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    loaders.load_learning_materials(run, [content_file.id])
+    ids = dict(PracticeProblem.objects.values_list("number", "learning_resource_id"))
+
+    # converted again without problem 2
+    content_file.content = structured_markdown().split('<!-- node: {"id": "n6"')[0]
+    content_file.save()
+    loaders.load_learning_materials(run, [content_file.id])
+
+    assert PracticeProblem.objects.get(number="1").learning_resource_id == ids["1"]
+    assert LearningResource.objects.get(id=ids["1"]).published is True
+    assert LearningResource.objects.get(id=ids["2"]).published is False
+    assert list(run.learning_resource.children.values_list("child_id", flat=True)) == [
+        ids["1"]
+    ]
+
+    # the file failed to load: it stays published, and so do its problems
+    loaders.load_learning_materials(run, [])
+    assert LearningResource.objects.get(id=ids["1"]).published is True
+
+    # the file is gone from the run
+    content_file.published = False
+    content_file.save()
+    loaders.load_learning_materials(run, [])
+    assert LearningResource.objects.get(id=ids["1"]).published is False
+
+
+@pytest.mark.django_db
+def test_load_learning_materials_practice_problems_sections(mocker, settings):
+    """Problems sharing a printed number are told apart by their section"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    content = (
+        _header()
+        + _node("a1", "problem", problem="1", number="1", section="Part A")
+        + "## Problem 1\n\nFirst.\n"
+        + _node("b1", "problem", problem="1", number="1", section="Part B")
+        + "## Problem 1\n\nSecond.\n"
+        + _node("c1", "problem", problem="1", number="1")
+        + "## Problem 1\n\nThird.\n"
+    )
+    run, content_file = _practice_problem_setup(content=content)
+    mocker.patch("learning_resources.etl.loaders.update_index")
+
+    loaders.load_learning_materials(run, [content_file.id])
+
+    prefix = f"{run.run_id}-{content_file.key}#"
+    assert dict(
+        PracticeProblem.objects.values_list("node_id", "learning_resource__readable_id")
+    ) == {
+        "a1": f"{prefix}problem-1",
+        "b1": f"{prefix}problem-part-b-1",
+        # no section to tell it apart
+        "c1": f"{prefix}problem-1-c1",
+    }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("hidden_materials", "content", "tag", "extension"),
+    [
+        # prod: Practice & Assignment files are not promoted
+        (False, None, "Problem Sets", ".pdf"),
+        # not converted, or structuring failed its checks
+        (True, "Plain text from tika", "Problem Sets", ".pdf"),
+        (True, structured_markdown(status="needs_review"), "Exams", ".pdf"),
+        # a solutions file, by its kind or its tag
+        (True, structured_markdown(kind="solutions"), "Problem Sets", ".pdf"),
+        (True, None, "Problem Set Solutions", ".pdf"),
+        # not a practice and assignment file, or not a pdf
+        (True, None, "Lecture Notes", ".pdf"),
+        (True, None, "Problem Sets", ".docx"),
+    ],
+    ids=[
+        "setting-off",
+        "unstructured",
+        "needs-review",
+        "solutions-kind",
+        "solutions-tag",
+        "tag",
+        "docx",
+    ],
+)
+def test_load_learning_materials_no_practice_problems(  # noqa: PLR0913
+    mocker, settings, hidden_materials, content, tag, extension
+):
+    """Files with no problems to read, or with the setting off, get no problems"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = hidden_materials
+    run, content_file = _practice_problem_setup(
+        content=content, tag=tag, extension=extension
+    )
+    mocker.patch("learning_resources.etl.loaders.update_index")
+
+    loaders.load_learning_materials(run, [content_file.id])
+
+    assert not PracticeProblem.objects.exists()
+    assert not run.learning_resource.children.exists()
+
+
+@pytest.mark.django_db
+def test_load_learning_materials_problems_with_solutions(mocker, settings):
+    """A file tagged as a problem set and its solutions has its problems read"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    run, content_file = _practice_problem_setup()
+    content_file.content_tags.add(
+        LearningResourceContentTagFactory.create(name="Problem Set Solutions")
+    )
+    mocker.patch("learning_resources.etl.loaders.update_index")
+
+    loaders.load_learning_materials(run, [content_file.id])
+
+    problems = PracticeProblem.objects.filter(content_file=content_file)
+    assert sorted(p.number for p in problems) == ["1", "2"]
+    assert all(p.learning_resource.published for p in problems)
 
 
 @pytest.mark.django_db
@@ -4517,6 +4932,36 @@ def test_load_course_units_column_limits():
     assert unit.url == ""
 
 
+def test_load_course_units_keeps_a_unit_dropped_only_by_failed_files():
+    """
+    A unit the run has whose files failed to extract is kept with the links it
+    still has; a new one, or one whose files are just gone, is dropped
+    """
+    run = LearningResourceRunFactory.create()
+    kept = ContentFileFactory.create(run=run)
+    load_course_units(
+        run,
+        [
+            _unit_data("seq1", "unit", {kept.key: "core"}),
+            _unit_data("seq2", "unit", {kept.key: "core"}),
+        ],
+    )
+    seq1 = run.units.get(external_id="seq1")
+
+    load_course_units(
+        run,
+        [
+            _unit_data("seq1", "unit", {"failed": "core"}),
+            _unit_data("seq2", "unit", {"gone": "core"}),
+            _unit_data("seq3", "unit", {"failed": "core"}),
+        ],
+        failed_keys=["failed"],
+    )
+
+    assert list(run.units.values_list("id", "position")) == [(seq1.id, 0)]
+    assert not run.units.get().content_files.exists()
+
+
 def test_load_course_units_keeps_empty_context():
     """The context unit is kept with no files, unlike an empty sequential"""
     run = LearningResourceRunFactory.create()
@@ -4530,3 +4975,17 @@ def test_load_course_units_keeps_empty_context():
     unit = run.units.get()
     assert (unit.external_id, unit.kind, unit.position) == ("context", "context", None)
     assert not unit.content_files.exists()
+
+
+def test_load_course_and_unpublish_resources_refuse_a_shadow_run():
+    """The loaders a sync calls per course write nothing inside a shadow run"""
+    course = LearningResourceFactory.create(is_course=True, published=True)
+
+    with shadowing():
+        with pytest.raises(OwnershipError):
+            loaders.load_course({"readable_id": course.readable_id})
+        with pytest.raises(OwnershipError):
+            loaders.unpublish_resources(LearningResource.objects.filter(id=course.id))
+
+    course.refresh_from_db()
+    assert course.published is True

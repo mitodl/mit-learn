@@ -2,72 +2,45 @@
 
 import React from "react"
 import { RiArrowRightLine } from "@remixicon/react"
-import { Link, Skeleton, styled, Typography, useTheme } from "ol-components"
-import { VisuallyHidden } from "@mitodl/smoot-design"
-import type { CompletionStatusCounts } from "api/analytics-hooks/organizations"
+import { Link, Skeleton, styled, Typography } from "ol-components"
 import type { ContractLearnersStatus } from "@/common/urls"
 import { EmptyTableMessage, TableCard } from "@/components/B2BTable/B2BTable"
-import { progressStatusColors } from "./chartPalette"
-import { formatCount, formatPercent } from "./format"
+import { formatCount } from "./format"
 import SectionError from "./SectionError"
 
 /**
- * KPI tiles and status-bucket distribution from the `learner-progress`
- * endpoint. Contract-scoped only — there's no org-wide equivalent, so
- * `AnalyticsContent` renders this section only when a contract is in view.
+ * Learner counts by status for one contract. Contract-scoped only — there's no
+ * org-wide equivalent, so `AnalyticsContent` renders this section only when a
+ * contract is in view.
  *
- * `total_count` and `completion_status_counts` aren't k-anonymity-floored
- * like every other section on this page (waived for this endpoint — see
- * `analytics/types.ts`), so nothing here uses `SuppressibleValue`.
- *
- * A consent-withheld learner has no `completion_status` and so lands in none
- * of the three buckets. The distribution therefore divides by `total_count`
- * minus `outcomes_withheld_count`: against `total_count` the rows would stop
- * summing to 100% the moment anyone withholds. The "Enrolled" tile still
- * shows the true `total_count` — a learner who withholds outcomes is still
- * enrolled, and netting them out there would disagree with the learner
- * directory and with every seat figure on this page — so a footnote names
- * the gap whenever there is one.
+ * The tiles count learners, from the same `/learners` request each tile's link
+ * opens, so a tile always matches the learner directory it leads to. A
+ * learner with modules in several statuses counts under each, as the note
+ * under the tiles says. `/learners` isn't k-anonymity-floored like every other
+ * section on this page (waived per mitodl/ol-analytics-api#58), so nothing
+ * here uses `SuppressibleValue`. It leaves out learners who haven't consented
+ * to share their progress, except under Not enrolled in any course, which
+ * counts members with no enrollment at all and so has no outcome to withhold.
  */
 
+/** "Completed" links to `passed`, which the learner directory's Status filter
+ * folds together with `certified` (`STATUS_FILTER_COMPLETION_STATUS` in
+ * `common/urls.ts`). */
 const BUCKETS = [
-  { key: "not_started", label: "Not started", status: "not_started" },
-  { key: "in_progress", label: "In progress", status: "in_progress" },
-  { key: "completed", label: "Completed", status: "passed" },
+  { label: "Not enrolled in any course", status: "not_enrolled_in_any" },
+  { label: "Not started", status: "not_started" },
+  { label: "In progress", status: "in_progress" },
+  { label: "Completed", status: "passed" },
 ] as const satisfies readonly {
-  key: string
   label: string
   status: ContractLearnersStatus
 }[]
-
-type BucketKey = (typeof BUCKETS)[number]["key"]
-
-/** Folds `passed`+`certified` into "Completed", matching the learner
- * directory's Status filter (`STATUS_FILTER_COMPLETION_STATUS` in
- * `ContractLearnersPage.tsx`). */
-const bucketCounts = (
-  counts: CompletionStatusCounts,
-): Record<BucketKey, number> => ({
-  not_started: counts.not_started,
-  in_progress: counts.in_progress,
-  completed: counts.passed + counts.certified,
-})
 
 const Root = styled.div({
   display: "flex",
   flexDirection: "column",
   gap: "16px",
 })
-
-const DetailRow = styled.div(({ theme }) => ({
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)",
-  gap: "16px",
-  alignItems: "stretch",
-  [theme.breakpoints.down("md")]: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-  },
-}))
 
 const TileRow = styled.div(({ theme }) => ({
   display: "flex",
@@ -107,20 +80,23 @@ const TileBox = styled.div(({ theme }) => ({
   },
 }))
 
-const TileLink = styled(Link)({
+const ArrowLink = styled(Link)({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
+  "& svg": {
+    width: "14px",
+    height: "14px",
+  },
+})
+
+const TileLink = styled(ArrowLink)({
   transition: "opacity 150ms ease",
   // Hidden until hover/focus only on pointers that can actually hover — on a
   // touch device this stays visible, since there is no hover state to reveal
   // it and no other way to discover the tile's only control.
   "@media (hover: hover)": {
     opacity: 0,
-  },
-  "& svg": {
-    width: "14px",
-    height: "14px",
   },
 })
 
@@ -135,13 +111,24 @@ const TileValue = styled(Typography)(({ theme }) => ({
   fontVariantNumeric: "tabular-nums",
 })) as typeof Typography
 
+const NoteRow = styled.div({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px 16px",
+})
+
+const Note = styled(Typography)(({ theme }) => ({
+  ...theme.typography.body3,
+  color: theme.custom.colors.silverGrayDark,
+})) as typeof Typography
+
 const Tile: React.FC<{
   label: string
   value: number
   learnersHref: string
-  linkText: string
-  linkLabel: string
-}> = ({ label, value, learnersHref, linkText, linkLabel }) => (
+}> = ({ label, value, learnersHref }) => (
   <TileBox role="group" aria-label={label}>
     <TileLabel>{label}</TileLabel>
     <TileValue>{formatCount(value)}</TileValue>
@@ -149,103 +136,22 @@ const Tile: React.FC<{
       href={learnersHref}
       color="red"
       size="small"
-      aria-label={linkLabel}
+      aria-label={`View learners (${label})`}
     >
-      {linkText} <RiArrowRightLine aria-hidden="true" />
+      View learners <RiArrowRightLine aria-hidden="true" />
     </TileLink>
   </TileBox>
 )
 
-/** One row per bucket, directly labeled — label/count/percent are all real
- * text, so unlike `EngagementTrendChart` there's no separate accessible
- * table to pair it with; only `TrackFill` is decorative. */
-const DistributionList = styled.div({
-  display: "flex",
-  flexDirection: "column",
-})
-
-const DistributionRow = styled.div(({ theme }) => ({
-  display: "flex",
-  alignItems: "center",
-  gap: "16px",
-  padding: "12px 0",
-  borderBottom: `1px solid ${theme.custom.colors.lightGray1}`,
-  "&:last-child": {
-    borderBottom: "none",
-  },
-}))
-
-const RowLabel = styled(Typography)(({ theme }) => ({
-  ...theme.typography.subtitle2,
-  color: theme.custom.colors.darkGray2,
-  width: "112px",
-  flexShrink: 0,
-})) as typeof Typography
-
-const Track = styled.div(({ theme }) => ({
-  flex: 1,
-  minWidth: 0,
-  height: "10px",
-  borderRadius: "6px",
-  overflow: "hidden",
-  backgroundColor: theme.custom.colors.lightGray1,
-}))
-
-const TrackFill = styled("div", {
-  shouldForwardProp: (prop) => prop !== "$color",
-})<{ $color: string }>(({ $color }) => ({
-  height: "100%",
-  borderRadius: "inherit",
-  backgroundColor: $color,
-}))
-
-const RowStats = styled.div({
-  display: "flex",
-  alignItems: "baseline",
-  gap: "6px",
-  width: "72px",
-  flexShrink: 0,
-  justifyContent: "flex-end",
-})
-
-const RowCount = styled(Typography)(({ theme }) => ({
-  ...theme.typography.subtitle2,
-  color: theme.custom.colors.darkGray2,
-  fontVariantNumeric: "tabular-nums",
-})) as typeof Typography
-
-const RowPercent = styled(Typography)(({ theme }) => ({
-  ...theme.typography.body3,
-  color: theme.custom.colors.silverGrayDark,
-  fontVariantNumeric: "tabular-nums",
-})) as typeof Typography
-
-const DistributionNote = styled(Typography)(({ theme }) => ({
-  ...theme.typography.body3,
-  color: theme.custom.colors.silverGrayDark,
-  marginTop: "12px",
-})) as typeof Typography
-
 const LearnerProgressCard: React.FC<{
-  totalCount: number | undefined
-  withheldCount: number | undefined
-  statusCounts: CompletionStatusCounts | undefined
+  /** Learners who shared their progress with at least one enrollment (`all`), or with one in each status; `not_enrolled_in_any` counts members with none. */
+  learnerCounts: Record<ContractLearnersStatus | "all", number>
   isLoading: boolean
   isError?: boolean
   learnersHref: (status?: ContractLearnersStatus) => string
-  /** Rendered beside the distribution, stacking below it on narrow screens. */
+  /** Rendered full width below the tiles. */
   aside?: React.ReactNode
-}> = ({
-  totalCount,
-  withheldCount,
-  statusCounts,
-  isLoading,
-  isError,
-  learnersHref,
-  aside,
-}) => {
-  const statusColors = progressStatusColors(useTheme())
-
+}> = ({ learnerCounts, isLoading, isError, learnersHref, aside }) => {
   if (isError) {
     return (
       <TableCard>
@@ -256,23 +162,18 @@ const LearnerProgressCard: React.FC<{
 
   if (isLoading) {
     return (
-      <Root>
-        <TileRow>
-          {Array.from({ length: 4 }).map((_, index) => (
-            <TileBox key={index}>
-              <Skeleton width="80px" height="20px" />
-              <Skeleton width="48px" height="36px" />
-            </TileBox>
-          ))}
-        </TileRow>
-        <TableCard>
-          <Skeleton variant="rectangular" width="100%" height="16px" />
-        </TableCard>
-      </Root>
+      <TileRow>
+        {BUCKETS.map((bucket) => (
+          <TileBox key={bucket.status}>
+            <Skeleton width="80px" height="20px" />
+            <Skeleton width="48px" height="36px" />
+          </TileBox>
+        ))}
+      </TileRow>
     )
   }
 
-  if (!totalCount || !statusCounts) {
+  if (!learnerCounts.all && !learnerCounts.not_enrolled_in_any) {
     return (
       <TableCard>
         <EmptyTableMessage>No learner activity recorded yet.</EmptyTableMessage>
@@ -280,85 +181,25 @@ const LearnerProgressCard: React.FC<{
     )
   }
 
-  const buckets = bucketCounts(statusCounts)
-  const withheld = Math.min(withheldCount ?? 0, totalCount)
-  const reportedCount = totalCount - withheld
-  const percentOf = (count: number) =>
-    reportedCount > 0 ? (count / reportedCount) * 100 : 0
-  const percentBasis = withheld > 0 ? " of learners who consented" : " of total"
-
-  const distribution = (
-    <TableCard>
-      <DistributionList role="list" aria-label="Learner progress distribution">
-        {BUCKETS.map((bucket) => {
-          const count = buckets[bucket.key]
-          const percent = percentOf(count)
-          return (
-            <DistributionRow key={bucket.key} role="listitem">
-              <RowLabel>{bucket.label}</RowLabel>
-              <Track>
-                {count > 0 ? (
-                  <TrackFill
-                    aria-hidden
-                    $color={statusColors[bucket.key]}
-                    style={{ width: `${percent}%` }}
-                  />
-                ) : null}
-              </Track>
-              <RowStats>
-                <RowCount>
-                  {formatCount(count)}
-                  <VisuallyHidden> learners,</VisuallyHidden>
-                </RowCount>
-                <RowPercent>
-                  {formatPercent(percent)}
-                  <VisuallyHidden>{percentBasis}</VisuallyHidden>
-                </RowPercent>
-              </RowStats>
-            </DistributionRow>
-          )
-        })}
-      </DistributionList>
-      {withheld > 0 ? (
-        <DistributionNote>
-          Percentages exclude {formatCount(withheld)}{" "}
-          {withheld === 1 ? "learner who has" : "learners who have"} not agreed
-          to share their progress.
-        </DistributionNote>
-      ) : null}
-    </TableCard>
-  )
-
   return (
     <Root>
       <TileRow>
-        <Tile
-          label="Enrolled"
-          value={totalCount}
-          learnersHref={learnersHref()}
-          linkText="View all learners"
-          linkLabel="View all learners"
-        />
         {BUCKETS.map((bucket) => (
           <Tile
-            key={bucket.key}
+            key={bucket.status}
             label={bucket.label}
-            value={buckets[bucket.key]}
+            value={learnerCounts[bucket.status]}
             learnersHref={learnersHref(bucket.status)}
-            linkText="View learners"
-            linkLabel={`View learners (${bucket.label})`}
           />
         ))}
       </TileRow>
-
-      {aside ? (
-        <DetailRow>
-          {distribution}
-          {aside}
-        </DetailRow>
-      ) : (
-        distribution
-      )}
+      <NoteRow>
+        <Note>A learner can appear in more than one status.</Note>
+        <ArrowLink href={learnersHref()} color="red" size="small">
+          View all learners <RiArrowRightLine aria-hidden="true" />
+        </ArrowLink>
+      </NoteRow>
+      {aside}
     </Root>
   )
 }

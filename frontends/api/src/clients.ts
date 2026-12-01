@@ -15,9 +15,10 @@ import {
   VideoPlaylistsApi,
   PodcastEpisodesApi,
   HubspotApi,
-} from "./generated/v1/api"
-
-import { UnsubscribeApi } from "@mitodl/mit-learn-api-axios/v1"
+  CoursesApi,
+  VideosApi,
+  UnsubscribeApi,
+} from "@mitodl/mit-learn-api-axios/v1"
 
 import {
   ChannelsApi,
@@ -29,7 +30,7 @@ import {
   TestimonialsApi,
   LearningResourcesSearchAdminParamsApi,
   VectorLearningResourcesSearchApi,
-} from "./generated/v0/api"
+} from "@mitodl/mit-learn-api-axios/v0"
 
 import axiosInstance from "./axios"
 
@@ -115,6 +116,8 @@ const podcastEpisodesApi = new PodcastEpisodesApi(
   BASE_PATH,
   axiosInstance,
 )
+const coursesApi = new CoursesApi(undefined, BASE_PATH, axiosInstance)
+const videosApi = new VideosApi(undefined, BASE_PATH, axiosInstance)
 const vectorLearningResourcesSearchApi = new VectorLearningResourcesSearchApi(
   undefined,
   BASE_PATH,
@@ -148,6 +151,8 @@ export {
   learningResourcesSearchAdminParamsApi,
   videoPlaylistsApi,
   podcastEpisodesApi,
+  coursesApi,
+  videosApi,
   vectorLearningResourcesSearchApi,
   unsubscribeApi,
 }

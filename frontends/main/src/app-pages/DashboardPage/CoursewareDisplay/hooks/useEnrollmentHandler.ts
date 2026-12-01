@@ -13,8 +13,9 @@ import NiceModal from "@ebay/nice-modal-react"
 import { getCourseEnrollmentAction } from "@/common/mitxonline"
 import { useComplianceGate } from "@/common/mitxonline/useComplianceGate"
 import CourseEnrollmentDialog from "@/page-components/EnrollmentDialogs/CourseEnrollmentDialog"
-import { trackCourseEnrolled, trackBeginCheckout } from "@/common/analytics/gtm"
+import { analytics } from "@/common/analytics"
 import { canOpenCourseware } from "../courseDateUtils"
+import { runHasEnded } from "../model/dashboardViewModel"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
 import { useQuery } from "@tanstack/react-query"
 import { badRequestDetailOr } from "api/mutation-errors"
@@ -48,7 +49,7 @@ export const useEnrollmentHandler = () => {
     meta: PROGRAM_ENROLL_META,
   })
   const replaceBasketItem = useReplaceBasketItem({ meta: CHECKOUT_META })
-  const { ensureCompliance } = useComplianceGate()
+  const { mutateWithCompliance } = useComplianceGate()
   const mitxOnlineUser = useQuery(mitxUserQueries.me())
   const isStaff = mitxOnlineUser.data?.is_staff
 
@@ -110,9 +111,9 @@ export const useEnrollmentHandler = () => {
           })
           return
         }
-        if (!(await ensureCompliance())) return
 
-        createB2bEnrollment.mutate(
+        await mutateWithCompliance(
+          createB2bEnrollment,
           {
             readable_id: readableId,
             B2BEnrollRequestRequest: b2bProgramId
@@ -151,8 +152,8 @@ export const useEnrollmentHandler = () => {
           : programCoursewareId
             ? [programCoursewareId]
             : []
-        if (!(await ensureCompliance())) return
-        createVerifiedProgramEnrollment.mutate(
+        await mutateWithCompliance(
+          createVerifiedProgramEnrollment,
           { courserun_id: readableId, request_body: requestBody },
           {
             onSuccess: () => {
@@ -161,15 +162,23 @@ export const useEnrollmentHandler = () => {
           },
         )
       } else {
-        const enrollmentAction = getCourseEnrollmentAction(course)
+        // Archived runs (ended, still enrollable) can't be started from the
+        // dashboard, so leave them out of both the action and the dialog.
+        const startableCourse = {
+          ...course,
+          courseruns: (course.courseruns ?? []).filter(
+            (run) => !runHasEnded(run),
+          ),
+        }
+        const enrollmentAction = getCourseEnrollmentAction(startableCourse)
 
         if (enrollmentAction.type === "audit") {
-          if (!(await ensureCompliance())) return
-          createEnrollment.mutate(
+          await mutateWithCompliance(
+            createEnrollment,
             { run_id: enrollmentAction.run.id },
             {
               onSuccess: () => {
-                trackCourseEnrolled(course.title)
+                analytics.courseEnrolled(course.title)
                 const destination =
                   selectedCoursewareUrl ??
                   enrollmentAction.run.courseware_url ??
@@ -184,25 +193,31 @@ export const useEnrollmentHandler = () => {
         }
 
         if (enrollmentAction.type === "checkout") {
-          trackBeginCheckout({
+          analytics.checkoutStarted({
             courseName: course.title,
             courseId: course.readable_id,
             value: enrollmentAction.product.price
               ? parseFloat(enrollmentAction.product.price)
               : 0,
           })
-          replaceBasketItem.mutate(enrollmentAction.product.id)
+          replaceBasketItem.mutate(enrollmentAction.product.id, {
+            type: "course_run",
+            id: enrollmentAction.run.id,
+          })
           return
         }
 
         const onCourseEnroll = (run: CourseRunV2) => {
           finishEnrollment(run.courseware_url!, run.start_date)
         }
-        NiceModal.show(CourseEnrollmentDialog, { course, onCourseEnroll })
+        NiceModal.show(CourseEnrollmentDialog, {
+          course: startableCourse,
+          onCourseEnroll,
+        })
       }
     },
     [
-      ensureCompliance,
+      mutateWithCompliance,
       createB2bEnrollment,
       createEnrollment,
       createVerifiedProgramEnrollment,

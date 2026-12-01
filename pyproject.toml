@@ -11,7 +11,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "Django==5.2.17",
+    "Django==5.2.18",
     "attrs>=25.0.0,<26",
     "base36>=0.1.1,<0.2",
     "beautifulsoup4>=4.8.2,<5",
@@ -54,7 +54,7 @@ dependencies = [
     "isodate>=0.7.2,<0.8",
     "jedi>=0.19.0,<0.20",
     "langchain>=1.3.9,<1.4",
-    "litellm==1.96.2",
+    "litellm==1.100.4",
     "llama-index>=0.14.0,<0.15",
     "llama-index-llms-openai>=0.7.10,<0.8",
     "lxml>=6.0.0,<7",
@@ -90,20 +90,18 @@ dependencies = [
     "python-rapidjson>=1.8,<2",
     "pyyaml>=6.0.0,<7",
     # Minimum server version for the Query API (QueryResponse gRPC type): qdrant v1.7.0.
-    # qdrant-client ~=1.18.0 targets qdrant server v1.18.x; deployed server is v1.18.2
-    # (ol-infrastructure/src/bridge/lib/versions.py QDRANT_VERSION).
-    # The prior ==1.18.0 pin blocked automatic pickup of future 1.18.x patch releases;
-    # switching to ~= lets uv upgrade within 1.18.x when the qdrant team publishes a
-    # client that resolves the gRPC QueryResponse DecodeError observed against server
-    # v1.18.2 with cloud_inference=True + prefer_grpc=True.
-    "qdrant-client[fastembed]~=1.18.0",
+    # qdrant-client ~=1.20.0 targets qdrant server v1.20.x; deployed server is v1.20.0
+    # (ol-infrastructure/src/bridge/lib/versions.py QDRANT_VERSION). Keep the client,
+    # the local server image (docker-compose.services.yml) and the renovate.json
+    # qdrant/qdrant rule in the same minor series.
+    # Watch for the gRPC QueryResponse DecodeError seen with client 1.18 against
+    # server v1.18.2 with cloud_inference=True + prefer_grpc=True.
+    "qdrant-client[fastembed]~=1.20.0",
     "redis>=7.0.0,<8",
     "requests>=2.31.0,<3",
     "retry2>=0.9.5,<0.10",
     "selenium>=4.30.0,<5",
     "sentry-sdk>=2.25.1,<3",
-    "social-auth-app-django>=6,<7",
-    "social-auth-core>=5,<6",
     "tika>=3.0.0,<4",
     "tiktoken>=0.13,<0.14",
     "toolz>=1.0.0,<2",
@@ -129,10 +127,11 @@ dependencies = [
     "pymysql>=1.1.1,<2",
     "pydantic>=2.13.5,<3",
     "azure-identity>=1.25.3,<2",
+    "ol-llm>=0.0.14",
 ]
 
 [dependency-groups]
-prek = ["prek==0.5.3"]
+prek = ["prek==0.5.10"]
 dev = [
     { include-group = "prek" },
     "bpython>=0.26,<0.27",
@@ -151,12 +150,10 @@ dev = [
     "pytest-repeat>=0.9.4",
     "responses>=0.25.0,<0.26",
     "ruff==0.16.8",
-    "safety>=3.0.0,<4",
     "semantic-version>=2.10.0,<3",
     "freezegun>=1.4.0,<2",
     "pytest-xdist[psutil]>=3.6.1,<4",
     "anys>=0.3.0,<0.4",
-    "locust>=2.31.2,<3",
     "traceback-with-variables>=2.1.1,<3",
     "mitol-drf-lint==2026.4.2",
 ]
@@ -167,13 +164,24 @@ package = false
 default-groups = "all"
 exclude-newer = "7d"
 required-version = ">=0.9.17"
+# opik (through ol-llm) hard-requires these, but nothing litellm, ol_llm, or a
+# traced embedding imports needs them. See ol-llm's README, "Installing without
+# the Opik SDK's heavy dependencies"; mit-learn keeps the rest of that list
+# (click, litellm, openai, pytest, watchfiles) because it uses them.
+override-dependencies = [
+    "boto3-stubs; sys_platform == 'never'",
+    "rapidfuzz; sys_platform == 'never'",
+    "tree-sitter; sys_platform == 'never'",
+    "tree-sitter-javascript; sys_platform == 'never'",
+    "tree-sitter-typescript; sys_platform == 'never'",
+]
 
 [tool.uv.exclude-newer-package]
-certifi = "0d"  # eMudhra CA compromise fix (2026.10.19), skip cooldown
 mitol-django-common = "0d"
 mitol-django-observability = "0d"
 mitol-django-scim = "0d"
 mitol-drf-lint = "0d"
+ol-llm = "0d"
 
 [tool.uv.build-backend]
 module-root = ""

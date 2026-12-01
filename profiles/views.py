@@ -109,19 +109,20 @@ class ProgramLetterViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 
     def get_object(self) -> ProgramLetter:
         """
-        Return the letter, 404ing if its certificate is gone.
+        Return the letter, 404ing if its certificate is gone or gets no letter.
 
-        certificate is nullable and its column has no FK constraint, since
-        ProgramCertificate is unmanaged, so the id can outlive the row. Every
-        field of the response derives from the certificate, so there is nothing
-        to render without it.
+        certificate is nullable, and a certificate_id with no matching row
+        raises DoesNotExist on access. Every field of the response derives from
+        the certificate, so there is nothing to render without it. A certificate
+        that fails has_program_letter would render a withdrawn letter or another
+        program's.
         """
         letter = super().get_object()
         try:
             certificate = letter.certificate
         except ProgramCertificate.DoesNotExist as exc:
             raise Http404 from exc
-        if certificate is None:
+        if certificate is None or not certificate.has_program_letter:
             raise Http404
         return letter
 
@@ -140,11 +141,13 @@ class UserProgramCertificateViewSet(viewsets.ViewSet):
     queryset = ProgramCertificate.objects.none()
 
     def list(self, request):
-        queryset = ProgramCertificate.objects.filter(user_email=request.user.email)
+        queryset = ProgramCertificate.objects.filter(
+            user_email=request.user.email, is_revoked=False
+        )
         certificates = list(self.filter_queryset(queryset))
         letters = self.user_letters(request.user, certificates)
         for cert in certificates:
-            cert.user_letter = letters[cert.pk]
+            cert.user_letter = letters.get(cert.pk)
         serializer = ProgramCertificateSerializer(
             certificates, many=True, context={"request": request}
         )
@@ -154,11 +157,12 @@ class UserProgramCertificateViewSet(viewsets.ViewSet):
     def user_letters(user, certificates) -> dict:
         """
         Map certificate id to the user's ProgramLetter, creating any that don't
-        exist yet.
+        exist yet. Certificates without a program letter are left out.
 
         Serializing a certificate has always created its letter on demand; doing
         it here in bulk keeps that behaviour without a query per certificate.
         """
+        certificates = [cert for cert in certificates if cert.has_program_letter]
         letters = {
             letter.certificate_id: letter
             for letter in ProgramLetter.objects.filter(
@@ -208,11 +212,20 @@ class ProgramLetterInterceptView(View):
 
     def get(self, request, **kwargs):
         program_id = kwargs.get("program_id")
-        certificate = get_object_or_404(
-            ProgramCertificate,
-            user_email=request.user.email,
-            micromasters_program_id=program_id,
+        # Tracks of one program (e.g. Statistics and Data Science) share a
+        # MicroMasters id and render the same letter, so the link resolves to one
+        # certificate per program, the same one every time.
+        certificate = (
+            ProgramCertificate.objects.filter(
+                user_email=request.user.email,
+                micromasters_program_id=program_id,
+                is_revoked=False,
+            )
+            .order_by("program_completion_timestamp", "record_hash")
+            .first()
         )
+        if certificate is None:
+            raise Http404
         letter, _created = ProgramLetter.objects.get_or_create(
             user=request.user, certificate=certificate
         )

@@ -19,7 +19,7 @@ from learning_resources.factories import (
     LearningResourceFactory,
     LearningResourceRunFactory,
 )
-from learning_resources.models import LearningResourceRun
+from learning_resources.models import LearningResource, LearningResourceRun
 
 pytestmark = pytest.mark.django_db
 
@@ -28,6 +28,12 @@ def _write_olx(root, rel, text):
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
+
+
+def _write_tree(root, files):
+    """Write each file of a {relative path: text} dict under root"""
+    for rel, text in files.items():
+        _write_olx(root, rel, text)
 
 
 def _ingested(olx, etl_source=None, **kwargs):
@@ -47,6 +53,9 @@ def _write_html(root, name, body):
     """Write an html block: html/<name>.xml pointing at html/<name>.html"""
     _write_olx(root, f"html/{name}.xml", f'<html filename="{name}"/>')
     _write_olx(root, f"html/{name}.html", body)
+
+
+SRT = "1\n00:00:00,000 --> 00:00:01,000\nhi\n"
 
 
 def test_olx_archive_skips_staff_only_subtrees(tmp_path):
@@ -914,8 +923,26 @@ def test_excluded_keys_spares_a_key_an_ingested_path_shares(tmp_path):
                 f"asset-v1:test_run+type@asset+block@test_transcript{n}.srt": {
                     "module_id": "block-v1:test_run+type@video+block@test_video",
                     "title": "A video",
+                    "language": "",
                 }
                 for n in (1, 2)
+            },
+        ),
+        # every language maps, with its code as transcripts compare it; which
+        # one is ingested is up to OlxArchive.excluded
+        (
+            (
+                '<video url_name="test_video" display_name="A video">'
+                '<transcript language="en" src="en.srt"/>'
+                '<transcript language="zh_HANS" src="zh.srt"/></video>'
+            ),
+            {
+                f"asset-v1:test_run+type@asset+block@{name}.srt": {
+                    "module_id": "block-v1:test_run+type@video+block@test_video",
+                    "title": "A video",
+                    "language": language,
+                }
+                for name, language in (("en", "en"), ("zh", "zh-hans"))
             },
         ),
         # no url_name, no transcripts, malformed: nothing to map
@@ -928,7 +955,7 @@ def test_excluded_keys_spares_a_key_an_ingested_path_shares(tmp_path):
     ],
 )
 def test_video_metadata(tmp_path, video_xml, expected):
-    """Each transcript a video declares maps to the video's key and title"""
+    """Each transcript a video declares maps to the video's key, title, language"""
     run = LearningResourceRun(run_id="course-v1:test_run")
     olx = _reference_olx(tmp_path)
     if video_xml:
@@ -1209,17 +1236,14 @@ def test_olx_archive_drafts_do_not_keep_assets(tmp_path):
         '<video url_name="vid" youtube_id_1_0="AbC123"/>',
     ],
 )
-def test_olx_archive_keeps_legacy_transcripts(tmp_path, video_xml):
+@pytest.mark.parametrize("prefix", ["", "es_", "pt_br_"])
+def test_olx_archive_keeps_legacy_transcripts(tmp_path, video_xml, prefix):
     """subs_<id>.srt.sjson is named for the video id, never for its own filename"""
-    olx = _reference_olx(
-        tmp_path,
-        **{"subs_AbC123.srt.sjson": "{}", "es_subs_AbC123.srt.sjson": "{}"},
-    )
+    name = f"{prefix}subs_AbC123.srt.sjson"
+    olx = _reference_olx(tmp_path, **{name: "{}"})
     _write_olx(olx, "vertical/v.xml", '<vertical><video url_name="vid"/></vertical>')
     _write_olx(olx, "video/vid.xml", video_xml)
-    paths = _ingested(olx)
-    assert "static/subs_AbC123.srt.sjson" in paths
-    assert "static/es_subs_AbC123.srt.sjson" in paths
+    assert f"static/{name}" in _ingested(olx)
 
 
 def test_olx_archive_drops_orphaned_legacy_transcripts(tmp_path):
@@ -1257,6 +1281,247 @@ def test_olx_archive_malformed_xml_keeps_legacy_transcripts(tmp_path, broken):
     (olx / "tabs").mkdir()
     (olx / "tabs/broken.xml").write_bytes(broken)
     assert "static/subs_AbC123.srt.sjson" in _ingested(olx)
+
+
+def _transcript_element(language, name):
+    """Return a <transcript> element, with no language attribute for None"""
+    language_attribute = f' language="{language}"' if language else ""
+    return f'<transcript{language_attribute} src="{name}"/>'
+
+
+def _video_olx(
+    tmp_path,
+    transcripts,
+    *,
+    video_attrs="",
+    other_videos="",
+    **static_files,
+):
+    """
+    _reference_olx with a visible video, vid, after the html block h. vid has a
+    <transcript> for each (language, filename) of transcripts, each file written
+    under static/. other_videos is markup for more blocks after vid.
+    """
+    olx = _reference_olx(
+        tmp_path, **{name: SRT for _language, name in transcripts}, **static_files
+    )
+    _write_olx(
+        olx,
+        "vertical/v.xml",
+        f'<vertical><html url_name="h"/><video url_name="vid"/>{other_videos}</vertical>',
+    )
+    elements = "".join(_transcript_element(*transcript) for transcript in transcripts)
+    _write_olx(
+        olx, "video/vid.xml", f'<video url_name="vid" {video_attrs}>{elements}</video>'
+    )
+    return olx
+
+
+def _ingested_static_files(olx):
+    """Return the names of the static files the archive ingests, sorted"""
+    return [
+        path.removeprefix("static/")
+        for path in _ingested(olx)
+        if path.startswith("static/")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("languages", "kept"),
+    [
+        # English wins wherever edX lists it
+        (["ar", "en", "es", "fr", "zh_HANS"], "en"),
+        # then a regional English, the lower code first
+        (["es", "en_US", "en-GB"], "en-GB"),
+        # then the lowest code, so every load keeps the same file
+        (["fr", "de"], "de"),
+        # a transcript without a language ranks with the other languages, and
+        # its empty code sorts first
+        ([None, "pt"], None),
+        ([None, "en"], "en"),
+        # a video's only transcript is kept, whatever its language
+        (["ja"], "ja"),
+        ([None], None),
+    ],
+)
+def test_olx_archive_keeps_one_transcript_per_video(tmp_path, languages, kept):
+    """A video with transcripts in several languages is ingested once"""
+    olx = _video_olx(
+        tmp_path, [(language, f"vid-{language}.srt") for language in languages]
+    )
+    assert _ingested_static_files(olx) == [f"vid-{kept}.srt"]
+
+
+def test_olx_archive_excludes_a_videos_other_languages(tmp_path):
+    """The other languages are excluded, so a load or the backfill unpublishes them"""
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("es", "vid-es.srt")])
+    assert OlxArchive(olx).excluded_keys(run) == {
+        get_edx_module_id("static/vid-es.srt", run)
+    }
+
+
+def test_olx_archive_excludes_an_unnamed_inline_videos_other_languages(tmp_path):
+    """An unnamed <video> inline in its vertical keeps one transcript too"""
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    olx = _reference_olx(tmp_path, **{"vid-en.srt": SRT, "vid-es.srt": SRT})
+    # the vertical's own text names both files, so the reference scan alone
+    # would keep them
+    _write_olx(
+        olx,
+        "vertical/v.xml",
+        '<vertical><html url_name="h"/><video youtube="1.00:XYZ789">'
+        f"{_transcript_element('es', 'vid-es.srt')}"
+        f"{_transcript_element('en', 'vid-en.srt')}</video></vertical>",
+    )
+    assert _ingested_static_files(olx) == ["vid-en.srt"]
+    assert OlxArchive(olx).excluded_keys(run) == {
+        get_edx_module_id("static/vid-es.srt", run)
+    }
+
+
+@pytest.mark.parametrize(
+    ("transcripts", "legacy_names", "kept"),
+    [
+        # legacy transcripts are a video's languages too, English unprefixed
+        (
+            [],
+            [
+                "es_subs_AbC123.srt.sjson",
+                "subs_AbC123.srt.sjson",
+                "zh_cn_subs_AbC123.srt.sjson",
+            ],
+            "subs_AbC123.srt.sjson",
+        ),
+        # in one language, the <transcript> file is current, and the .sjson is
+        # left over from before edx-val
+        ([("en", "vid-en.srt")], ["subs_AbC123.srt.sjson"], "vid-en.srt"),
+        # and so it is among the other languages too
+        ([("fr", "vid-fr.srt")], ["de_subs_AbC123.srt.sjson"], "vid-fr.srt"),
+        # but English, legacy or not, comes first
+        ([("fr", "vid-fr.srt")], ["subs_AbC123.srt.sjson"], "subs_AbC123.srt.sjson"),
+        # a regional English is English, so its <transcript> file is current
+        ([("en_GB", "vid-en_GB.srt")], ["subs_AbC123.srt.sjson"], "vid-en_GB.srt"),
+    ],
+)
+def test_olx_archive_ranks_legacy_transcripts(
+    tmp_path, transcripts, legacy_names, kept
+):
+    """A video keeps one legacy transcript, which loses ties to <transcript> files"""
+    olx = _video_olx(
+        tmp_path,
+        transcripts,
+        video_attrs='sub="AbC123"',
+        **dict.fromkeys(legacy_names, "{}"),
+    )
+    assert _ingested_static_files(olx) == [kept]
+
+
+def test_olx_archive_keeps_a_transcript_any_video_keeps(tmp_path):
+    """A file one video keeps stays, though another video drops it for English"""
+    olx = _video_olx(
+        tmp_path,
+        [("en", "vid-en.srt"), ("es", "shared-es.srt")],
+        other_videos='<video url_name="vid_es"/>',
+    )
+    _write_olx(
+        olx,
+        "video/vid_es.xml",
+        f'<video url_name="vid_es">{_transcript_element("es", "shared-es.srt")}</video>',
+    )
+    assert _ingested_static_files(olx) == ["shared-es.srt", "vid-en.srt"]
+
+
+def test_olx_archive_drops_a_linked_transcript_in_another_language(tmp_path):
+    """A page linking a video's Spanish transcript doesn't keep it"""
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("es", "vid-es.srt")])
+    _write_html(olx, "h", '<a href="/static/vid-es.srt">Spanish transcript</a>')
+    assert _ingested_static_files(olx) == ["vid-en.srt"]
+
+
+def test_olx_archive_chooses_among_the_transcripts_the_export_has(tmp_path):
+    """A transcript missing from the export can't be kept, so the next one is"""
+    olx = _video_olx(
+        tmp_path, [("en", "vid-en.srt"), ("es", "vid-es.srt"), ("fr", "vid-fr.srt")]
+    )
+    (olx / "static/vid-en.srt").unlink()
+    assert _ingested_static_files(olx) == ["vid-es.srt"]
+
+
+@pytest.mark.parametrize(
+    ("transcripts", "empty", "kept"),
+    [
+        # an English legacy .sjson outranks the Spanish file, but extraction
+        # gets no text from an empty one, which would leave the video with none
+        ([("es", "vid-es.srt")], ["subs_AbC123.srt.sjson"], "vid-es.srt"),
+        ([("en", "vid-en.srt"), ("es", "vid-es.srt")], ["vid-en.srt"], "vid-es.srt"),
+        # when every file is empty, the first is kept, as before
+        (
+            [("es", "vid-es.srt")],
+            ["subs_AbC123.srt.sjson", "vid-es.srt"],
+            "subs_AbC123.srt.sjson",
+        ),
+    ],
+)
+def test_olx_archive_skips_an_empty_transcript(tmp_path, transcripts, empty, kept):
+    """A video keeps the first transcript whose file isn't empty"""
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    olx = _video_olx(tmp_path, transcripts, video_attrs='sub="AbC123"')
+    for name in empty:
+        _write_olx(olx, f"static/{name}", "")
+    assert _ingested_static_files(olx) == [kept]
+    # so the backfill unpublishes the others, not the one ingested
+    names = {name for _language, name in transcripts} | set(empty)
+    assert OlxArchive(olx).excluded_keys(run) == {
+        get_edx_module_id(f"static/{name}", run) for name in names - {kept}
+    }
+
+
+def test_olx_archive_staff_only_videos_choose_no_transcript(tmp_path):
+    """A hidden video's transcript stays as before: kept only if a page names it"""
+    olx = _video_olx(
+        tmp_path,
+        [("en", "vid-en.srt")],
+        other_videos='<video url_name="hidden" visible_to_staff_only="true"/>',
+        **{"hidden-en.srt": SRT, "hidden-es.srt": SRT},
+    )
+    _write_html(olx, "h", '<a href="/static/hidden-es.srt">Spanish transcript</a>')
+    _write_olx(
+        olx,
+        "video/hidden.xml",
+        '<video url_name="hidden">'
+        f"{_transcript_element('en', 'hidden-en.srt')}"
+        f"{_transcript_element('es', 'hidden-es.srt')}</video>",
+    )
+    assert _ingested_static_files(olx) == ["hidden-es.srt", "vid-en.srt"]
+
+
+def test_olx_archive_unnamed_video_in_a_staff_only_parent_chooses_no_transcript(
+    tmp_path,
+):
+    """An unnamed inline video is as hidden as the block holding it"""
+    olx = _video_olx(
+        tmp_path,
+        [("en", "vid-en.srt")],
+        **{"hidden-en.srt": SRT, "hidden-es.srt": SRT},
+    )
+    _write_html(olx, "h", '<a href="/static/hidden-es.srt">Spanish transcript</a>')
+    _write_olx(
+        olx,
+        "chapter/ch.xml",
+        '<chapter><vertical url_name="v"/>'
+        '<vertical url_name="v_staff" visible_to_staff_only="true"/></chapter>',
+    )
+    _write_olx(
+        olx,
+        "vertical/v_staff.xml",
+        "<vertical><video>"
+        f"{_transcript_element('en', 'hidden-en.srt')}"
+        f"{_transcript_element('es', 'hidden-es.srt')}</video></vertical>",
+    )
+    # were the video visible, it would keep hidden-en.srt and drop the
+    # hidden-es.srt the page links
+    assert _ingested_static_files(olx) == ["hidden-es.srt", "vid-en.srt"]
 
 
 @pytest.mark.parametrize(
@@ -1431,8 +1696,7 @@ def _write_unit_olx(olx):
         "info/updates.html": "<p>old announcement</p>",
         "about/overview.html": "<p>about</p>",
     }
-    for rel, text in files.items():
-        _write_olx(olx, rel, text)
+    _write_tree(olx, files)
 
 
 def test_olx_archive_units(tmp_path):
@@ -1465,8 +1729,9 @@ def test_olx_archive_units(tmp_path):
         (key("html/h1_body.html"), "core"),
         (key("static/notes_1.pdf"), "supplementary"),
         (key("video/vid1.xml"), "core"),
+        # subs_ABC123.srt.sjson is the same English transcript, left over from
+        # before edx-val, so the video keeps only this one
         (key("static/vid1.srt"), "core"),
-        (key("static/subs_ABC123.srt.sjson"), "core"),
         (key("problem/p_shared.xml"), "assessment"),
     ]
     assert list(problem_set["content_files"].items()) == [
@@ -1529,6 +1794,32 @@ def test_olx_archive_units_missing_transcript(tmp_path):
 
     assert get_edx_module_id(f"{olx}/static/vid1.srt", run) in lecture["content_files"]
     assert not any("missing.srt" in key for key in lecture["content_files"])
+
+
+def test_olx_archive_units_link_one_transcript_per_video(tmp_path):
+    """A lecture's unit links the transcript its video keeps, not the others"""
+    olx = tmp_path / "course"
+    _write_unit_olx(olx)
+    _write_olx(
+        olx,
+        "video/vid1.xml",
+        '<video url_name="vid1" youtube="1.00:ABC123">'
+        '<transcript language="es" src="vid1-es.srt"/>'
+        '<transcript language="en" src="vid1.srt"/></video>',
+    )
+    _write_olx(olx, "static/vid1-es.srt", SRT)
+    run = LearningResourceRunFactory.create(
+        run_id="course-v1:MITx+1+run",
+        learning_resource=LearningResourceFactory.create(
+            etl_source=ETLSource.mitxonline.name, create_runs=False
+        ),
+    )
+
+    lecture = _units(olx, run)[0]
+
+    assert [key for key in lecture["content_files"] if ".srt" in key] == [
+        get_edx_module_id(f"{olx}/static/vid1.srt", run)
+    ]
 
 
 def test_olx_archive_units_url_name_with_glob_characters(tmp_path):
@@ -1699,8 +1990,7 @@ def test_olx_archive_units_inline_lessons(tmp_path):
         "html/body.html": '<a href="/static/body.pdf">reading</a>',
         "static/body.pdf": "pdf",
     }
-    for rel, text in files.items():
-        _write_olx(olx, rel, text)
+    _write_tree(olx, files)
     run = LearningResourceRunFactory.create()
 
     def key(rel):
@@ -1788,8 +2078,7 @@ def test_olx_archive_units_ignores_staff_only_references(tmp_path):
         "static/shared.pdf": "pdf",
         "static/inline.pdf": "pdf",
     }
-    for rel, text in files.items():
-        _write_olx(olx, rel, text)
+    _write_tree(olx, files)
     run = LearningResourceRunFactory.create()
 
     def key(rel):
@@ -1839,8 +2128,7 @@ def test_olx_archive_units_context_static_files(tmp_path):
         "about",
     ):
         files[f"static/{name}.pdf"] = "pdf"
-    for rel, text in files.items():
-        _write_olx(olx, rel, text)
+    _write_tree(olx, files)
     run = LearningResourceRunFactory.create(
         learning_resource=LearningResourceFactory.create(
             etl_source=ETLSource.mitxonline.name, create_runs=False
@@ -1875,23 +2163,26 @@ def test_olx_archive_units_missing_course_file(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("missing", "message"),
+    ("chapter", "missing", "message"),
     [
-        ("chapter/ch.xml", r"chapter/ch\.xml is missing"),
-        ("sequential/seq.xml", r"sequential/seq\.xml is missing"),
+        ("ch", "chapter/ch.xml", r"chapter/ch\.xml is missing"),
+        ("ch", "sequential/seq.xml", r"sequential/seq\.xml is missing"),
+        # a colon-named block's message names the file edX would have written
+        ("ch:one", "chapter/ch/one.xml", r"chapter/ch/one\.xml is missing"),
     ],
 )
-def test_olx_archive_units_missing_outline_file(tmp_path, missing, message):
+def test_olx_archive_units_missing_outline_file(tmp_path, chapter, missing, message):
     """A chapter or sequential pointing to a missing file is not read as empty"""
     files = {
         "course.xml": '<course url_name="run" org="MITx" course="1"/>',
-        "course/run.xml": '<course><chapter url_name="ch"/></course>',
-        "chapter/ch.xml": '<chapter><sequential url_name="seq"/></chapter>',
+        "course/run.xml": f'<course><chapter url_name="{chapter}"/></course>',
+        f"chapter/{chapter.replace(':', '/')}.xml": (
+            '<chapter><sequential url_name="seq"/></chapter>'
+        ),
         "sequential/seq.xml": "<sequential><vertical><html><p>hi</p></html></vertical></sequential>",
     }
     del files[missing]
-    for rel, text in files.items():
-        _write_olx(tmp_path, rel, text)
+    _write_tree(tmp_path, files)
     run = LearningResourceRunFactory.create()
     with pytest.raises(ValueError, match=message):
         _units(tmp_path, run)
@@ -2053,3 +2344,203 @@ def test_olx_archive_sequential_blocks_skip_markup(tmp_path):
 
     # the sequential, the vertical, the html and the problem
     assert len(blocks) == 4
+
+
+def _colon_olx(olx):
+    """
+    Write a course whose blocks have url_names with a colon, stored as edX
+    writes them: a:b in <type>/a/b.xml
+    """
+    files = {
+        "course.xml": '<course url_name="run" org="MITx" course="1"/>',
+        "course/run.xml": '<course><chapter url_name="ch:one"/></course>',
+        "chapter/ch/one.xml": '<chapter><sequential url_name="s:one"/></chapter>',
+        "sequential/s/one.xml": (
+            f"<sequential {_start(START_FUTURE)}>"
+            '<vertical url_name="v:1"/><vertical url_name="v:staff"/></sequential>'
+        ),
+        # an inline html block reads its body from its own folder too
+        "vertical/v/1.xml": (
+            '<vertical><html url_name="h:ok"/>'
+            '<html url_name="h:in" filename="body"/>'
+            '<video url_name="vid:1"/></vertical>'
+        ),
+        "html/h/ok.xml": '<html filename="other"/>',
+        "html/h/other.html": "<p>ok</p>",
+        "html/h/body.html": "<p>inline body</p>",
+        "video/vid/1.xml": (
+            '<video url_name="vid:1" display_name="V">'
+            '<transcript language="en" src="v1.srt"/></video>'
+        ),
+        "static/v1.srt": "1\n00:00:00,000 --> 00:00:01,000\nhi\n",
+        "vertical/v/staff.xml": (
+            '<vertical visible_to_staff_only="true"><problem url_name="p:staff"/>'
+            '<html url_name="h:staff"/></vertical>'
+        ),
+        "problem/p/staff.xml": "<problem/>",
+        "html/h/staff.xml": '<html filename="../private"/>',
+        "html/private.html": "<p>staff only</p>",
+    }
+    _write_tree(olx, files)
+
+
+def test_olx_archive_colon_url_names(tmp_path):
+    """
+    A url_name with a colon is read from where edX exports it, so its block's
+    units, staff-only status and release date apply, and its files are keyed
+    by the url_name
+    """
+    olx = tmp_path / "course"
+    _colon_olx(olx)
+    run = LearningResourceRun(
+        run_id="course-v1:MITx+1+run",
+        learning_resource=LearningResource(etl_source=ETLSource.mitxonline.name),
+    )
+    archive = OlxArchive(olx, run.learning_resource.etl_source)
+
+    assert _ingested(olx) == [
+        "chapter/ch/one.xml",
+        "course.xml",
+        "course/run.xml",
+        "html/h/body.html",
+        "html/h/ok.xml",
+        "html/h/other.html",
+        "sequential/s/one.xml",
+        "static/v1.srt",
+        "vertical/v/1.xml",
+        "video/vid/1.xml",
+    ]
+    _assert_release_dates(
+        olx,
+        {
+            "html/h/ok.xml": START_FUTURE,
+            "html/h/body.html": START_FUTURE,
+            "video/vid/1.xml": START_FUTURE,
+        },
+    )
+    block = "block-v1:MITx+1+run+type@"
+    unit, context = archive.units(run)
+    assert unit["external_id"] == f"{block}sequential+block@s:one"
+    # the inline body is the lesson, not the vertical holding it
+    assert list(unit["content_files"]) == [
+        f"{block}html+block@h:ok",
+        f"{block}html+block@h:other",
+        f"{block}html+block@h:body",
+        f"{block}video+block@vid:1",
+        "asset-v1:MITx+1+run+type@asset+block@v1.srt",
+    ]
+    assert context["content_files"] == {}
+    assert archive.excluded_keys(run) == {
+        f"{block}vertical+block@v:staff",
+        f"{block}problem+block@p:staff",
+        f"{block}html+block@h:staff",
+        f"{block}html+block@private",
+    }
+    assert archive.video_metadata(run) == {
+        "asset-v1:MITx+1+run+type@asset+block@v1.srt": {
+            "module_id": f"{block}video+block@vid:1",
+            "title": "V",
+            "language": "en",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("rel", "is_olx", "expected"),
+    [
+        ("sequential/801x/a.xml", True, "type@sequential+block@801x:a"),
+        ("problem/a/b/c d.xml", True, "type@problem+block@a:b:c_d"),
+        ("problem/p.xml", True, "type@problem+block@p"),
+        # folders that hold no blocks keep their old keys
+        ("static/images/x.png", True, "type@images+block@x"),
+        ("tabs/t/page.html", True, "type@t+block@page"),
+        # so does any file of a tree that is not OLX, like Canvas
+        ("sequential/801x/a.xml", False, "type@801x+block@a"),
+    ],
+)
+def test_olx_archive_key(tmp_path, rel, is_olx, expected):
+    """An OLX tree keys a nested block file by its url_name; other trees don't"""
+    if is_olx:
+        _write_olx(tmp_path, "course.xml", "<course/>")
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    assert OlxArchive(tmp_path).key(tmp_path / rel, run) == (
+        f"block-v1:test_run+{expected}"
+    )
+
+
+def test_olx_archive_odd_url_name_parts(tmp_path):
+    """
+    url_names with an empty, . or .. part stay in the tree, keep staff-only
+    exclusion, and keep their declared key
+    """
+    olx = tmp_path / "course"
+    files = {
+        "course.xml": '<course url_name="run" org="MITx" course="1"/>',
+        "course/run.xml": '<course><chapter url_name="ch"/></course>',
+        "chapter/ch.xml": (
+            '<chapter><vertical url_name=":v" visible_to_staff_only="true"/>'
+            '<html url_name="h::x"/><problem url_name="q"/>'
+            '<problem url_name="q:" visible_to_staff_only="true"/>'
+            '<html url_name="a:.." visible_to_staff_only="true"/>'
+            '<html url_name="a:..:b"/></chapter>'
+        ),
+        # a:.. is the file ..., a:..:b resolves to html/b.xml
+        "html/a/...xml": "<html><p>staff only</p></html>",
+        "html/a/../b.xml": "<html><p>b</p></html>",
+        # q: is stored at problem/q/.xml; it mustn't take q's file
+        "problem/q.xml": "<problem/>",
+        "problem/q/.xml": "<problem/>",
+        "vertical/v.xml": '<vertical><problem url_name="p"/></vertical>',
+        "problem/p.xml": "<problem/>",
+        "html/h/x.xml": "<html><p>hi</p></html>",
+    }
+    _write_tree(olx, files)
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    archive = OlxArchive(olx)
+
+    assert _ingested(olx) == [
+        "chapter/ch.xml",
+        "course.xml",
+        "course/run.xml",
+        "html/b.xml",
+        "html/h/x.xml",
+        "problem/q.xml",
+    ]
+    assert archive.key(olx / "html/h/x.xml", run) == (
+        "block-v1:test_run+type@html+block@h::x"
+    )
+    assert archive.key(olx / "problem/q.xml", run) == (
+        "block-v1:test_run+type@problem+block@q"
+    )
+    assert archive.key(olx / "html/b.xml", run) == (
+        "block-v1:test_run+type@html+block@a:..:b"
+    )
+    assert archive.excluded_keys(run) == {
+        "block-v1:test_run+type@vertical+block@:v",
+        "block-v1:test_run+type@problem+block@p",
+        "block-v1:test_run+type@html+block@a:..",
+    }
+
+
+def test_olx_archive_html_filename_ending_in_html(tmp_path):
+    """
+    An html filename that already ends in .html names <filename>.html, and
+    only if that is missing the file as written, as in edX
+    """
+    olx = tmp_path / "course"
+    files = {
+        "course.xml": '<course url_name="run" org="MITx" course="1"/>',
+        "course/run.xml": (
+            '<course><chapter url_name="ch" visible_to_staff_only="true"/></course>'
+        ),
+        "chapter/ch.xml": (
+            '<chapter><html url_name="c:only" filename="private.html"/>'
+            '<html url_name="c:two" filename="both.html"/></chapter>'
+        ),
+        "html/c/private.html": "<p>staff only</p>",
+        # both.html.html is the body; both.html is another file
+        "html/c/both.html.html": "<p>staff only</p>",
+        "html/c/both.html": "<p>not this block's</p>",
+    }
+    _write_tree(olx, files)
+    assert _ingested(olx) == ["course.xml", "course/run.xml", "html/c/both.html"]

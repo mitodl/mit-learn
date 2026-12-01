@@ -7,6 +7,7 @@ import { Skeleton, styled, Tooltip, useTheme } from "ol-components"
 import type { MonthlyEngagementTrend } from "api/analytics-hooks/organizations"
 import {
   EmptyTableMessage,
+  InfoTrigger,
   MobileLabel,
   TableCell,
   TableHeaderCell,
@@ -67,16 +68,6 @@ const TableWrapper = styled.div(({ theme }) => ({
   borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
 }))
 
-const InfoTrigger = styled.span(({ theme }) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  verticalAlign: "middle",
-  marginLeft: "4px",
-  color: theme.custom.colors.silverGrayDark,
-  cursor: "help",
-  "& svg": { width: "16px", height: "16px", marginLeft: "4px" },
-}))
-
 /**
  * The desktop header housing the same trigger is `display: none` below `md`
  * (`TableHeaderRow`), so this repeats it once, outside the table, in the one
@@ -116,11 +107,11 @@ const SERIES = [
      * ol-analytics-api's b2b_dashboard models (mitodl/ol-analytics-api#57),
      * itself derived from the backing dbt SQL in ol-data-platform. That
      * description lives only in the OpenAPI schema (/openapi.json, /docs) —
-     * the actual row data this component fetches never carries it, and this
-     * client is hand-written rather than generated from the schema (see
-     * the header comment in analytics/types.ts), so there is no fetch-and-
-     * parse step that could keep this in sync automatically. If the backend
-     * description changes, this string has to be updated by hand to match.
+     * the actual row data this component fetches never carries it, and the
+     * generated client (`@mitodl/ol-analytics-dashboard-api-axios`) keeps it
+     * only as a doc comment on the type, not as a runtime value, so nothing
+     * keeps this string in sync automatically. If the backend description
+     * changes, this string has to be updated by hand to match.
      */
     description:
       "Learners who did course work this month: watched a video, attempted a problem, posted in a discussion, used the chatbot or moved through course pages. Enrolling or earning a certificate alone doesn't count. Withheld when too few learners are in the group to report without identifying them.",
@@ -258,9 +249,9 @@ const EngagementTrendChart: React.FC<{
         <MobileColumnHelp>
           {SERIES.filter((series) => series.description).map((series) => (
             <Tooltip key={series.key} title={series.description}>
-              {/* eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex */}
               <InfoTrigger
                 aria-label={`${series.label}: ${series.description}`}
+                // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
                 tabIndex={0}
               >
                 {series.label}
@@ -296,7 +287,7 @@ const EngagementTrendChart: React.FC<{
             </TableHeaderRow>
           </div>
           <div role="rowgroup">
-            {months.map((row) => (
+            {[...months].reverse().map((row) => (
               <TableRow role="row" key={row.activity_year_and_month}>
                 <TableCell role="cell" $flex={COLUMN_FLEX.month} $primary>
                   {formatYearMonth(row.activity_year_and_month)}

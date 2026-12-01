@@ -777,6 +777,20 @@ class UnitFactory(DjangoModelFactory):
         model = models.Unit
 
 
+class ClaimExtractionFactory(DjangoModelFactory):
+    """Factory for ClaimExtractions"""
+
+    key = factory.Sequence(lambda n: f"{n:064x}")
+    level = models.ClaimExtraction.Level.UNIT
+    extractor_version = "unit:1"
+    model = "openai/gpt-4o"
+    output = factory.LazyFunction(dict)
+    unit = factory.SubFactory(UnitFactory)
+
+    class Meta:
+        model = models.ClaimExtraction
+
+
 class UnitContentFileFactory(DjangoModelFactory):
     """Factory for UnitContentFiles"""
 
@@ -919,6 +933,28 @@ class VideoFactory(DjangoModelFactory):
         is_unpublished = factory.Trait(learning_resource__published=False)
 
 
+class PracticeProblemFactory(DjangoModelFactory):
+    """Factory for PracticeProblems"""
+
+    learning_resource = factory.SubFactory(
+        LearningResourceFactory,
+        resource_type=constants.LearningResourceType.document.name,
+        resource_category=constants.OCW_CONTENT_CATEGORY_PRACTICE_AND_ASSIGNMENT,
+    )
+    content_file = factory.SubFactory(ContentFileFactory, file_extension=".pdf")
+    node_id = factory.Sequence(lambda n: f"n{n}")
+    number = factory.Sequence(lambda n: str(n + 1))
+    document_title = "Problem Set 1"
+    statement = factory.Faker("paragraph")
+    parts = factory.LazyFunction(lambda: [{"label": "a", "body": "Find $v(t)$."}])
+    solution = factory.Faker("sentence")
+    pages = factory.LazyFunction(lambda: [1])
+
+    class Meta:
+        model = models.PracticeProblem
+        skip_postgeneration_save = True
+
+
 class VideoChannelFactory(DjangoModelFactory):
     """Factory for VideoChannels"""
 
@@ -1037,6 +1073,7 @@ class ETLSourceOwnershipFactory(DjangoModelFactory):
     etl_source = factory.Faker("word")
     resource_type = constants.LearningResourceType.course.name
     owner = models.ETLSourceOwnership.Pipeline.LEGACY
+    shadow = ""
 
     class Meta:
         model = models.ETLSourceOwnership

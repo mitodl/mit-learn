@@ -18,6 +18,7 @@ import { formatDate, LocalDate } from "ol-utilities"
 import { RiCheckLine, RiArrowRightLine, RiAwardFill } from "@remixicon/react"
 import { Alert, Button, ButtonProps } from "@mitodl/smoot-design"
 import {
+  ENROLL_FAILURE_MESSAGE,
   canPurchaseRun,
   enrollmentAlertSuccessUrl,
   formatPrice,
@@ -28,17 +29,12 @@ import { useCreateEnrollment } from "api/mitxonline-hooks/enrollment"
 import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
 import { badRequestDetail } from "api/mutation-errors"
 import ErrorMessageWithSupport from "@/components/ErrorMessageWithSupport/ErrorMessageWithSupport"
-import { ENROLL_FAILURE_MESSAGE } from "@/app-pages/ProductPages/enrollTypes"
 import { useReplaceBasketItem } from "@/common/mitxonline/useReplaceBasketItem"
 import { useComplianceGate } from "@/common/mitxonline/useComplianceGate"
 import { useRouter } from "next-nprogress-bar"
 import { useQuery } from "@tanstack/react-query"
 import { productQueries } from "api/mitxonline-hooks/products"
-import {
-  trackCourseEnrolled,
-  trackAddToCart,
-  trackBeginCheckout,
-} from "@/common/analytics/gtm"
+import { analytics } from "@/common/analytics"
 
 interface CourseEnrollmentDialogProps {
   course: CourseWithCourseRunsSerializerV2
@@ -312,17 +308,20 @@ const CertificateUpsell: React.FC<{
           disabled={!enabled}
           onClick={() => {
             if (!product) return
-            trackAddToCart({
+            analytics.addedToCart({
               courseId: course?.readable_id ?? String(product.id),
               courseName: course?.title,
               coursePrice: product.price ? parseFloat(product.price) : 0,
             })
-            trackBeginCheckout({
+            analytics.checkoutStarted({
               courseName: course?.title,
               courseId: course?.readable_id ?? String(product.id),
               value: product.price ? parseFloat(product.price) : 0,
             })
-            replaceBasketItem.mutate(product.id)
+            replaceBasketItem.mutate(
+              product.id,
+              courseRun ? { type: "course_run", id: courseRun.id } : undefined,
+            )
           }}
         />
       </CertificateBox>
@@ -383,7 +382,7 @@ const CourseEnrollmentDialogInner: React.FC<CourseEnrollmentDialogProps> = ({
   const router = useRouter()
   // The "Add to Cart" path inside CertificateUpsell is gated by
   // useReplaceBasketItem; this free-enrollment submit gates here.
-  const { ensureCompliance } = useComplianceGate()
+  const { mutateWithCompliance } = useComplianceGate()
   return (
     <StyledFormDialog
       {...muiDialogV5(modal)}
@@ -397,14 +396,14 @@ const CourseEnrollmentDialogInner: React.FC<CourseEnrollmentDialogProps> = ({
       onSubmit={async (e) => {
         e.preventDefault()
         if (!run) return
-        if (!(await ensureCompliance())) return
-        createEnrollment.mutate(
+        await mutateWithCompliance(
+          createEnrollment,
           {
             run_id: run.id,
           },
           {
             onSuccess: () => {
-              trackCourseEnrolled(course.title)
+              analytics.courseEnrolled(course.title)
               if (onCourseEnroll) {
                 onCourseEnroll(run)
               } else {

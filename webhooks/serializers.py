@@ -25,6 +25,37 @@ class ContentFileWebHookRequestSerializer(serializers.Serializer):
     )
 
 
+class ExtractedContentFilesCourseSerializer(serializers.Serializer):
+    """
+    One course run in an extracted_content_files message.
+
+    ``source`` is not a choice field: a source with no pull is logged and
+    skipped, rather than rejecting the batch it came in. Keys not listed here,
+    e.g. the sender's ``extracted_at``, are ignored.
+    """
+
+    source = serializers.CharField()
+    readable_id = serializers.CharField(
+        help_text="The run's run_id, not its course's readable_id"
+    )
+    content_file_count = serializers.IntegerField(
+        min_value=0,
+        help_text=(
+            "How many rows the sender published for the run. A pull that reads "
+            "any other number loads what it read and unpublishes nothing."
+        ),
+    )
+
+
+class ExtractedContentFilesWebhookRequestSerializer(serializers.Serializer):
+    """
+    Serializer for the ``/api/v1/webhooks/extracted_content_files/`` endpoint.
+    A list even for one run, so that a sender can batch without a second shape.
+    """
+
+    courses = ExtractedContentFilesCourseSerializer(many=True, allow_empty=False)
+
+
 class OVSVideoWebhookRequestSerializer(serializers.Serializer):
     """
     Serializer for OVS video webhook requests.
@@ -63,9 +94,12 @@ class OVSVideoWebhookRequestSerializer(serializers.Serializer):
         The payload is attacker-controlled input, and its urls are fetched
         server-side (subtitles) or served to browsers (thumbnails, streams), so
         an unrecognized host is refused rather than silently dropped.
+
+        cta_link is not checked: it is only stored as the resource url, never
+        fetched, and the loader falls back to the OVS page url when its host is
+        not allowlisted.
         """
         candidates = [
-            ("cta_link", self.initial_data.get("cta_link")),
             *[("sources", src.get("src")) for src in self._nested_objects("sources")],
             *[
                 ("videothumbnail_set", thumbnail.get("cloudfront_url"))
@@ -120,6 +154,46 @@ class WebhookResponseSerializer(serializers.Serializer):
     error = serializers.CharField(required=False, allow_blank=True)
 
 
+class ShadowRunCountsSerializer(serializers.Serializer):
+    """
+    What a shadow run found for one (etl_source, resource_type), as
+    ETLShadowRun.counts holds it.
+    """
+
+    items = serializers.IntegerField()
+    before = serializers.IntegerField()
+    before_published = serializers.IntegerField()
+    created = serializers.IntegerField()
+    unpublished = serializers.IntegerField()
+    republished = serializers.IntegerField()
+    updated = serializers.IntegerField()
+    unchanged = serializers.IntegerField()
+
+
+class ShadowRunResultSerializer(serializers.Serializer):
+    """
+    The shadow run of one (etl_source, resource_type) of a batch. It has
+    ``counts`` when the pair was compared and ``error`` when it was not.
+    """
+
+    etl_source = serializers.CharField()
+    resource_type = serializers.CharField()
+    counts = ShadowRunCountsSerializer(required=False)
+    error = serializers.CharField(required=False)
+
+
+class LearningResourceWebhookResponseSerializer(WebhookResponseSerializer):
+    """
+    Serializer for learning_resources webhook responses.
+
+    ``shadow`` is present when the batch was a shadow run: nothing was written,
+    and each entry counts what loading it would have changed for one
+    (etl_source, resource_type).
+    """
+
+    shadow = ShadowRunResultSerializer(many=True, required=False)
+
+
 class ContentFileWebhookRequestSerializer(serializers.Serializer):
     """
     Serializer for ContentFile webhook requests.
@@ -164,10 +238,14 @@ class LearningResourceWebhookRequestSerializer(serializers.Serializer):
     unpublishing everything MIT Learn holds for it, so a source that stops
     publishing a type can say so. A batch with neither resources nor ``sync``
     is rejected: it names no pair, so the request would silently no-op.
+
+    ``allow_mass_unpublish`` skips the limit on how much of a pair a batch may
+    unpublish, for a removal the sender knows is real.
     """
 
     resources = serializers.ListField(child=serializers.DictField(), allow_empty=True)
     sync = LearningResourceSyncPairSerializer(many=True, required=False, default=list)
+    allow_mass_unpublish = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs):
         if not attrs["resources"] and not attrs["sync"]:
@@ -186,3 +264,21 @@ class LearningResourceWebhookRequestSerializer(serializers.Serializer):
                 )
                 raise serializers.ValidationError(msg)
         return resources
+
+
+class WarehouseViewsWebhookRequestSerializer(serializers.Serializer):
+    """
+    Serializer for the ``/api/v1/webhooks/warehouse_views_rebuilt/`` endpoint.
+
+    ``views`` are plain strings, not choices: a view no sync reads is logged
+    and skipped, rather than rejecting the batch it came in.
+    """
+
+    views = serializers.ListField(
+        child=serializers.CharField(allow_blank=True),
+        allow_empty=False,
+        help_text=(
+            "Bare names of the warehouse views the data platform rebuilt, e.g. "
+            "integrations__learn__ocw_courses"
+        ),
+    )

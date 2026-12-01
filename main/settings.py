@@ -36,12 +36,19 @@ from main.settings_course_etl import *  # noqa: F403
 from main.settings_pluggy import *  # noqa: F403
 from openapi.settings_spectacular import open_spectacular_settings
 
-VERSION = "0.84.2"
+VERSION = "0.89.2"
 
 log = logging.getLogger()
 
 ENVIRONMENT = get_string("MITOL_ENVIRONMENT", "dev")
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
+
+# litellm imports the Opik SDK whenever it is installed (ol-llm brings it in). The
+# SDK then starts its own Sentry client, replacing ours, and reports usage analytics
+# to Comet. Importing ol_llm here, which disables the Sentry client on import, would
+# put opik on the boot path, and litellm imports opik before ol_llm anyway.
+os.environ.setdefault("OPIK_SENTRY_ENABLE", "false")
+os.environ.setdefault("OPIK_ANALYTICS_ENABLE", "false")
 
 # initialize Sentry before doing anything else so we capture any config errors
 SENTRY_DSN = get_string("SENTRY_DSN", "")
@@ -112,7 +119,6 @@ INSTALLED_APPS = (
     "django.contrib.sites",
     "django_removals",
     "django_scim",
-    "social_django",
     "rest_framework",
     "corsheaders",
     "anymail",
@@ -159,6 +165,8 @@ SCIM_SERVICE_PROVIDER["USER_ADAPTER"] = "users.adapters.LearnUserAdapter"  # noq
 
 # OAuth2TokenMiddleware must be before SCIMAuthCheckMiddleware
 # in order to insert request.user into the request.
+# OAuth2ExtraTokenMiddleware exposes request.access_token, which
+# SCIMScopeCheckMiddleware uses to require the "scim" scope.
 MIDDLEWARE = (
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -171,8 +179,20 @@ MIDDLEWARE = (
     "corsheaders.middleware.CorsMiddleware",
     "authentication.middleware.BlockedIPMiddleware",
     "oauth2_provider.middleware.OAuth2TokenMiddleware",
+    "oauth2_provider.middleware.OAuth2ExtraTokenMiddleware",
+    "main.middleware.scim_scope.SCIMScopeCheckMiddleware",
     "django_scim.middleware.SCIMAuthCheckMiddleware",
 )
+
+OAUTH2_PROVIDER = {
+    "SCOPES": {
+        "read": "Read access",
+        "write": "Write access",
+        "scim": "SCIM user provisioning",
+    },
+    # The default is every scope; "scim" must be requested explicitly.
+    "DEFAULT_SCOPES": ["read", "write"],
+}
 
 ZEAL_ENABLE = get_bool("ZEAL_ENABLE", False)  # noqa: FBT003
 
@@ -265,8 +285,6 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "social_django.context_processors.backends",
-                "social_django.context_processors.login_redirect",
             ]
         },
     }
@@ -298,16 +316,6 @@ else:
 
 DATABASES = {"default": DEFAULT_DATABASE_CONFIG}
 
-DATABASE_ROUTERS = ["main.routers.ExternalSchemaRouter"]
-
-# "programcertificate" was removed from here deliberately (was
-# EXTERNAL_MODELS = ["programcertificate"]): this app is now the writer of
-# that table (profiles.tasks.SyncProgramCertificatesTask, replacing the
-# Hightouch sync per mitodl/hq#12954) rather than a read-only consumer of
-# rows Hightouch wrote. If another external-schema, write-once-elsewhere
-# model needs the same protection in the future, add it here.
-EXTERNAL_MODELS = []
-
 # Internationalization
 # https://docs.djangoproject.com/en/1.8/topics/i18n/
 
@@ -324,22 +332,6 @@ AUTHENTICATION_BACKENDS = (
     # the following needs to stay here to allow login of local users
     "django.contrib.auth.backends.ModelBackend",
     "guardian.backends.ObjectPermissionBackend",
-)
-
-
-USERINFO_URL = get_string(
-    name="USERINFO_URL",
-    default=None,
-)
-
-ACCESS_TOKEN_URL = get_string(
-    name="ACCESS_TOKEN_URL",
-    default=None,
-)
-
-AUTHORIZATION_URL = get_string(
-    name="AUTHORIZATION_URL",
-    default=None,
 )
 
 APISIX_USERDATA_MAP = {
@@ -377,8 +369,6 @@ MITOL_APIGATEWAY_USERINFO_UPDATE = get_bool(
     name="MITOL_APIGATEWAY_USERINFO_UPDATE",
     default=False,
 )
-
-# Social Auth configurations - [END]
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/1.8/howto/static-files/
@@ -461,6 +451,7 @@ RECAPTCHA_SECRET_KEY = get_string("RECAPTCHA_SECRET_KEY", "")
 
 # Fastly CDN settings
 FASTLY_API_KEY = get_string("FASTLY_API_KEY", "")
+FASTLY_SERVICE_ID = get_string("FASTLY_SERVICE_ID", "")
 FASTLY_URL = get_string("FASTLY_URL", "https://api.fastly.com")
 
 MEDIA_ROOT = get_string("MEDIA_ROOT", "/var/media/")
@@ -651,7 +642,10 @@ MIDDLEWARE_FEATURE_FLAG_COOKIE_NAME = get_string(
 MIDDLEWARE_FEATURE_FLAG_COOKIE_MAX_AGE_SECONDS = get_int(
     "MIDDLEWARE_FEATURE_FLAG_COOKIE_MAX_AGE_SECONDS", 60 * 60
 )
-REDIS_VIEW_CACHE_DURATION = get_int("REDIS_VIEW_CACHE_DURATION", 60 * 60 * 24)
+# Lifetime of a cached view response in Redis: the longest an API response can
+# lag a data change that doesn't clear the view cache itself. Lengthen it for
+# more cache hits and less rendering load, shorten it for fresher responses.
+REDIS_VIEW_CACHE_DURATION = get_int("REDIS_VIEW_CACHE_DURATION", 60 * 60)
 
 
 if MIDDLEWARE_FEATURE_FLAG_QS_PREFIX:
@@ -988,6 +982,12 @@ EMBEDDING_HEDGE_REQUEST_TIMEOUT_SECONDS = get_float(
     name="EMBEDDING_HEDGE_REQUEST_TIMEOUT_SECONDS", default=10.0
 )
 
+# Embedding requests are traced to Opik through ol-llm. OL_LLM_ENVIRONMENT goes on
+# every trace. Tracing is off unless OPIK_URL_OVERRIDE names an Opik instance, since
+# the SDK would otherwise send to Comet's hosted Opik.
+OL_LLM_ENVIRONMENT = get_string(name="OL_LLM_ENVIRONMENT", default=ENVIRONMENT)
+OPIK_URL_OVERRIDE = get_string(name="OPIK_URL_OVERRIDE", default=None)
+
 CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE = get_int(
     name="CONTENT_FILE_EMBEDDING_CHUNK_SIZE", default=512
 )
@@ -1058,6 +1058,11 @@ CREDENTIAL_METADATA_LLM_TIMEOUT = get_int(
 # Resource profile LLM calls read up to ~100k tokens of course material and
 # return tens of claims with evidence, so they take minutes, not seconds.
 RESOURCE_PROFILE_LLM_TIMEOUT = get_int(name="RESOURCE_PROFILE_LLM_TIMEOUT", default=600)
+
+# The tiktoken encoding resource profile token budgets are counted in.
+RESOURCE_PROFILE_TOKEN_ENCODING = get_string(
+    name="RESOURCE_PROFILE_TOKEN_ENCODING", default="o200k_base"
+)
 
 # OpenTelemetry configuration (consumed by mitol-django-observability).
 # Telemetry turns on when any of OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,

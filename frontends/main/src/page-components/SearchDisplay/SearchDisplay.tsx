@@ -36,7 +36,7 @@ import {
   LearningResource,
   LearningResourcesSearchApiLearningResourcesSearchRetrieveRequest as LRSearchRequest,
   LearningResourcesSearchResponse,
-  SearchModeEnumDescriptions,
+  SearchModeEnum,
 } from "api"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useAdminSearchParams } from "api/hooks/adminSearchParams"
@@ -54,8 +54,9 @@ import { useAppSearchParams } from "@/common/useAppSearchParams"
 import { ResourceTypeGroupTabs } from "./ResourceTypeGroupTabs"
 import { TABS, UPCOMING_SORT, findActiveTab } from "./tabConfigs"
 import ProfessionalToggle from "./ProfessionalToggle"
-import { useTrackedFilterSetters } from "@/common/analytics/searchFilters"
+import { analytics } from "@/common/analytics"
 import SelectedFilters, { selectedFilters } from "./SelectedFilters"
+import NoResults from "./NoResults"
 import SliderInput from "./SliderInput"
 import VectorAdminOptions from "./VectorAdminOptions"
 import { AdminTitleContainer, ExplanationContainer } from "./adminStyles"
@@ -72,11 +73,47 @@ const StyledResourceTabs = styled(ResourceTypeGroupTabs.TabList)`
   margin-top: 0;
 `
 
-const DesktopSortContainer = styled.div`
-  ${({ theme }) => theme.breakpoints.down("md")} {
-    display: none;
-  }
-`
+const DesktopSortContainer = styled("div", {
+  shouldForwardProp: (prop) => prop !== "cards",
+})<{ cards: boolean }>(({ theme, cards }) => ({
+  [theme.breakpoints.down("md")]: {
+    display: "none",
+  },
+  /**
+   * The cards design draws Sort as a label and a chevron with no field chrome
+   * at all -- no box, no hairline, no fill -- at 12/16 in black beside an
+   * 18px arrow.
+   *
+   * Every other layout keeps the outlined select it has. The chevron is set
+   * clear of the label by padding rather than a gap, because Select lays it
+   * over the field rather than in it.
+   */
+  ...(cards
+    ? {
+        /* The hairline is the shared select's own, drawn on this element --
+           there is no notched outline to clear, which is where MUI's own
+           outlined variants keep theirs. */
+        ".MuiInputBase-root": {
+          ...theme.typography.body3,
+          color: theme.custom.colors.black,
+          backgroundColor: "transparent",
+          border: "none",
+          borderRadius: 0,
+        },
+        "&& .MuiSelect-select": { padding: "0 26px 0 0" },
+        /* Doubled for the same reason as the padding above: the shared select
+           sizes and insets its own icon from a selector of equal weight, which
+           lands later. */
+        "&& .MuiSelect-icon": {
+          width: "18px",
+          height: "18px",
+          fontSize: "18px",
+          right: 0,
+          color: theme.custom.colors.black,
+        },
+      }
+    : {}),
+}))
 const MobileSortContainer = styled("div", {
   shouldForwardProp: (prop) => prop !== "cards",
 })<{ cards: boolean }>(({ theme, cards }) => ({
@@ -416,13 +453,20 @@ const PaginationContainer = styled.div`
 
 const StyledResultsContainer = styled.div<{ fetching: boolean }>(
   ({ fetching }) => ({
-    "ul > li + li": {
-      marginTop: "8px",
-    },
-
     opacity: fetching ? 0.5 : 1,
   }),
 )
+
+/**
+ * The results as rows, for the default layout, further apart when stacked on a
+ * phone.
+ */
+const ResultsList = styled(PlainList)(({ theme }) => ({
+  "> li + li": {
+    marginTop: "16px",
+    [theme.breakpoints.down("sm")]: { marginTop: "24px" },
+  },
+}))
 
 /**
  * The results as a grid, for `resultsLayout="cards"`: four across at desktop,
@@ -447,18 +491,6 @@ const CardGrid = styled(PlainList)(({ theme }) => ({
     gridTemplateColumns: "minmax(0, 1fr)",
   },
   /**
-   * The results container spaces a list of rows by pushing each item below
-   * the one before it. A grid does not want that: `gap` already spaces these
-   * both ways, and the margin lands inside the row, so every card but the
-   * first in a row sits lower than its neighbours.
-   *
-   * Doubled to outweigh that rule, which names an ancestor and so starts
-   * ahead of anything this can say about its own children.
-   */
-  "&& > li + li": {
-    marginTop: 0,
-  },
-  /**
    * The card fixes its own width to the one its size is drawn at -- 300px for
    * the medium it is here -- which is the column's width at the design's
    * viewport and no other. Everywhere else the card sat at 300 in a column
@@ -466,105 +498,123 @@ const CardGrid = styled(PlainList)(({ theme }) => ({
    * where the column is the full 343, that gap was the widest of all.
    *
    * The column is the width in a grid, so the cards give that measurement up
-   * here. Only the width: the size still decides the type, the date format
-   * and whether a start label is drawn at all.
+   * here; the size still decides the legacy card's type, date format and
+   * start label. The height stretches each card to its row, so cards in a row
+   * end level.
    */
   "> li > *": {
     minWidth: 0,
     maxWidth: "none",
     width: "100%",
+    height: "100%",
   },
 }))
 
 /**
- * The topic design's one card: the search box and its facets, the resource
- * type tabs with sorting, and the filters currently applied, stacked in that
- * order behind a single edge.
+ * The topic design's search card: the search box with its facet controls, and
+ * below a rule the filters currently applied.
  *
- * The gradient is the design's -- transparent at the top, where the page's
- * own grey shows through, and white by the bottom. The thick pale rule along
- * the bottom edge is what separates it from the results below.
+ * Plain white under a low shadow -- the card is marked out by the shadow
+ * alone, with no coloured edge anywhere on it.
  *
- * Not drawn on a narrow screen: every row in it has somewhere else to be
- * there -- the facets and the search box in the filter drawer, the tabs in
- * the drawer's checklist, and the applied filters among them.
+ * Less padding at the foot than at the head while anything is filtering, as
+ * the design has it: the applied filters already carry 16px above themselves,
+ * and the row they sit in is shorter than the search row. With nothing
+ * filtering that row is not drawn at all, and the shortfall would be read as
+ * the card sitting low on its own contents, so the foot goes back to the 24px
+ * the other three sides have.
+ *
+ * Not drawn on a narrow screen: both of the things in it have somewhere else
+ * to be there, the search box and the facets alike in the filter drawer.
  */
-const TopicSearchCard = styled.div(({ theme }) => ({
+const TopicSearchCard = styled.div<{ filtered: boolean }>(
+  ({ theme, filtered }) => ({
+    display: "flex",
+    flexDirection: "column",
+    gap: "16px",
+    padding: filtered ? "24px 24px 16px" : "24px",
+    borderRadius: "8px",
+    backgroundColor: theme.custom.colors.white,
+    boxShadow: "0 3px 2.5px 0 rgba(120, 147, 172, 0.1)",
+    [theme.breakpoints.down("md")]: {
+      display: "none",
+    },
+  }),
+)
+
+/**
+ * The tabs, with sorting pushed to the far end of the same row.
+ *
+ * Below the card rather than inside it, on the page's own ground, and the row
+ * carries a hairline along its full width for the selected tab's heavier rule
+ * to sit on.
+ *
+ * The design draws these as underlined headings rather than the filled buttons
+ * the shared tab list draws elsewhere: the selected one in black over a dark
+ * rule, the rest in `silverGray`, and no fill or outline on either. The
+ * overrides live here rather than on the tab list so that the search page and
+ * the other channels keep the buttons they already have.
+ */
+const TopicTabsRow = styled.div(({ theme }) => ({
   display: "flex",
-  flexDirection: "column",
-  gap: "24px",
-  padding: "8px 24px 24px",
-  borderRadius: "8px",
-  borderBottom: `6px solid ${theme.custom.colors.lightGray1}`,
-  backgroundImage:
-    "linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #fff 100%)",
-  boxShadow: "0 8px 20px 0 rgba(120, 147, 172, 0.1)",
+  alignItems: "center",
+  width: "100%",
+  borderBottom: `1px solid ${theme.custom.colors.lightGray2}`,
+  "> :last-child": {
+    marginLeft: "auto",
+  },
+  /* Doubled to outweigh the shared tab list's own 8px, which is written
+     against a class of equal weight and otherwise lands later. */
+  "&& .MuiTabs-flexContainer": {
+    gap: "16px",
+  },
+  '[role="tab"]': {
+    ...theme.typography.subtitle2,
+    minWidth: 0,
+    /**
+     * 16 above and 14 below, which with the 18px line and the 2px rule makes
+     * the design's 50px row and leaves the words evenly set in it.
+     *
+     * The rule is drawn within those 50px rather than under them, so that it
+     * lands on the row's own hairline rather than below it.
+     */
+    padding: "16px 4px 14px",
+    borderRadius: 0,
+    backgroundColor: "transparent",
+    color: theme.custom.colors.silverGray,
+    /* The rule the selected tab carries, kept on every tab at no colour so
+       that selecting one does not move the row. */
+    borderBottom: "2px solid transparent",
+    ":hover": {
+      backgroundColor: "transparent !important",
+      color: theme.custom.colors.darkGray2,
+    },
+  },
+  /* Its own key rather than nested under the one above: the shared tab list
+     fills the selected tab white from the button's own class, and only a
+     selector naming both the row and the state outweighs it. */
+  '[role="tab"][aria-selected="true"]': {
+    backgroundColor: "transparent",
+    color: theme.custom.colors.black,
+    borderBottomColor: theme.custom.colors.darkGray2,
+  },
   [theme.breakpoints.down("md")]: {
     display: "none",
   },
 }))
 
-/**
- * The tabs, with sorting pushed to the far end of the same rule.
- *
- * The design draws these as underlined headings rather than the filled
- * buttons the shared tab list draws elsewhere: the selected one in black over
- * a red rule, the rest grey, and no fill or outline on either. The overrides
- * live here rather than on the tab list so that the search page and the other
- * channels keep the buttons they already have.
- */
-const TopicTabsRow = styled.div<{ dividesFilters: boolean }>(
-  ({ theme, dividesFilters }) => ({
-    display: "flex",
-    alignItems: "flex-start",
-    width: "100%",
-    /* The rule separates the tabs from the filters applied below them, so it is
-     drawn only when there are some. With none, the design leaves the selected
-     tab's own red rule as the only line on the row. */
-    borderBottom: dividesFilters
-      ? `1px solid ${theme.custom.colors.lightGray2}`
-      : "none",
-    "> :last-child": {
-      marginLeft: "auto",
-    },
-    ".MuiTabs-flexContainer": {
-      gap: "40px",
-    },
-    '[role="tab"]': {
-      ...theme.typography.subtitle2,
-      minWidth: 0,
-      padding: "16px 8px",
-      borderRadius: 0,
-      backgroundColor: "transparent",
-      color: theme.custom.colors.silverGrayDark,
-      /* The rule the selected tab carries, kept on every tab at no width so
-       that selecting one does not move the row. */
-      borderBottom: "2px solid transparent",
-      ":hover": {
-        backgroundColor: "transparent",
-        color: theme.custom.colors.darkGray2,
-      },
-    },
-    /* Its own key rather than nested under the one above: the shared tab list
-     fills the selected tab white from the button's own class, and only a
-     selector naming both the row and the state outweighs it. */
-    '[role="tab"][aria-selected="true"]': {
-      backgroundColor: "transparent",
-      color: theme.custom.colors.black,
-      borderBottomColor: theme.custom.colors.lightRed,
-    },
-  }),
-)
-
 const MobileFilter = styled("div", {
   shouldForwardProp: (prop) => prop !== "cards",
 })<{ cards: boolean }>(({ theme, cards }) => ({
+  // Contains the floated Sort, which wraps below Filter on very narrow
+  // screens and would otherwise squeeze the first result beside it.
+  display: "flow-root",
   [theme.breakpoints.up("md")]: {
     display: "none",
   },
   color: theme.custom.colors.darkGray2,
   marginTop: "20px",
-  marginBottom: "16px",
+  marginBottom: "24px",
   /**
    * The cards design puts Filter and Sort on one row, a control at either
    * end. The other layouts float Sort to the right of the same block, which
@@ -740,9 +790,9 @@ const SORT_OPTIONS = [
   },
 ]
 
-const searchModeDropdownOptions = Object.entries(
-  SearchModeEnumDescriptions,
-).map(([label, value]) => ({ label, value }))
+const searchModeDropdownOptions = Object.values(SearchModeEnum).map(
+  (value) => ({ label: value, value }),
+)
 
 export interface SearchDisplayProps {
   page: number
@@ -790,8 +840,8 @@ export interface SearchDisplayProps {
    */
   drawerSearchSlot?: React.ReactNode
   /**
-   * The search box and facets, drawn at the top of the card this renders for
-   * the cards layout. The caller owns the search term, so it builds the bar
+   * The search box and facets, drawn in the search card this renders for the
+   * cards layout. The caller owns the search term, so it builds the bar
    * and hands it over rather than this reaching back for the state -- and
    * takes the counts back the other way, since the search that produces them
    * is run here.
@@ -955,21 +1005,9 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
     setMobileDrawerOpen(newOpen)
   }
 
-  /**
-   * The facet setters arrive already reporting what they change -- a page
-   * wraps them once and hands the same pair to every control it draws, so a
-   * second filter bar beside these facets reports the same way they do. The
-   * two below stay here: they have no second caller, and `setSearchParams`
-   * takes a name this component supplies rather than one the page knows.
-   */
-  const { captureFilterEvent } = useTrackedFilterSetters({
-    setParamValue,
-    toggleParamValue,
-  })
-
   const clearAllFacets = () => {
     actuallyClearAllFacets()
-    captureFilterEvent("clear_all")
+    analytics.searchFilterChanged({ control: "clear_all" })
   }
 
   const setSearchParams = (
@@ -977,7 +1015,7 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
     value: URLSearchParams | ((prev: URLSearchParams) => URLSearchParams),
   ) => {
     actuallySetSearchParams(value)
-    captureFilterEvent(name)
+    analytics.searchFilterChanged({ control: name })
   }
 
   // Kept in the list rather than removed, so a sortby that arrives in the URL
@@ -1238,8 +1276,8 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
     facetsBeforeTypeChoice.length,
   )
   const aggregations = displayData?.metadata.aggregations ?? {}
-  /* What the chip row will draw, which also decides whether the tabs above it
-     carry a rule -- see `TopicTabsRow`. */
+  /* What the chip row draws, which is also what there is for the empty
+     state's button to clear -- read from one place so the two agree. */
   const appliedFilters = selectedFilters(facetManifest, requestParams)
   const availableFacets = (manifest: FacetManifest) => (
     <AvailableFacets
@@ -1293,12 +1331,13 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
           <Grid
             component="section"
             size={{ xs: 12, md: resultsLayout === "cards" ? 12 : 9 }}
-            sx={{
+            sx={(theme) => ({
               display: "flex",
               flexDirection: "column",
-              /* The cards design sets its grid 40px below the card it filters
-                 from. Every other layout keeps the 16px it had. */
-              gap: resultsLayout === "cards" ? "40px" : "16px",
+              /* The cards design spaces the banner, the search card, the tabs
+                 and the results grid 24px apart. Every other layout keeps the
+                 16px it had. */
+              gap: resultsLayout === "cards" ? "24px" : "16px",
               /**
                * This column holds its own contents off the hero above it, and
                * spaces them from each other, so whatever happens to come first
@@ -1313,11 +1352,23 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
                */
               ...(resultsLayout === "cards"
                 ? {
-                    paddingTop: "40px",
+                    paddingTop: "48px",
                     [`.${BANNER_CLASS}`]: { marginTop: 0, marginBottom: 0 },
+                    /**
+                     * The panel the results sit in adds nothing on top, so the
+                     * column's own 24px is the whole of the space between the
+                     * tabs and the grid, as the design has it.
+                     *
+                     * Above `md` only, because below it the panel leads with
+                     * the Filter button rather than the grid, and that holds
+                     * itself off what is above it already.
+                     */
+                    [theme.breakpoints.up("md")]: {
+                      ".MuiTabPanel-root": { paddingTop: 0 },
+                    },
                   }
                 : {}),
-            }}
+            })}
           >
             <VisuallyHidden
               as={resultsHeadingEl}
@@ -1338,35 +1389,40 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
             </VisuallyHidden>
             <UniversalAIBanner searchParams={searchParams} />
             {resultsLayout === "cards" ? (
-              <TopicSearchCard>
-                {filterBarSlot?.(
-                  displayData ? withAvailableValues(aggregations) : undefined,
-                )}
-                <TopicTabsRow dividesFilters={appliedFilters.length > 0}>
+              <>
+                <TopicSearchCard filtered={appliedFilters.length > 0}>
+                  {filterBarSlot?.(
+                    displayData ? withAvailableValues(aggregations) : undefined,
+                  )}
+                  <SelectedFilters
+                    facetManifest={facetManifest}
+                    params={requestParams}
+                    onRemove={(name, value) => {
+                      toggleParamValue(name, value, false)
+                      setPage(1)
+                    }}
+                    onClearAll={() => {
+                      clearAllFacets()
+                      setPage(1)
+                    }}
+                    /* The row unmounts with the last filter, so focus moves to
+                       the results it was describing. */
+                    onEmpty={focusResultsHeading}
+                  />
+                </TopicSearchCard>
+                <TopicTabsRow>
                   <StyledResourceTabs
                     setSearchParams={setSearchParams}
                     tabs={tabs}
                     aggregations={displayData?.metadata.aggregations}
                     onTabChange={() => setPage(1)}
+                    bareCounts
                   />
-                  <DesktopSortContainer>{sortDropdown}</DesktopSortContainer>
+                  <DesktopSortContainer cards={resultsLayout === "cards"}>
+                    {sortDropdown}
+                  </DesktopSortContainer>
                 </TopicTabsRow>
-                <SelectedFilters
-                  facetManifest={facetManifest}
-                  params={requestParams}
-                  onRemove={(name, value) => {
-                    toggleParamValue(name, value, false)
-                    setPage(1)
-                  }}
-                  onClearAll={() => {
-                    clearAllFacets()
-                    setPage(1)
-                  }}
-                  /* The row unmounts with the last filter, so focus moves to
-                     the results it was describing. */
-                  onEmpty={focusResultsHeading}
-                />
-              </TopicSearchCard>
+              </>
             ) : (
               <Stack direction="row" justifyContent="space-between">
                 <StyledResourceTabs
@@ -1375,11 +1431,15 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
                   aggregations={displayData?.metadata.aggregations}
                   onTabChange={() => setPage(1)}
                 />
-                <DesktopSortContainer>{sortDropdown}</DesktopSortContainer>
+                {/* Never the cards layout: this is the branch it is not. */}
+                <DesktopSortContainer cards={false}>
+                  {sortDropdown}
+                </DesktopSortContainer>
               </Stack>
             )}
             <AiSearchOverview
               searchParams={searchParams}
+              constantSearchParams={constantSearchParams}
               onDismissed={focusResultsHeading}
             />
             <ResourceTypeGroupTabs.TabPanels tabs={tabs}>
@@ -1466,7 +1526,7 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
                         ))}
                     </CardGrid>
                   ) : (
-                    <PlainList itemSpacing={1.5}>
+                    <ResultsList>
                       {Array(PAGE_SIZE)
                         .fill(null)
                         .map((a, index) => (
@@ -1478,7 +1538,7 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
                             />
                           </li>
                         ))}
-                    </PlainList>
+                    </ResultsList>
                   )
                 ) : displayData && (displayData.results?.length ?? 0) > 0 ? (
                   resultsLayout === "cards" ? (
@@ -1493,7 +1553,7 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
                       ))}
                     </CardGrid>
                   ) : (
-                    <PlainList itemSpacing={1.5}>
+                    <ResultsList>
                       {displayData.results.map((resource: LearningResource) => (
                         <li key={resource.id}>
                           <ResourceCard
@@ -1503,8 +1563,17 @@ const SearchDisplay: React.FC<SearchDisplayProps> = ({
                           />
                         </li>
                       ))}
-                    </PlainList>
+                    </ResultsList>
                   )
+                ) : resultsLayout === "cards" ? (
+                  <NoResults
+                    noun={activeTab.emptyNoun ?? "results"}
+                    canClearFilters={appliedFilters.length > 0}
+                    onClearFilters={() => {
+                      clearAllFacets()
+                      setPage(1)
+                    }}
+                  />
                 ) : (
                   <NoneFound>No results found for your query.</NoneFound>
                 )}

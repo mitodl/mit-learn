@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Optional
 from django.conf import settings
 from django.contrib.postgres.expressions import ArraySubquery
 from django.contrib.postgres.fields import ArrayField
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import (
     CharField,
@@ -16,8 +17,9 @@ from django.db.models import (
     OuterRef,
     Prefetch,
     Q,
+    Subquery,
 )
-from django.db.models.functions import Lower
+from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
 from learning_resources import constants
@@ -535,6 +537,9 @@ class LearningResource(TimestampedModel):
         "self", through="LearningResourceRelationship", symmetrical=False, blank=True
     )
     etl_source = models.CharField(max_length=12, default="")
+    # Hash of the transformed source data last loaded by a warehouse sync that
+    # skips unchanged rows. Any other load clears it.
+    etl_checksum = models.CharField(max_length=32, null=True, blank=True)  # noqa: DJ001
     professional = models.BooleanField(default=False)
     next_start_date = models.DateTimeField(null=True, blank=True, db_index=True)
     prices = ArrayField(
@@ -1150,6 +1155,18 @@ class ContentFileQuerySet(TimestampedModelQuerySet):
         """Content files a learner cannot currently see: the complement of visible()"""
         return self.filter(Q(published=False) | Q(release_date__gt=now or now_in_utc()))
 
+    def matching_youtube_videos(self, youtube_ids):
+        """
+        Content files that match these youtube ids: visible ones on a published
+        run. A video on two pages of a course has two, so these sort newest
+        first and a dict built by youtube_id keeps the lowest id, a stable match.
+        """
+        return (
+            self.filter(youtube_id__in=youtube_ids, run__published=True)
+            .visible()
+            .order_by("-id")
+        )
+
     def for_serialization(self):
         """Return a queryset ready for serialization"""
         return self.select_related(
@@ -1373,12 +1390,36 @@ class ContentFile(TimestampedModel):
         ]
 
 
+class UnitQuerySet(TimestampedModelQuerySet):
+    """QuerySet for Unit"""
+
+    def with_content_file_count(self):
+        """
+        Annotate content_file_count with the number of content files in each
+        unit. A subquery, so a page of units counts only its own rows.
+        """
+        counts = (
+            UnitContentFile.objects.filter(unit=OuterRef("pk"))
+            .order_by()
+            .values("unit")
+            .annotate(count=Count("pk"))
+            .values("count")
+        )
+        return self.annotate(
+            content_file_count=Coalesce(
+                Subquery(counts, output_field=models.IntegerField()), 0
+            )
+        )
+
+
 class Unit(TimestampedModel):
     """
     A group of a run's content files: an ordered step from the course structure
     (edX sequential, OCW week or lecture), the course-wide context, or an
     unordered bin of leftover files.
     """
+
+    objects = UnitQuerySet.as_manager()
 
     class Kind(models.TextChoices):
         # an ordered step derived from the course structure
@@ -1408,6 +1449,10 @@ class Unit(TimestampedModel):
             models.UniqueConstraint(
                 fields=["run", "external_id"], name="unique_unit_per_run"
             )
+        ]
+        # the units API lists units in this order
+        indexes = [
+            models.Index(fields=["run", "position", "id"], name="unit_run_position_idx")
         ]
 
     def __str__(self):
@@ -1456,8 +1501,14 @@ class ResourceProfileConfiguration(TimestampedModel):
     """
 
     class Stage(models.TextChoices):
+        # claims about the course as a whole, from the context unit
+        CONTEXT = "context", "Context"
         # claims about one unit or bin
         UNIT = "unit", "Unit"
+        # claims about a unit that was split into parts, from its parts' claims
+        UNIT_MERGE = "unit_merge", "Unit merge"
+        # claims about the course as a whole, from its units' and context's claims
+        RUN = "run", "Run"
 
     stage = models.CharField(max_length=16, choices=Stage.choices, unique=True)
     llm_model = models.CharField(
@@ -1496,7 +1547,17 @@ class ResourceProfileConfiguration(TimestampedModel):
     )
     input_token_budget = models.PositiveIntegerField(
         default=100000,
-        help_text="Most file text one call may read. A unit over it is skipped.",
+        help_text="Most file text one call may read. A unit over it is split"
+        " into parts that are extracted separately and then merged; a context"
+        " unit over it is skipped. For the unit merge stage, the most tokens a"
+        " merge call may take; a unit whose merge call is over it fails, and"
+        " its run's claims wait for it.",
+    )
+    max_parts = models.PositiveIntegerField(
+        default=10,
+        help_text="Most parts a unit over the input budget may be split into;"
+        " each part is a call of its own. A unit that would need more is"
+        " skipped. 1 turns splitting off. Only the unit stage uses it.",
     )
 
     def __str__(self):
@@ -1506,18 +1567,16 @@ class ResourceProfileConfiguration(TimestampedModel):
 class ClaimExtraction(TimestampedModel):
     """
     The validated output of one resource profile LLM call, keyed by its inputs.
-
-    Rows are a cache: before a call, its key is computed from the text of the
-    files it reads, and a row with that key is used instead of calling again.
-    The prompt and model aren't in the key, so changing them leaves rows as
-    they are until they are regenerated with overwrite.
-    Units with identical files in different runs share a row, so `unit` is the
-    unit the row was first produced for.
     """
 
     class Level(models.TextChoices):
         # a unit, bin or context unit
         UNIT = "unit", "Unit"
+        # one part of a unit too large for one call; the unit's own row merges
+        # its parts
+        UNIT_PART = "unit_part", "Unit part"
+        # a run, from its units' and context unit's extractions
+        RUN = "run", "Run"
 
     # sha256 of the stage's inputs
     key = models.CharField(max_length=64, unique=True)
@@ -1535,9 +1594,166 @@ class ClaimExtraction(TimestampedModel):
         on_delete=models.SET_NULL,
         related_name="claim_extractions",
     )
+    # unit_part level: the part's index within the unit, from 1
+    part = models.PositiveIntegerField(null=True, blank=True)
+    # what a run-level extraction was produced for; unit-level ones use `unit`
+    run = models.ForeignKey(
+        LearningResourceRun,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="claim_extractions",
+    )
+    published = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.level} {self.extractor_version} {self.key[:12]}"
+
+
+class RunProfile(TimestampedModel):
+    """
+    The published profile of a resource's best run, loaded from its claim
+    extractions for querying.
+
+    It copies everything it shows, so it outlives the extractions it was
+    loaded from, which are replaced and deleted as claims are regenerated.
+    """
+
+    class Status(models.TextChoices):
+        BUILDING = "building", "Building"
+        READY = "ready", "Ready"
+        # a rebuild of an out-of-date profile failed: it keeps its last claims
+        # until a rebuild succeeds
+        STALE = "stale", "Stale"
+        FAILED = "failed", "Failed"
+
+    run = models.ForeignKey(
+        LearningResourceRun, related_name="profiles", on_delete=models.CASCADE
+    )
+    # the run-level extraction the profile was loaded from
+    run_extraction = models.ForeignKey(
+        ClaimExtraction,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="profiles",
+    )
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.BUILDING
+    )
+    # counts of the rows that deleting or unpublishing content files or units
+    # can invalidate, as of the build; a mismatch means it must be rebuilt
+    invalidation_counts = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run"], name="unique_profile_per_run")
+        ]
+
+    def __str__(self):
+        return f"RunProfile for {self.run_id}: {self.status}"
+
+
+class ProfileClaim(models.Model):
+    """
+    One claim of a run profile: a unit's claim, a context claim, or an item of
+    the run extraction (its summary, an audience, main topic, learning outcome,
+    inferred preparation or coverage limitation), which cites the unit and
+    context claims it rests on
+    """
+
+    class Level(models.TextChoices):
+        UNIT = "unit", "Unit"
+        RUN = "run", "Run"
+
+    class Kind(models.TextChoices):
+        CONCEPT = "concept", "Concept"
+        SKILL = "skill", "Skill"
+        ASSUMED = "assumed", "Assumed knowledge"
+        ASSESSMENT = "assessment", "Assessment expectation"
+        # the context unit's claims
+        CONTEXT = "context", "Context"
+        # the run extraction's items
+        SUMMARY = "summary", "Summary"
+        AUDIENCE = "audience", "Audience"
+        TOPIC = "topic", "Main topic"
+        OUTCOME = "outcome", "Learning outcome"
+        PREPARATION = "preparation", "Inferred preparation"
+        LIMITATION = "limitation", "Coverage limitation"
+
+    profile = models.ForeignKey(
+        RunProfile, related_name="claims", on_delete=models.CASCADE
+    )
+    # stable across rebuilds while the extraction and unit are unchanged:
+    # "u:91be07aa13cd:4211:a4" (extraction key, unit id, claim id), or
+    # "r:91be07aa13cd:summary:0" for a run claim
+    uid = models.CharField(max_length=64)
+    # the id the run step cites it by: "U03:a4", "ctx:prereq:0"; run claims
+    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0"
+    display_id = models.CharField(max_length=32)
+    level = models.CharField(max_length=16, choices=Level.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    label = models.CharField(max_length=512)
+    description = models.TextField()
+    unit = models.ForeignKey(
+        Unit,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="profile_claims",
+    )
+    # the extraction the claim was loaded from
+    extraction = models.ForeignKey(
+        ClaimExtraction,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="profile_claims",
+    )
+    # run claim -> the unit and context claims it rests on
+    cited_claims = models.ManyToManyField(
+        "self", symmetrical=False, blank=True, related_name="cited_by"
+    )
+    # run claim -> the units it names: a topic's units, where a preparation
+    # item is first needed and taught, a unit a limitation cites
+    cited_units = models.ManyToManyField(
+        Unit, related_name="citing_profile_claims", blank=True
+    )
+    # kind-specific fields (teaching_status, how_used, tests_concept_labels, ...)
+    data = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "uid"], name="unique_claim_uid_per_profile"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.display_id} [{self.kind}] {self.label}"
+
+
+class ClaimEvidence(models.Model):
+    """A passage of a content file quoted as evidence for a claim"""
+
+    claim = models.ForeignKey(
+        ProfileClaim, related_name="evidence", on_delete=models.CASCADE
+    )
+    content_file = models.ForeignKey(
+        ContentFile, related_name="claim_evidence", on_delete=models.CASCADE
+    )
+    # the content version the span refers to
+    content_checksum = models.CharField(max_length=32, blank=True)
+    passage = models.TextField()
+    # [hh:mm:ss], p.N, or section heading
+    locator = models.CharField(max_length=64, blank=True)
+    # exact | fuzzy | unverified | unknown_source, see profiles.verification
+    verified = models.CharField(max_length=16)
+    span_start = models.PositiveIntegerField(null=True, blank=True)
+    span_end = models.PositiveIntegerField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.claim_id} <- {self.content_file_id}: {self.passage[:40]}"
 
 
 class UserList(TimestampedModel):
@@ -1759,6 +1975,70 @@ class Video(LearningResourceDetailModel):
 
     def __str__(self):
         return f"Video: {self.id} - {self.learning_resource.readable_id}"
+
+
+class PracticeProblemQuerySet(LearningResourceDetailQuerySet):
+    """QuerySet for PracticeProblem"""
+
+    def for_serialization(self):
+        """Return queryset for serialization"""
+        return self.select_related("content_file__run__learning_resource")
+
+
+class PracticeProblem(LearningResourceDetailModel):
+    """
+    A problem read from a converted PDF (a problem set or exam), shown as its
+    own "Practice & Assignment" learning material
+    """
+
+    objects = PracticeProblemQuerySet.as_manager()
+
+    learning_resource = models.OneToOneField(
+        LearningResource,
+        related_name="practice_problem",
+        on_delete=models.CASCADE,
+    )
+    content_file = models.ForeignKey(
+        "ContentFile",
+        related_name="practice_problems",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        help_text="The PDF the problem was read from",
+    )
+    node_id = models.CharField(
+        max_length=64, help_text="The problem's node in the PDF's structure"
+    )
+    number = models.CharField(max_length=64, blank=True, default="")
+    document_title = models.CharField(
+        max_length=256,
+        blank=True,
+        default="",
+        help_text="The title of the PDF the problem is from",
+    )
+    statement = models.TextField(
+        blank=True, default="", help_text="The problem's stem as markdown"
+    )
+    context = models.TextField(
+        blank=True,
+        default="",
+        help_text=(
+            "Material outside the problem that it cites (shared setup, "
+            "constants, an earlier problem) as markdown"
+        ),
+    )
+    parts = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Its parts, as [{"label": "a", "body": markdown}]',
+    )
+    solution = models.TextField(blank=True, default="")
+    pages = ArrayField(models.PositiveIntegerField(), default=list, blank=True)
+    topics = ArrayField(models.CharField(max_length=256), default=list, blank=True)
+    points = models.CharField(max_length=64, blank=True, default="")
+
+    def __str__(self):
+        return f"Practice problem: {self.id} - {self.learning_resource.readable_id}"
 
 
 class VideoPlaylistQuerySet(LearningResourceDetailQuerySet):
@@ -2064,6 +2344,14 @@ class ETLSourceOwnership(TimestampedModel):
     owner = models.CharField(
         max_length=16, choices=Pipeline.choices, default=Pipeline.LEGACY
     )
+    shadow = models.CharField(
+        max_length=16,
+        # every pipeline but legacy, which has no single entry point to wrap
+        choices=Pipeline.choices[1:],
+        blank=True,
+        default="",
+        help_text="Pipeline that runs for this pair as a reported dry run",
+    )
 
     class Meta:
         unique_together = ("etl_source", "resource_type")
@@ -2072,3 +2360,53 @@ class ETLSourceOwnership(TimestampedModel):
 
     def __str__(self):
         return f"{self.etl_source}/{self.resource_type}: {self.owner}"
+
+    def clean(self):
+        """
+        Reject a shadow that is also the owner, which would write, not shadow,
+        and a shadow of a pair that pipeline's shadow run does not compare,
+        which would report nothing.
+        """
+        super().clean()
+        if self.shadow and self.shadow == self.owner:
+            raise ValidationError(
+                {"shadow": "The shadow pipeline must differ from the owner."}
+            )
+        if self.shadow and not constants.shadow_compares(
+            self.etl_source, self.resource_type, self.shadow
+        ):
+            raise ValidationError(
+                {
+                    "shadow": (
+                        f"A {self.shadow} shadow run does not compare "
+                        f"{self.etl_source} {self.resource_type} resources yet."
+                    )
+                }
+            )
+
+
+class ETLShadowRun(TimestampedModel):
+    """
+    What one shadow run of a pipeline would have changed for an
+    (etl_source, resource_type) pair. See learning_resources/etl/shadow.py.
+    """
+
+    etl_source = models.CharField(max_length=32)
+    resource_type = models.CharField(max_length=32)
+    pipeline = models.CharField(
+        max_length=16, choices=ETLSourceOwnership.Pipeline.choices
+    )
+    counts = models.JSONField(default=dict)
+    details = models.JSONField(default=dict)
+    error = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_on"]
+        indexes = [models.Index(fields=["etl_source", "resource_type", "pipeline"])]
+        verbose_name = "ETL shadow run"
+
+    def __str__(self):
+        return (
+            f"{self.pipeline} shadow of {self.etl_source}/{self.resource_type} "
+            f"at {self.created_on:%Y-%m-%d %H:%M}"
+        )

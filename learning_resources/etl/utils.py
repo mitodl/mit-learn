@@ -14,7 +14,7 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
-from hashlib import md5
+from hashlib import md5, sha256
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,6 +25,10 @@ import rapidjson
 import requests
 from defusedxml import DefusedXmlException, ElementTree
 from django.conf import settings
+from django.core.files import File
+from django.core.files.storage import default_storage
+from django.db.models import Q, TextField
+from django.db.models.functions import Cast
 from django.utils.dateparse import parse_duration
 from django.utils.text import slugify
 from PIL import Image
@@ -38,6 +42,7 @@ from learning_resources.constants import (
     CONTENT_TYPE_VIDEO,
     CURRENCY_USD,
     DEPARTMENTS,
+    OCW_PLAYLIST_VIDEO_THRESHOLD,
     VALID_TEXT_FILE_TYPES,
     LearningResourceDelivery,
     LevelType,
@@ -65,6 +70,7 @@ from learning_resources.models import (
     LearningResourceRun,
     LearningResourceTopic,
     LearningResourceTopicMapping,
+    PracticeProblem,
     TutorProblemFile,
 )
 from main.utils import now_in_utc
@@ -358,6 +364,10 @@ def documents_from_olx(archive: OlxArchive) -> Generator[tuple, None, None]:
                 "archive_checksum": archive_checksum,
                 "file_extension": extension_lower,
                 "source_path": f"{rel_dir}/{path.name}",
+                # where the file is on disk; source_path is not always
+                # relative to the root the archive was read from
+                "file_path": str(path),
+                "path": path,
             },
         )
 
@@ -446,11 +456,15 @@ def get_url_from_module_id(
         return None
 
 
-def _should_reprocess(existing_record, metadata: dict, overwrite) -> bool:
+def _should_reprocess(
+    existing_record, metadata: dict, overwrite, *, ocr_pdfs=False
+) -> bool:
     """Determine if content needs to be reprocessed."""
     if not existing_record:
         return True
     if overwrite:
+        return True
+    if ocr_pdfs and metadata.get("file_extension") == ".pdf":
         return True
     return existing_record.archive_checksum != metadata.get("archive_checksum")
 
@@ -486,16 +500,77 @@ def pdf_is_valid(pdf_path: Path) -> bool:
     return False
 
 
-def _extract_content_with_ocr(file_path: Path, is_tutor_problem) -> dict | None:
-    """Extract content from PDF using OCR. Returns None if skipped."""
+def _extract_content_with_ocr(
+    file_path: Path, is_tutor_problem, figure_folder: str | None = None
+) -> dict | None:
+    """
+    Extract content from PDF using OCR. Returns None if skipped. Figures are
+    saved to figure_folder in the default storage, if given.
+    """
 
-    page_count = len(PdfReader(file_path).pages)
-    if page_count > settings.OCR_PDF_MAX_PAGE_THRESHOLD and not is_tutor_problem:
+    # a threshold of 0 means no page limit
+    max_pages = settings.OCR_PDF_MAX_PAGE_THRESHOLD
+    if (
+        max_pages
+        and not is_tutor_problem
+        and len(PdfReader(file_path).pages) > max_pages
+    ):
         return None
     return {
-        "content": _pdf_to_markdown(file_path),
+        "content": _pdf_to_markdown(file_path, figure_folder),
         "content_title": "",
     }
+
+
+def extract_pdf_bytes_with_ocr(
+    pdf_bytes: bytes, key: str | None = None, version: str | None = None
+) -> dict | None:
+    """
+    Extract the text of an in-memory PDF with LLM OCR. With the key of its
+    ContentFile, its figures are saved to the default storage (see
+    _figure_folder), in a folder for this version of the file.
+
+    Args:
+        pdf_bytes (bytes): the PDF
+        key (str): the key of the PDF's ContentFile
+        version (str): what changes when the PDF does, such as its S3 ETag
+
+    Returns:
+        dict: {"content": markdown}, or None if OCR is off, the PDF is invalid
+        or over OCR_PDF_MAX_PAGE_THRESHOLD pages, or OCR fails or returns nothing
+    """
+    if not settings.OCR_MODEL or not pdf_bytes:
+        return None
+    with TemporaryDirectory() as tempdir:
+        pdf_path = Path(tempdir, "document.pdf")
+        pdf_path.write_bytes(pdf_bytes)
+        if not pdf_is_valid(pdf_path):
+            return None
+        figure_folder = _figure_folder(key, {"archive_checksum": version})
+        try:
+            content_dict = _extract_content_with_ocr(
+                pdf_path, is_tutor_problem=False, figure_folder=figure_folder
+            )
+        except Exception:
+            log.warning("OCR extraction failed for in-memory PDF", exc_info=True)
+            return None
+    if not content_dict or not (content_dict.get("content") or "").strip():
+        return None
+    if figure_folder:
+        _delete_unlinked_figure_versions(figure_folder)
+    return {"content": content_dict["content"]}
+
+
+def _figure_folder(key: str, metadata: dict) -> str | None:
+    """
+    Storage folder for the figures of a file's current version:
+    <OCR_FIGURES_STORAGE_PREFIX>/<hash of its key>/<its archive checksum>
+    """
+    if not settings.OCR_SAVE_FIGURES or not key:
+        return None
+    file_folder = sha256(key.encode()).hexdigest()[:32]
+    version = metadata.get("archive_checksum") or "latest"
+    return f"{settings.OCR_FIGURES_STORAGE_PREFIX}/{file_folder}/{version}"
 
 
 def _extract_content_with_tika(
@@ -547,19 +622,36 @@ def _extract_content(  # noqa: PLR0913
 
     source_path = metadata.get("source_path")
     file_extension = metadata.get("file_extension")
-    file_path = Path(olx_path) / Path(source_path)
-    if file_extension == ".pdf" and file_path.is_file() and not pdf_is_valid(file_path):
+    file_path = (
+        Path(metadata["file_path"])
+        if metadata.get("file_path")
+        else Path(olx_path) / Path(source_path)
+    )
+    if (
+        use_ocr
+        and file_extension == ".pdf"
+        and file_path.is_file()
+        and not pdf_is_valid(file_path)
+    ):
         msg = f"Invalid PDF {file_path}"
         raise InvalidPDFError(msg)
     if _should_use_ocr(
         file_extension=file_extension, file_path=file_path, use_ocr=use_ocr
     ):
+        # tutor solutions are access-controlled and stored figures are public, so
+        # their figures stay placeholders
+        figure_folder = None if is_tutor_problem else _figure_folder(key, metadata)
         try:
-            content_dict = _extract_content_with_ocr(file_path, is_tutor_problem)
+            content_dict = _extract_content_with_ocr(
+                file_path, is_tutor_problem, figure_folder=figure_folder
+            )
         except Exception:  # noqa: BLE001
             log.warning("OCR extraction failed for %s, falling back to tika", file_path)
             content_dict = None
-        if content_dict:
+        # a blank OCR result falls through to tika rather than blanking the text
+        if content_dict and (content_dict.get("content") or "").strip():
+            if figure_folder:
+                _delete_unlinked_figure_versions(figure_folder)
             return content_dict
 
     content_dict = _extract_content_with_tika(
@@ -677,7 +769,6 @@ def _build_result(  # noqa: PLR0913, PLR0917
 ) -> dict:
     """Build the final result dictionary."""
     source_path = metadata.get("source_path")
-    edx_module_id = get_edx_module_id(source_path, run)
     data = {
         "key": key,
         "published": True,
@@ -686,17 +777,27 @@ def _build_result(  # noqa: PLR0913, PLR0917
         "archive_checksum": metadata.get("archive_checksum"),
         "file_extension": metadata.get("file_extension"),
         "source_path": source_path,
-        "edx_module_id": edx_module_id,
-        "url": get_url_from_module_id(edx_module_id, run, video_srt_metadata),
+        "edx_module_id": key,
+        "url": get_url_from_module_id(key, run, video_srt_metadata),
         **content_dict,
     }
+    # a transcript's language, as its video declares it; a code too long for
+    # the column would fail the row's save, so it is None like a missing one.
+    # Always set: the row is updated from these defaults, so a key left out
+    # would keep the language of an earlier load.
+    language = (video_srt_metadata or {}).get(key, {}).get("language")
+    data["content_language"] = (
+        language
+        if language and len(language) <= get_max_contentfile_length("content_language")
+        else None
+    )
 
     # resolve the title priority: metadata title > extracted title > derived title
     data["title"] = content_dict.get("content_title") or get_title_for_content(
         content_dict.get("content"),
         olx_path,
         source_path,
-        edx_module_id,
+        key,
         video_srt_metadata,
     )
     return data
@@ -724,6 +825,22 @@ def reconcile_release_dates(
     return hidden
 
 
+def hide_unreleased_files(
+    run: LearningResourceRun, key_dates: dict[str, datetime | None]
+) -> None:
+    """
+    Set release_date on the run's rows from key_dates, before a load. The reindex
+    after loading never runs if the load fails, so drop newly hidden rows from
+    the indexes now.
+    """
+    if reconcile_release_dates(run, key_dates):
+        from learning_resources_search import tasks as search_tasks
+        from vector_search import tasks as vector_tasks
+
+        search_tasks.deindex_run_content_files.delay(run.id, unpublished_only=True)
+        vector_tasks.remove_unpublished_run_content_files.delay(run.id)
+
+
 def process_olx_path(  # noqa: PLR0913
     olx_path: str,
     run: LearningResourceRun,
@@ -732,8 +849,10 @@ def process_olx_path(  # noqa: PLR0913
     valid_file_types: list[str] | None = None,
     is_tutor_problem_file_import=False,
     use_ocr=False,
+    ocr_pdfs=False,
     failed_source_paths: list | None = None,
     archive: OlxArchive | None = None,
+    failed_keys: list | None = None,
 ) -> Generator[dict, None, None]:
     """
     Process OLX path and yield content dictionaries. Rows are dated from the
@@ -742,9 +861,13 @@ def process_olx_path(  # noqa: PLR0913
     failed_source_paths is a caller-owned list appended to in place with the
     source_path of each file whose processing raises; it is only complete once
     the generator is fully exhausted. A file Tika yields nothing for is not a
-    failure. archive is the OlxArchive of olx_path, if the caller has one to
+    failure. failed_keys, likewise, gets each such file's ContentFile key.
+    archive is the OlxArchive of olx_path, if the caller has one to
     share; the file types it reads are then the ones ingested, and a different
     valid_file_types raises ValueError.
+
+    ocr_pdfs re-extracts every PDF with LLM OCR, whether or not it changed;
+    other files are reprocessed only as overwrite says.
     """
     if archive is None:
         archive = OlxArchive(
@@ -757,30 +880,31 @@ def process_olx_path(  # noqa: PLR0913
         raise ValueError(msg)
     video_srt_metadata = archive.video_metadata(run)
     key_dates = archive.key_dates(run)
-    if not is_tutor_problem_file_import and reconcile_release_dates(run, key_dates):
-        from learning_resources_search import tasks as search_tasks
-        from vector_search import tasks as vector_tasks
-
-        # the reindex after loading never runs if the load fails, so drop
-        # newly hidden rows from the indexes now
-        search_tasks.deindex_run_content_files.delay(run.id, unpublished_only=True)
-        vector_tasks.remove_unpublished_run_content_files.delay(run.id)
+    if not is_tutor_problem_file_import:
+        hide_unreleased_files(run, key_dates)
 
     for document, metadata in documents_from_olx(archive):
         source_path = metadata.get("source_path")
-        key = get_edx_module_id(source_path, run)
+        # only an OLX tree's paths can be keyed from where they sit in it
+        key = (
+            archive.key(metadata["path"], run)
+            if archive.is_olx
+            else get_edx_module_id(source_path, run)
+        )
         try:
             existing_record = _get_existing_record(
                 source_path, key, run, is_tutor_problem_file_import
             )
 
-            if _should_reprocess(existing_record, metadata, overwrite):
+            if _should_reprocess(
+                existing_record, metadata, overwrite, ocr_pdfs=ocr_pdfs
+            ):
                 content_dict = _extract_content(
                     document,
                     metadata,
                     olx_path,
                     key,
-                    use_ocr=use_ocr,
+                    use_ocr=use_ocr or ocr_pdfs,
                     is_tutor_problem=is_tutor_problem_file_import,
                 )
                 if content_dict is None:
@@ -800,6 +924,8 @@ def process_olx_path(  # noqa: PLR0913
             )
             if failed_source_paths is not None:
                 failed_source_paths.append(source_path)
+            if failed_keys is not None:
+                failed_keys.append(key)
             continue
 
         yield _build_result(
@@ -842,6 +968,7 @@ def transform_content_files(
     *,
     overwrite: bool,
     failed_keys: list | None = None,
+    ocr_pdfs: bool = False,
 ) -> Generator[dict, None, None]:
     """
     Pass content to tika, then return JSON document with transformed content inside it
@@ -852,22 +979,19 @@ def transform_content_files(
         failed_keys (list): caller-owned list extended in place with the
             ContentFile keys of files whose extraction failed; valid only once
             the generator is fully exhausted
+        ocr_pdfs (bool): re-extract every PDF with LLM OCR, even unchanged ones
 
     Yields:
         dict: content from file
     """
-    failed_source_paths = []
     yield from process_olx_path(
         str(archive.root),
         run,
         overwrite=overwrite,
-        failed_source_paths=failed_source_paths,
+        ocr_pdfs=ocr_pdfs,
         archive=archive,
+        failed_keys=failed_keys,
     )
-    if failed_keys is not None:
-        failed_keys.extend(
-            get_edx_module_id(source_path, run) for source_path in failed_source_paths
-        )
 
 
 def course_units_from_archive(
@@ -900,7 +1024,6 @@ def get_s3_prefix_for_source(etl_source: str) -> str:
         str: The S3 prefix
     """
     prefix_mapping = {
-        ETLSource.mit_edx.name: settings.EDX_COURSE_BUCKET_PREFIX,
         ETLSource.xpro.name: settings.XPRO_COURSE_BUCKET_PREFIX,
         ETLSource.mitxonline.name: settings.MITX_ONLINE_COURSE_BUCKET_PREFIX,
         ETLSource.oll.name: settings.OLL_COURSE_BUCKET_PREFIX,
@@ -1083,6 +1206,21 @@ def update_course_numbers_json(course: Course):
         is_ocw=is_ocw,
     )
     course.save()
+
+
+def enough_youtube_matches(matched: int, total: int) -> bool:
+    """
+    Return whether enough of a create_videos=False playlist's videos matched an
+    OCW content file for its load to go ahead.
+
+    Args:
+        matched (int): how many of the playlist's videos matched
+        total (int): how many videos the playlist has
+
+    Returns:
+        bool: whether at least OCW_PLAYLIST_VIDEO_THRESHOLD of them matched
+    """
+    return matched >= total * OCW_PLAYLIST_VIDEO_THRESHOLD
 
 
 def most_common_topics(
@@ -1318,16 +1456,101 @@ def parse_resource_commitment(commitment_str: str) -> CommitmentConfig:
     return CommitmentConfig(commitment=commitment_str or "")
 
 
-def _pdf_to_markdown(pdf_path):
+def _pdf_to_markdown(pdf_path, figure_folder: str | None = None):
     """
-    Convert a PDF file to markdown using an llm
+    Convert a PDF file to markdown using an llm, tagged with its problems,
+    parts and solutions. With a figure_folder, its figures are saved there in the
+    default storage and linked by url; otherwise they are placeholder comments.
     """
+    from learning_resources.converters.figures import FigureOutput
     from learning_resources.converters.opendataloader_llm_converter import (
         OpenDataLoaderLLMConverter,
     )
 
-    converter = OpenDataLoaderLLMConverter(pdf_path)
-    return converter.convert_to_markdown()
+    if not figure_folder:
+        return OpenDataLoaderLLMConverter(pdf_path).convert_to_structured_markdown()
+    with TemporaryDirectory() as figures_dir:
+        # figures are linked by file name until they are saved
+        converter = OpenDataLoaderLLMConverter(
+            pdf_path, figure_output=FigureOutput(Path(figures_dir), link_prefix="")
+        )
+        return _store_figures(
+            converter.convert_to_structured_markdown(), converter.figures, figure_folder
+        )
+
+
+def _store_figures(markdown: str, figures: list, folder: str) -> str:
+    """
+    Save each figure crop the converter wrote to the default storage and link it
+    from the markdown by its url. A figure that fails to save becomes a
+    placeholder comment.
+    """
+    for figure in figures:
+        if not figure.path:
+            continue
+        written = figure.image_markdown(figure.path.name)
+        try:
+            name = f"{folder}/{figure.path.name}"
+            # the same version converted again replaces its figures
+            if default_storage.exists(name):
+                default_storage.delete(name)
+            with figure.path.open("rb") as image:
+                name = default_storage.save(name, File(image))
+            stored = figure.image_markdown(default_storage.url(name))
+        except Exception:
+            log.exception("Saving figure %s failed", figure.figure_id)
+            stored = figure.placeholder()
+        markdown = markdown.replace(written, stored)
+    return markdown
+
+
+def _figure_version_linked(folder: str) -> bool:
+    """
+    Whether a saved row still links to a folder: a ContentFile or
+    TutorProblemFile, or a published PracticeProblem (its text, its parts, or
+    its resource's image). A promotion can fail after its file is converted
+    again, leaving published problems on an older version's figures. An
+    unpublished problem gets the current version's text if it is published
+    again.
+    """
+    link = f"{folder}/"
+    return (
+        ContentFile.objects.filter(content__contains=link).exists()
+        or TutorProblemFile.objects.filter(content__contains=link).exists()
+        or PracticeProblem.objects.filter(learning_resource__published=True)
+        .annotate(parts_text=Cast("parts", TextField()))
+        .filter(
+            Q(statement__contains=link)
+            | Q(context__contains=link)
+            | Q(solution__contains=link)
+            | Q(parts_text__contains=link)
+        )
+        .exists()
+        or LearningResource.objects.filter(
+            published=True, image__url__contains=link
+        ).exists()
+    )
+
+
+def _delete_unlinked_figure_versions(folder: str) -> None:
+    """
+    Delete the figures saved for a file's other versions once no saved row
+    links to them. Rows are loaded after every file is transformed (and a load
+    can fail), so the version they link to stays until a later conversion.
+    """
+    file_folder, _, version = folder.rpartition("/")
+    try:
+        versions, _ = default_storage.listdir(file_folder)
+        for other in versions:
+            if other == version or _figure_version_linked(f"{file_folder}/{other}"):
+                continue
+            _, names = default_storage.listdir(f"{file_folder}/{other}")
+            for name in names:
+                default_storage.delete(f"{file_folder}/{other}/{name}")
+    except FileNotFoundError:
+        return
+    except Exception:
+        log.exception("Deleting old figures in %s failed", file_folder)
 
 
 def pdf_to_base64_images(pdf_path, fmt="JPEG", max_size=2000, quality=85):

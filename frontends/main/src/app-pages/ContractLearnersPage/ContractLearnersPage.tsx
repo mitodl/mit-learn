@@ -1,77 +1,73 @@
 "use client"
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import NextLink from "next/link"
 import {
   keepPreviousData,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
-import { useFeatureFlagEnabled, usePostHog } from "posthog-js/react"
-import { RiArrowLeftLine } from "@remixicon/react"
+import Image from "next/image"
+import { RiInformationLine } from "@remixicon/react"
 import {
   Container,
-  Pagination,
+  MuiCheckbox,
   SearchInput,
   SimpleSelectField,
   Skeleton,
   Stack,
   styled,
-  TabContext,
-  TabPanel,
+  Tooltip,
   Typography,
 } from "ol-components"
-import {
-  Alert,
-  Button,
-  Checkbox,
-  TabButton,
-  TabButtonList,
-  VisuallyHidden,
-} from "@mitodl/smoot-design"
+import { Alert, Button, VisuallyHidden } from "@mitodl/smoot-design"
 import {
   analyticsContractQueries,
-  type LearnerProgress,
+  type LearnerWithEnrollments,
 } from "api/analytics-hooks/organizations"
 import { managerOrganizationQueries } from "api/mitxonline-hooks/organizations"
 import { isAnalyticsConfigured } from "api/runtime"
 import {
   AriaDisabledButtonWrapper,
-  buildCsvRow,
-  EmptyTableMessage,
-  TableBody,
-  TableCard,
-  TableFooter,
-  TableFootnote,
-  TableHeaderCell,
-  TableHeaderRow,
-  TableRow,
+  InfoTrigger,
 } from "@/components/B2BTable/B2BTable"
 import { matchOrganizationBySlug } from "@/common/utils"
-import { ForbiddenError, isForbiddenResponse } from "@/common/errors"
+import {
+  ForbiddenError,
+  isAnalyticsNotLoaded,
+  isForbiddenResponse,
+} from "@/common/errors"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlagsLoaded } from "@/common/useFeatureFlagsLoaded"
-import { PostHogEvents } from "@/common/constants"
-import { contractAnalyticsView } from "@/common/urls"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
+import graduateLogo from "@/public/images/dashboard/graduate.png"
+import ContractManagerNav from "@/components/ContractManagerNav/ContractManagerNav"
+import {
+  FACET_MENU_PROPS,
+  facetLabel,
+  MenuBox,
+  MenuRow,
+} from "@/components/FacetMenu/FacetMenu"
 import SectionHeader, {
   SectionFreshness,
 } from "../DashboardPage/Analytics/SectionHeader"
 import { ErrorContent } from "../ErrorPage/ErrorPageTemplate"
-import { LearnerRow } from "./LearnerRow"
-import { COLUMN_FLEX } from "./columns"
-import { DISPLAY_STATUS_LABEL, getDisplayStatus } from "./statusDisplay"
-import { ProgressGrid } from "./ProgressGrid"
+import {
+  buildGridCsv,
+  gridColumns,
+  gridLearnersQuery,
+  ProgressGrid,
+} from "./ProgressGrid"
+import { ALL_MODULES, STATUS_FILTER_COMPLETION_STATUS } from "@/common/urls"
 import {
   ALL,
+  MAX_GRID_MODULES,
   SEARCH_MAX_LENGTH,
-  VIEWS,
   useLearnerFilters,
-  type View,
 } from "./useLearnerFilters"
 
 /**
- * The B2B learner directory: one row per learner per course run under a
- * contract.
+ * The B2B learner directory: one row per contract member, one column per
+ * course the learner dashboard shows for the contract.
  *
  * Routed outside `/dashboard` (see `CONTRACT_LEARNERS_VIEW`) so it gets no
  * sidebar and can use the full width this table needs.
@@ -85,43 +81,48 @@ const Page = styled(Container)(({ theme }) => ({
   },
 }))
 
-const BackLink = styled(NextLink)(({ theme }) => ({
-  ...theme.typography.subtitle3,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  color: theme.custom.colors.mitRed,
-  textDecoration: "none",
-  ":hover": { textDecoration: "underline" },
-}))
-
 const HeaderSection = styled.div(({ theme }) => ({
   display: "flex",
-  alignItems: "flex-end",
+  alignItems: "center",
   justifyContent: "space-between",
   gap: "24px",
-  paddingBottom: "16px",
-  borderBottom: `2px solid ${theme.custom.colors.black}`,
   [theme.breakpoints.down("md")]: {
     flexDirection: "column",
     alignItems: "stretch",
   },
 }))
 
-const Eyebrow = styled(Typography)(({ theme }) => ({
-  ...theme.typography.subtitle4,
-  color: theme.custom.colors.mitRed,
-  textTransform: "uppercase",
-  letterSpacing: "0.06em",
-})) as typeof Typography
+const OrgDetailsContainer = styled.div({
+  display: "flex",
+  alignItems: "center",
+  gap: "24px",
+})
 
-const PageTitle = styled(Typography)(({ theme }) => ({
-  ...theme.typography.h2,
-  color: theme.custom.colors.black,
+const ImageContainer = styled.div(({ theme }) => ({
+  display: "flex",
+  width: "60px",
+  height: "60px",
+  padding: "8px",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  borderRadius: "8px",
+  backgroundColor: theme.custom.colors.white,
+  border: `1px solid ${theme.custom.colors.lightGray2}`,
+  overflow: "hidden",
+  "> img": {
+    width: "100%",
+    height: "auto",
+  },
+}))
+
+const OrgName = styled(Typography)(({ theme }) => ({
+  ...theme.typography.h3,
+  color: theme.custom.colors.darkGray2,
 })) as typeof Typography
 
 const PageSubtitle = styled(Typography)(({ theme }) => ({
-  ...theme.typography.body1,
+  ...theme.typography.subtitle1,
   color: theme.custom.colors.silverGrayDark,
 })) as typeof Typography
 
@@ -146,17 +147,11 @@ const AsOfRow = styled.div(({ theme }) => ({
   },
 }))
 
-const ControlsRow = styled.div(({ theme }) => ({
+const ControlsRow = styled.div({
   display: "flex",
-  alignItems: "flex-end",
-  justifyContent: "space-between",
+  flexDirection: "column",
   gap: "16px",
-  flexWrap: "wrap",
-  [theme.breakpoints.down("md")]: {
-    flexDirection: "column",
-    alignItems: "stretch",
-  },
-}))
+})
 
 const ControlsRight = styled.div(({ theme }) => ({
   display: "flex",
@@ -179,6 +174,14 @@ const FilterField = styled(SimpleSelectField)(({ theme }) => ({
   "& .MuiSelect-root": {
     width: "280px",
   },
+  "& .MuiInputBase-root.MuiInputBase-readOnly": {
+    backgroundColor: theme.custom.colors.lightGray1,
+    color: theme.custom.colors.silverGrayDark,
+    "&:hover:not(.Mui-focused)": {
+      borderColor: theme.custom.colors.silverGrayLight,
+    },
+    ".MuiSelect-select": { cursor: "default" },
+  },
   [theme.breakpoints.down("md")]: {
     width: "100%",
     "& .MuiSelect-root": {
@@ -193,25 +196,239 @@ const SelectedValue = styled.span({
   whiteSpace: "nowrap",
 })
 
-const FilterSelect: React.FC<React.ComponentProps<typeof FilterField>> = ({
-  options,
-  ...props
-}) => (
-  <FilterField
-    options={options}
-    {...props}
-    renderValue={(value) => (
-      <SelectedValue>
-        {options.find((option) => option.value === value)?.label}
-      </SelectedValue>
-    )}
-  />
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: ALL, label: "All learners" },
+  { value: "not_enrolled_in_any", label: "Not enrolled in any course" },
+  { value: "not_enrolled", label: "Not enrolled" },
+  { value: "not_started", label: "Not started" },
+  { value: "in_progress", label: "In progress" },
+  { value: "passed", label: "Completed" },
+]
+const NOT_ENROLLED_STATUSES = ["not_enrolled", "not_enrolled_in_any"]
+const STATUS_HINT_ID = "learner-status-hint"
+/** The keys MUI's select opens on. */
+const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
+/** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
+const STATUS_UNAVAILABLE = {
+  loading: {
+    value: "Loading…",
+    hint: "Status needs this contract's courses, which are loading.",
+  },
+  noModule: {
+    value: "Select a course first",
+    hint: "Select a course to filter by status.",
+  },
+  modulesFailed: {
+    value: "Unavailable",
+    hint: "Status needs this contract's courses, which couldn't load.",
+  },
+}
+
+/**
+ * Unavailable is `readOnly` plus `aria-disabled` rather than `disabled`, which
+ * would drop the field from the tab order and leave a keyboard or screen
+ * reader user no way to reach the reason. MUI skips `preventDefault` while
+ * `readOnly`, so the keys that would open it are stopped here to keep them
+ * from scrolling the page.
+ */
+const StatusSelect: React.FC<{
+  value: string
+  options: { value: string; label: string }[]
+  onChange: (value: string) => void
+  unavailable?: keyof typeof STATUS_UNAVAILABLE
+}> = ({ value, options, onChange, unavailable }) => (
+  <>
+    <FilterField
+      label="Status"
+      size="medium"
+      value={value}
+      options={options}
+      readOnly={!!unavailable}
+      SelectDisplayProps={
+        unavailable
+          ? {
+              "aria-disabled": "true",
+              "aria-busy": unavailable === "loading" ? "true" : undefined,
+              "aria-describedby": STATUS_HINT_ID,
+              onKeyDown: (event) => {
+                if (OPEN_KEYS.includes(event.key)) event.preventDefault()
+              },
+            }
+          : undefined
+      }
+      renderValue={(selected) => (
+        <SelectedValue>
+          {unavailable
+            ? STATUS_UNAVAILABLE[unavailable].value
+            : options.find((option) => option.value === selected)?.label}
+        </SelectedValue>
+      )}
+      onChange={(event) => onChange(String(event.target.value))}
+    />
+    {unavailable ? (
+      <VisuallyHidden id={STATUS_HINT_ID}>
+        {STATUS_UNAVAILABLE[unavailable].hint}
+      </VisuallyHidden>
+    ) : null}
+  </>
 )
 
-const ConsentNotice = styled(Typography)(({ theme }) => ({
-  ...theme.typography.body3,
-  color: theme.custom.colors.silverGrayDark,
-})) as typeof Typography
+/**
+ * The control is full-width on small screens and 280px on desktop, so the menu
+ * takes the control's width as its minimum rather than the facet menu's fixed
+ * 270px. Select sets that minimum inline from the control.
+ */
+const MODULES_MENU_PROPS = {
+  ...FACET_MENU_PROPS,
+  PaperProps: {
+    sx: {
+      ...FACET_MENU_PROPS.PaperProps.sx,
+      width: "auto",
+      maxWidth: "calc(100vw - 32px)",
+    },
+  },
+  /** Courses past the limit stay reachable by keyboard, so a screen reader user still hears them. */
+  MenuListProps: { disabledItemsFocusable: true },
+}
+
+const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
+const modulesLimitText = (total: number) =>
+  `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
+
+const ModulesFilter = styled.div({ position: "relative" })
+
+/** In the label's row but outside the label, whose text names the combobox. */
+const LimitInfo = styled.span(({ theme }) => ({
+  position: "absolute",
+  top: 0,
+  right: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  height: theme.typography.subtitle2.lineHeight,
+}))
+
+const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
+  color: theme.custom.colors.darkGray2,
+}))
+
+/**
+ * The count is said in the field's label, which is what names the combobox,
+ * so the badge drawn inside it stays hidden. The limit is explained in a
+ * tooltip rather than help text, which would make this field taller than the
+ * others in the row; the icon's hidden text is also the field's description,
+ * so a screen reader hears it on the field. A refused change opens the
+ * tooltip too, since the click otherwise leaves the menu unchanged.
+ */
+const ModulesSelect: React.FC<{
+  options: { value: string; label: string }[]
+  value: string[]
+  onChange: (value: string[]) => void
+  error: boolean
+  limitRefused: boolean
+  onMenuClose: () => void
+}> = ({ options, value, onChange, error, limitRefused, onMenuClose }) => {
+  const [limitHovered, setLimitHovered] = useState(false)
+  const everySelected = options.length > 0 && value.length === options.length
+  const overLimit = options.length > MAX_GRID_MODULES
+  /** One more course is over the cap, unless it's the last one, which makes every course. */
+  const atLimit =
+    value.length >= MAX_GRID_MODULES && value.length + 1 < options.length
+  return (
+    <ModulesFilter>
+      <FilterField
+        label={
+          <>
+            Courses
+            {value.length > 0 ? (
+              <VisuallyHidden>, {value.length} selected</VisuallyHidden>
+            ) : null}
+          </>
+        }
+        size="medium"
+        multiple
+        value={everySelected ? [ALL_MODULES, ...value] : value}
+        error={error}
+        errorText="Couldn't load courses. Reload to try again."
+        SelectDisplayProps={
+          overLimit ? { "aria-describedby": MODULES_LIMIT_HINT_ID } : undefined
+        }
+        MenuProps={MODULES_MENU_PROPS}
+        onClose={onMenuClose}
+        options={[
+          ...(options.length > 0
+            ? [
+                {
+                  value: ALL_MODULES,
+                  label: (
+                    <MenuRow>
+                      <MenuBox checked={everySelected} aria-hidden />
+                      Select all
+                    </MenuRow>
+                  ),
+                },
+              ]
+            : []),
+          ...options.map((option) => ({
+            value: option.value,
+            disabled: atLimit && !value.includes(option.value),
+            label: (
+              <MenuRow>
+                <MenuBox checked={value.includes(option.value)} aria-hidden />
+                {option.label}
+              </MenuRow>
+            ),
+          })),
+        ]}
+        renderValue={(selected) => {
+          const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
+          if (ids.length === 0)
+            return <SelectedValue>All courses</SelectedValue>
+          if (ids.length === 1) {
+            return (
+              <SelectedValue>
+                {options.find((option) => option.value === ids[0])?.label}
+              </SelectedValue>
+            )
+          }
+          return facetLabel("Selected", ids)
+        }}
+        onChange={(event) => {
+          const raw = event.target.value
+          const next =
+            typeof raw === "string" ? raw.split(",") : (raw as string[])
+          const wantsAll = next.includes(ALL_MODULES)
+          if (wantsAll && !everySelected) {
+            onChange(options.map((option) => option.value))
+          } else if (!wantsAll && everySelected) {
+            onChange([])
+          } else {
+            onChange(next.filter((id) => id !== ALL_MODULES))
+          }
+        }}
+      />
+      {overLimit ? (
+        <LimitInfo>
+          <Tooltip
+            title={modulesLimitText(options.length)}
+            open={limitHovered || limitRefused}
+            onOpen={() => setLimitHovered(true)}
+            onClose={() => setLimitHovered(false)}
+          >
+            <LimitInfoTrigger
+              // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+            >
+              <RiInformationLine aria-hidden="true" />
+              <VisuallyHidden id={MODULES_LIMIT_HINT_ID}>
+                {modulesLimitText(options.length)}
+              </VisuallyHidden>
+            </LimitInfoTrigger>
+          </Tooltip>
+        </LimitInfo>
+      ) : null}
+    </ModulesFilter>
+  )
+}
 
 const CheckboxField = styled.div(({ theme }) => ({
   display: "flex",
@@ -222,13 +439,73 @@ const CheckboxField = styled.div(({ theme }) => ({
   },
 }))
 
-const ViewPanel = styled(TabPanel)({
-  padding: 0,
+const CheckboxLabel = styled("label", {
+  shouldForwardProp: (prop) => prop !== "$unavailable",
+})<{ $unavailable: boolean }>(({ $unavailable, theme }) => ({
   display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-  "&[hidden]": { display: "none" },
-})
+  alignItems: "center",
+  cursor: $unavailable ? "default" : "pointer",
+  ...theme.typography.body2,
+  color: $unavailable
+    ? theme.custom.colors.silverGrayLight
+    : theme.custom.colors.silverGrayDark,
+  ".MuiCheckbox-root": {
+    padding: "0 4px 0 0",
+    color: "inherit",
+  },
+  /** MUI hides the focused input and its root isn't focusable, so the outline goes on the box drawn in its place. */
+  ".MuiCheckbox-root:has(input:focus-visible) svg": {
+    outline: `2px solid ${theme.custom.colors.darkGray2}`,
+    borderRadius: "2px",
+  },
+}))
+
+const NEEDS_ATTENTION_LABEL = "Not started or inactive 30+ days"
+const NEEDS_ATTENTION_HINT_ID = "learner-needs-attention-hint"
+const NEEDS_ATTENTION_REASON =
+  "Learners who haven't enrolled have no activity to flag."
+
+/**
+ * Unavailable is `aria-disabled` rather than `disabled`, as in `StatusSelect`,
+ * so a keyboard or screen reader user can still reach the reason, which the
+ * tooltip shows on hover and focus. MUI's checkbox stands in for
+ * smoot-design's, which can't carry `aria-disabled`. `describeChild` keeps
+ * the tooltip from renaming the checkbox.
+ */
+const NeedsAttentionCheckbox: React.FC<{
+  checked: boolean
+  onChange: (checked: boolean) => void
+  unavailable: boolean
+}> = ({ checked, onChange, unavailable }) => (
+  <CheckboxField>
+    <Tooltip describeChild title={unavailable ? NEEDS_ATTENTION_REASON : ""}>
+      <CheckboxLabel $unavailable={unavailable}>
+        <MuiCheckbox
+          size="small"
+          disableRipple
+          checked={checked}
+          onChange={(event) => {
+            if (!unavailable) onChange(event.target.checked)
+          }}
+          inputProps={
+            unavailable
+              ? {
+                  "aria-disabled": "true",
+                  "aria-describedby": NEEDS_ATTENTION_HINT_ID,
+                }
+              : undefined
+          }
+        />
+        {NEEDS_ATTENTION_LABEL}
+      </CheckboxLabel>
+    </Tooltip>
+    {unavailable ? (
+      <VisuallyHidden id={NEEDS_ATTENTION_HINT_ID}>
+        {NEEDS_ATTENTION_REASON}
+      </VisuallyHidden>
+    ) : null}
+  </CheckboxField>
+)
 
 const ErrorRow = styled.div({
   display: "flex",
@@ -238,21 +515,15 @@ const ErrorRow = styled.div({
   gap: "16px",
 })
 
-const PAGE_SIZE = 25
-/** Below the API's max_page_size rather than pinned to it — that setting is env-overridable, and this only costs one extra round trip on a large contract. */
-const CSV_EXPORT_PAGE_SIZE = 500
+/** The `/learners` endpoint's maximum page size, in learners. */
+const CSV_EXPORT_PAGE_SIZE = 100
+/** Pages fetched at a time. The analytics API builds each page in memory and shares a small database pool, so this stays low. */
+const CSV_EXPORT_CONCURRENCY = 2
 const UNAVAILABLE_MESSAGE_ID = "learner-analytics-unavailable-message"
-
-const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: ALL, label: "All learners" },
-  { value: "not_started", label: "Not started" },
-  { value: "in_progress", label: "In progress" },
-  { value: "passed", label: "Completed" },
-  { value: "unknown", label: "Consent withheld" },
-]
-
-const rowIdOf = (row: LearnerProgress) =>
-  `${row.learner_id}:${row.courserun_readable_id}`
+const NOT_LOADED_MESSAGE_ID = "learner-analytics-not-loaded-message"
+const NO_LEARNERS_MESSAGE_ID = "learner-analytics-no-learners-message"
+const NO_COURSES_MESSAGE_ID = "learner-analytics-no-courses-message"
+const MODULES_FAILED_MESSAGE_ID = "learner-export-modules-failed-message"
 
 type ContractLearnersPageProps = {
   orgSlug: string
@@ -264,8 +535,6 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   contractSlug,
 }) => {
   const {
-    view,
-    setView,
     page,
     setPage,
     searchQuery,
@@ -274,37 +543,26 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     debouncedSearch,
     statusFilter,
     setStatusFilter,
-    completionStatus,
     needsAttentionOnly,
     setNeedsAttentionOnly,
-    moduleFilter,
-    setModuleFilter,
+    gridModules,
+    setGridModules,
     clearAll,
   } = useLearnerFilters()
-  const posthog = usePostHog()
   const [isExporting, setIsExporting] = useState(false)
+  const [statusAnnouncement, setStatusAnnouncement] = useState("")
+  const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
     severity: "success" | "error"
   } | null>(null)
-  const [announcement, setAnnouncement] = useState("")
   const queryClient = useQueryClient()
 
   const controlsRef = useRef<HTMLDivElement>(null)
   const handleClearAll = () => {
+    setStatusAnnouncement("")
     clearAll()
     controlsRef.current?.querySelector("input")?.focus()
-  }
-
-  const handleViewChange = (_event: React.SyntheticEvent, next: View) => {
-    if (next === view) return
-    posthog?.capture(PostHogEvents.AnalyticsViewChanged, {
-      view: next,
-      previousView: view,
-      orgSlug,
-      contractSlug,
-    })
-    setView(next)
   }
 
   const {
@@ -319,171 +577,228 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   const org = managerOrgs?.find(matchOrganizationBySlug(orgSlug))
   const contract = org?.contracts.find((item) => item.slug === contractSlug)
   const orgUuid = org?.sso_organization_id ?? null
-  const contractId = contract ? String(contract.id) : null
+  const contractId = contract?.id ?? null
   const canQuery = isAnalyticsConfigured() && !!orgUuid && !!contractId
 
-  const courseRunsQuery = useQuery({
-    ...analyticsContractQueries.courseRuns(orgUuid ?? "", contractId ?? "", {
+  const coursesQuery = useQuery({
+    ...analyticsContractQueries.courses(orgUuid ?? "", contractId ?? 0, {
       limit: 1000,
     }),
     enabled: canQuery,
   })
 
-  const moduleOptions = useMemo(
-    () => [
-      { value: ALL, label: "All modules" },
-      ...(courseRunsQuery.data?.data ?? [])
-        .map((run) => ({ value: run.courserun_id, label: run.courserun_title }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    ],
-    [courseRunsQuery.data],
-  )
-
-  const activeModule = useMemo(
+  const courseOptions = useMemo(
     () =>
-      moduleOptions.some((option) => option.value === moduleFilter)
-        ? moduleFilter
-        : ALL,
-    [moduleOptions, moduleFilter],
+      (coursesQuery.data?.data ?? []).map((course) => ({
+        value: course.course_readable_id,
+        label: course.course_title,
+      })),
+    [coursesQuery.data],
+  )
+  /** Kept while loading or on error, so its error text can show. */
+  const showModuleFilter = !coursesQuery.data || courseOptions.length > 1
+  /**
+   * Every module asks for the same learners as no module filter, so only a
+   * partial selection is held to the API's cap; that keeps a dashboard link on
+   * a contract with more modules than the API accepts from being cut short.
+   */
+  const activeGridModules = useMemo(() => {
+    if (!showModuleFilter) return []
+    const everyModule = gridModules.includes(ALL_MODULES)
+    const selected = courseOptions
+      .filter((option) => everyModule || gridModules.includes(option.value))
+      .map((option) => option.value)
+    return selected.length < courseOptions.length
+      ? selected.slice(0, MAX_GRID_MODULES)
+      : selected
+  }, [showModuleFilter, gridModules, courseOptions])
+
+  /** Status is per module, so it needs one selected, unless the contract has only one. */
+  const statusAvailable = !showModuleFilter || activeGridModules.length > 0
+  /** Not enrolled in any needs every module: with one it matches Not enrolled, and the dashboard tile it opens from counts every module. */
+  const everyModuleSelected =
+    courseOptions.length > 1 &&
+    activeGridModules.length === courseOptions.length
+  const statusOptions = everyModuleSelected
+    ? STATUS_OPTIONS
+    : STATUS_OPTIONS.filter((option) => option.value !== "not_enrolled_in_any")
+  /** On a one-module contract the two match the same learners, so the dashboard tile's link lands on Not enrolled. */
+  const requestedStatus =
+    statusFilter === "not_enrolled_in_any" && courseOptions.length === 1
+      ? "not_enrolled"
+      : statusFilter
+  const statusApplies =
+    statusAvailable &&
+    (requestedStatus !== "not_enrolled_in_any" || everyModuleSelected)
+  const activeStatus = statusApplies ? requestedStatus : ALL
+  const completionStatus =
+    activeStatus === ALL
+      ? undefined
+      : STATUS_FILTER_COMPLETION_STATUS[activeStatus]
+
+  useEffect(() => {
+    if (coursesQuery.isSuccess && statusFilter !== activeStatus) {
+      setStatusFilter(activeStatus)
+    }
+  }, [coursesQuery.isSuccess, statusFilter, activeStatus, setStatusFilter])
+
+  /** The API never matches either Not enrolled status with needs attention: there's no enrollment to judge. */
+  const needsAttentionAvailable = !NOT_ENROLLED_STATUSES.includes(activeStatus)
+  const activeNeedsAttention = needsAttentionAvailable && needsAttentionOnly
+
+  useEffect(() => {
+    if (!needsAttentionAvailable && needsAttentionOnly) {
+      setNeedsAttentionOnly(false)
+    }
+  }, [needsAttentionAvailable, needsAttentionOnly, setNeedsAttentionOnly])
+
+  const handleStatusChange = (value: string) => {
+    setStatusAnnouncement(
+      NOT_ENROLLED_STATUSES.includes(value) && needsAttentionOnly
+        ? `${NEEDS_ATTENTION_LABEL} filter cleared.`
+        : "",
+    )
+    setStatusFilter(value)
+  }
+
+  /**
+   * Every module is stored as `ALL_MODULES`, so the URL's 50-module cap can't
+   * drop one; a partial selection past the cap is refused instead, such as
+   * unchecking one course after Select all. The announcement is emptied on
+   * every other change, so a later reset is announced again. With no status
+   * or needs attention, the change only picks columns, so the grid has no new
+   * results to announce and the page stays.
+   */
+  const handleModulesChange = (values: string[]) => {
+    if (
+      values.length > MAX_GRID_MODULES &&
+      values.length < courseOptions.length
+    ) {
+      setStatusAnnouncement(modulesLimitText(courseOptions.length))
+      setLimitRefused(true)
+      return
+    }
+    setLimitRefused(false)
+    const statusCleared =
+      activeStatus !== ALL &&
+      (!values.length ||
+        (activeStatus === "not_enrolled_in_any" &&
+          values.length < courseOptions.length))
+    setStatusAnnouncement(
+      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
+    )
+    setGridModules(
+      values.length > 0 && values.length === courseOptions.length
+        ? [ALL_MODULES]
+        : values,
+      { keepPage: !completionStatus && !activeNeedsAttention },
+    )
+  }
+
+  const coursesSettled = coursesQuery.isSuccess || coursesQuery.isError
+  /** Whether modules and status in the URL apply depends on the contract's modules. */
+  const filtersResolved =
+    (gridModules.length === 0 && statusFilter === ALL) || coursesSettled
+
+  /**
+   * Modules narrow learners only through a status or needs attention: with
+   * neither, every learner has a status in every module, Not enrolled
+   * included, so the selection only picks the columns.
+   */
+  const requestModules = useMemo(
+    () =>
+      (completionStatus || activeNeedsAttention) &&
+      activeGridModules.length < courseOptions.length
+        ? activeGridModules
+        : [],
+    [completionStatus, activeNeedsAttention, activeGridModules, courseOptions],
   )
 
-  const moduleResolved =
-    moduleFilter === ALL || courseRunsQuery.isSuccess || courseRunsQuery.isError
-
-  const listParams = useMemo(
+  const gridFilters = useMemo(
     () => ({
-      limit: PAGE_SIZE,
-      offset: (page - 1) * PAGE_SIZE,
-      sort: "full_name" as const,
       ...(debouncedSearch ? { search: debouncedSearch } : {}),
       ...(completionStatus ? { completion_status: completionStatus } : {}),
-      ...(activeModule === ALL ? {} : { courserun_readable_id: activeModule }),
-      /**
-       * Only ever sent as `true`. The param also takes `false` — "only the
-       * learners who are fine" — but that is a question no control here asks,
-       * and sending it when the box is unchecked would drop every withheld
-       * row from the default view.
-       */
-      ...(needsAttentionOnly ? { needs_attention: true } : {}),
+      /** Only ever sent as `true`: no control here asks for the learners who are fine. */
+      ...(activeNeedsAttention ? { needs_attention: true } : {}),
+      ...(requestModules.length ? { course_readable_id: requestModules } : {}),
     }),
-    [page, debouncedSearch, completionStatus, activeModule, needsAttentionOnly],
+    [debouncedSearch, completionStatus, activeNeedsAttention, requestModules],
   )
-
-  const rowsQuery = useQuery({
-    ...analyticsContractQueries.learnerProgress(
-      orgUuid ?? "",
-      contractId ?? "",
-      listParams,
-    ),
-    enabled: canQuery && moduleResolved && view === VIEWS.enrollments,
+  const gridQuery = useQuery({
+    ...gridLearnersQuery(orgUuid ?? "", contractId ?? 0, gridFilters, page),
+    enabled: canQuery && filtersResolved,
     placeholderData: keepPreviousData,
   })
 
-  const totalQuery = useQuery({
-    ...analyticsContractQueries.learnerProgress(
-      orgUuid ?? "",
-      contractId ?? "",
-      { limit: 1 },
-    ),
+  /** Read for the contract's learner count and freshness date. */
+  const learnerTotalQuery = useQuery({
+    ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
+      limit: 1,
+      offset: 0,
+    }),
     enabled: canQuery,
   })
-
-  const showsLearnerCount =
-    view === VIEWS.enrollments &&
-    needsAttentionOnly &&
-    !debouncedSearch &&
-    statusFilter === ALL &&
-    activeModule === ALL
-  const needsAttentionQuery = useQuery({
-    ...analyticsContractQueries.needsAttention(orgUuid ?? "", contractId ?? ""),
-    enabled: canQuery && showsLearnerCount,
-  })
-  const learnersNeedingAttention = showsLearnerCount
-    ? (needsAttentionQuery.data?.data[0]?.learners_needing_attention ?? null)
-    : null
-
-  const rows = rowsQuery.data?.data ?? []
-  const filteredCount = rowsQuery.data?.total_count ?? 0
-  const withheldCount = rowsQuery.data?.outcomes_withheld_count ?? 0
-  const totalEnrollments = totalQuery.data?.total_count ?? null
-  const contractWithheldCount = totalQuery.data?.outcomes_withheld_count ?? 0
-  const hidesWithheldLearners = needsAttentionOnly && contractWithheldCount > 0
-  const totalPages = Math.ceil(filteredCount / PAGE_SIZE)
-  const isStale = rowsQuery.isPlaceholderData || rowsQuery.isFetching
-  const isBusy = rowsQuery.isPending || isStale
-
-  useEffect(() => {
-    if (
-      view === VIEWS.enrollments &&
-      !isBusy &&
-      totalPages > 0 &&
-      page > totalPages
-    ) {
-      setPage(totalPages)
-    }
-  }, [view, isBusy, page, totalPages, setPage])
+  const totalLearners = learnerTotalQuery.data?.total_count ?? null
+  const noLearners = totalLearners === 0
 
   /**
    * Only 400/401/403 responses throw to an error boundary (see
    * `makeBrowserQueryClient`); a 5xx or network failure just settles into
-   * `isError` with `data` left undefined. Without this check, that failure
-   * reads as "no learners" instead of surfacing the error state below.
+   * `isError` with `data` left undefined. The grid shows its own query's
+   * failure; this covers the page's.
    */
-  const hasLoadError = rowsQuery.isError || totalQuery.isError
+  const hasLoadError = learnerTotalQuery.isError
+  /**
+   * The contract exists in MITx Online but the warehouse has not loaded it
+   * yet. Not an error a retry can fix, so it gets its own message.
+   */
+  const notLoaded = [gridQuery, learnerTotalQuery, coursesQuery].some((query) =>
+    isAnalyticsNotLoaded(query.error),
+  )
 
-  const retryFailedQueries = () => {
-    rowsQuery.refetch()
-    totalQuery.refetch()
-  }
+  const courses = coursesQuery.data?.data
+  const columns = useMemo(
+    () => courses && gridColumns(courses, activeGridModules),
+    [courses, activeGridModules],
+  )
+  const coursesFailed = coursesQuery.isError && !courses
+  /** `/courses` lists only courses in the contract's programs, as the learner Overview does. */
+  const noCourses = courses?.length === 0
+  const exportUnavailable =
+    !canQuery ||
+    notLoaded ||
+    noLearners ||
+    noCourses ||
+    !filtersResolved ||
+    !columns
 
   const handleExport = useCallback(async () => {
-    if (isExporting || !canQuery || !moduleResolved || !orgUuid || !contractId)
-      return
+    if (isExporting || exportUnavailable || !orgUuid || !contractId) return
     setIsExporting(true)
     try {
-      const all: LearnerProgress[] = []
-      let offset = 0
-      let total = Number.POSITIVE_INFINITY
-      while (all.length < total) {
-        const data = await queryClient.fetchQuery(
-          analyticsContractQueries.learnerProgress(orgUuid, contractId, {
-            ...listParams,
-            limit: CSV_EXPORT_PAGE_SIZE,
-            offset,
-          }),
+      const fetchPage = (pageNumber: number) =>
+        queryClient.fetchQuery(
+          gridLearnersQuery(
+            orgUuid,
+            contractId,
+            gridFilters,
+            pageNumber,
+            CSV_EXPORT_PAGE_SIZE,
+          ),
         )
-        all.push(...data.data)
-        total = data.total_count
-        if (data.data.length === 0) break
-        offset += CSV_EXPORT_PAGE_SIZE
+      const first = await fetchPage(1)
+      const learners: LearnerWithEnrollments[] = [...first.data]
+      const pageCount = Math.ceil(first.total_count / CSV_EXPORT_PAGE_SIZE)
+      for (let next = 2; next <= pageCount; next += CSV_EXPORT_CONCURRENCY) {
+        const batch = await Promise.all(
+          Array.from(
+            { length: Math.min(CSV_EXPORT_CONCURRENCY, pageCount - next + 1) },
+            (_, index) => fetchPage(next + index),
+          ),
+        )
+        learners.push(...batch.flatMap((response) => response.data))
       }
-      const header = buildCsvRow([
-        "Name",
-        "Email",
-        "Course",
-        "Course ID",
-        "Status",
-        "Enrolled on",
-        "Last activity",
-        "Needs attention",
-      ])
-      const body = all.map((row) =>
-        buildCsvRow([
-          row.full_name,
-          row.email,
-          row.courserun_title,
-          row.courserun_readable_id,
-          DISPLAY_STATUS_LABEL[getDisplayStatus(row)],
-          row.enrolled_on,
-          row.last_active_on,
-          typeof row.needs_attention === "boolean"
-            ? row.needs_attention
-              ? "Yes"
-              : "No"
-            : "",
-        ]),
-      )
-      const csv = [header, ...body].join("\n")
+      const csv = buildGridCsv(learners, columns)
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement("a")
@@ -507,42 +822,13 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     }
   }, [
     isExporting,
-    canQuery,
-    moduleResolved,
+    exportUnavailable,
     orgUuid,
     contractId,
     contractSlug,
     queryClient,
-    listParams,
-  ])
-
-  const lastAnnounced = useRef<string | null>(null)
-  useEffect(() => {
-    if (view !== VIEWS.enrollments || isBusy || !rowsQuery.data) return
-    const key = `${statusFilter}:${activeModule}:${needsAttentionOnly}:${debouncedSearch}`
-    if (lastAnnounced.current === null) {
-      lastAnnounced.current = key
-      return
-    }
-    if (lastAnnounced.current === key) return
-    lastAnnounced.current = key
-    setAnnouncement(
-      `${filteredCount} ${filteredCount === 1 ? "result" : "results"}${
-        hidesWithheldLearners
-          ? ". Learners who have not agreed to share their progress are hidden."
-          : ""
-      }`,
-    )
-  }, [
-    view,
-    isBusy,
-    rowsQuery.data,
-    statusFilter,
-    activeModule,
-    needsAttentionOnly,
-    hidesWithheldLearners,
-    debouncedSearch,
-    filteredCount,
+    gridFilters,
+    columns,
   ])
 
   if (isLoadingOrgs) {
@@ -588,54 +874,90 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     )
   }
 
+  const hasModuleFilter = activeGridModules.length > 0
+
   const hasActiveFilters =
     !!searchQuery ||
-    statusFilter !== ALL ||
-    (view === VIEWS.enrollments && activeModule !== ALL) ||
-    needsAttentionOnly
+    activeStatus !== ALL ||
+    hasModuleFilter ||
+    activeNeedsAttention
 
   const emptyMessage = debouncedSearch
     ? "No learners match your search."
-    : statusFilter !== ALL ||
-        (view === VIEWS.enrollments && activeModule !== ALL) ||
-        needsAttentionOnly
+    : activeStatus !== ALL || hasModuleFilter || activeNeedsAttention
       ? "No learners match this filter."
       : "No learners found."
 
   return (
     <Page>
       <Stack gap="24px">
-        <div>
-          <BackLink href={contractAnalyticsView(orgSlug, contractSlug)}>
-            <RiArrowLeftLine size={16} aria-hidden="true" />
-            Program analytics
-          </BackLink>
-        </div>
-
         <HeaderSection>
-          <div>
-            <Eyebrow component="p">Learner Directory</Eyebrow>
-            <PageTitle component="h1">Learners</PageTitle>
-            <PageSubtitle component="p">{contract.name}</PageSubtitle>
-          </div>
-          {view === VIEWS.enrollments ? (
-            <ExportWrapper>
-              <Button
-                variant="bordered"
-                aria-disabled={isExporting || !canQuery || !moduleResolved}
-                aria-describedby={canQuery ? undefined : UNAVAILABLE_MESSAGE_ID}
-                aria-busy={isExporting || (canQuery && !moduleResolved)}
-                onClick={handleExport}
-              >
-                {isExporting ? "Exporting…" : "Export learners"}
-              </Button>
-            </ExportWrapper>
-          ) : null}
+          <OrgDetailsContainer>
+            <ImageContainer>
+              <Image
+                width={60}
+                height={60}
+                src={org.logo ?? graduateLogo}
+                alt=""
+              />
+            </ImageContainer>
+            <div>
+              <OrgName component="h1">{org.name}</OrgName>
+              <PageSubtitle component="p">
+                Learners · {contract.name}
+              </PageSubtitle>
+            </div>
+          </OrgDetailsContainer>
+          <ExportWrapper>
+            <Button
+              variant="bordered"
+              aria-disabled={isExporting || exportUnavailable}
+              aria-describedby={
+                !canQuery
+                  ? UNAVAILABLE_MESSAGE_ID
+                  : notLoaded
+                    ? NOT_LOADED_MESSAGE_ID
+                    : noLearners
+                      ? NO_LEARNERS_MESSAGE_ID
+                      : noCourses
+                        ? NO_COURSES_MESSAGE_ID
+                        : coursesFailed
+                          ? MODULES_FAILED_MESSAGE_ID
+                          : undefined
+              }
+              aria-busy={
+                isExporting ||
+                (canQuery &&
+                  !notLoaded &&
+                  (!filtersResolved || coursesQuery.isPending))
+              }
+              onClick={handleExport}
+            >
+              {isExporting ? "Exporting…" : "Export learners"}
+            </Button>
+            {coursesFailed ? (
+              <VisuallyHidden id={MODULES_FAILED_MESSAGE_ID}>
+                Export needs this contract&apos;s courses, which couldn&apos;t
+                load.
+              </VisuallyHidden>
+            ) : null}
+          </ExportWrapper>
         </HeaderSection>
+
+        <ContractManagerNav
+          orgSlug={orgSlug}
+          contractSlug={contractSlug}
+          current="learners"
+        />
 
         {!canQuery ? (
           <Typography id={UNAVAILABLE_MESSAGE_ID} variant="body1">
             Learner analytics is not available in this environment.
+          </Typography>
+        ) : notLoaded ? (
+          <Typography id={NOT_LOADED_MESSAGE_ID} variant="body1">
+            Learner data for {contract.name} will be available once it has been
+            loaded. Please check back later.
           </Typography>
         ) : hasLoadError ? (
           <Alert severity="error">
@@ -644,249 +966,125 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
               <Button
                 size="small"
                 variant="bordered"
-                onClick={retryFailedQueries}
+                onClick={() => learnerTotalQuery.refetch()}
               >
                 Try again
               </Button>
             </ErrorRow>
           </Alert>
+        ) : noLearners ? (
+          <Typography id={NO_LEARNERS_MESSAGE_ID} variant="body1">
+            No learners to show for {contract.name} yet.
+          </Typography>
+        ) : noCourses ? (
+          <Typography id={NO_COURSES_MESSAGE_ID} variant="body1">
+            No courses to show for {contract.name}. Progress appears here for
+            the courses in its programs.
+          </Typography>
         ) : (
           <ResultsSection>
             <AsOfRow>
               <SectionFreshness
-                asOf={totalQuery.data?.as_of}
-                isLoading={totalQuery.isPending}
-                isError={totalQuery.isError}
+                asOf={learnerTotalQuery.data?.as_of}
+                isLoading={learnerTotalQuery.isPending}
+                isError={learnerTotalQuery.isError}
               />
             </AsOfRow>
-            <TabContext value={view}>
-              <TabButtonList
-                aria-label="Learner views"
-                onChange={handleViewChange}
-              >
-                <TabButton label="By enrollment" value={VIEWS.enrollments} />
-                <TabButton label="Progress grid" value={VIEWS.grid} />
-              </TabButtonList>
-              <ControlsRow>
-                <SectionHeader
-                  component="h2"
-                  title="Learner results"
-                  description={
-                    view === VIEWS.grid
-                      ? "One row per learner, one column per module"
-                      : totalEnrollments === null
-                        ? "Loading…"
-                        : `${filteredCount} of ${totalEnrollments} enrollments${
-                            learnersNeedingAttention === null
-                              ? ""
-                              : ` (${learnersNeedingAttention} ${
-                                  learnersNeedingAttention === 1
-                                    ? "learner"
-                                    : "learners"
-                                })`
-                          }`
+            <ControlsRow>
+              <SectionHeader
+                component="h2"
+                title="Learner results"
+                description={
+                  gridQuery.isError || learnerTotalQuery.isError
+                    ? undefined
+                    : gridQuery.data && totalLearners !== null
+                      ? `${gridQuery.data.total_count} of ${totalLearners} learners`
+                      : "Loading…"
+                }
+                asOfPlacement="external"
+              />
+              <ControlsRight ref={controlsRef}>
+                <StyledSearchInput
+                  placeholder="Search name or email"
+                  value={searchQuery}
+                  size="medium"
+                  onChange={(event) =>
+                    setSearchQuery(
+                      event.target.value.slice(0, SEARCH_MAX_LENGTH),
+                    )
                   }
-                  asOfPlacement="external"
+                  onClear={clearSearch}
+                  onSubmit={() => {}}
                 />
-                <ControlsRight ref={controlsRef}>
-                  <StyledSearchInput
-                    placeholder="Search name or email"
-                    value={searchQuery}
-                    size="medium"
-                    onChange={(event) =>
-                      setSearchQuery(
-                        event.target.value.slice(0, SEARCH_MAX_LENGTH),
-                      )
-                    }
-                    onClear={clearSearch}
-                    onSubmit={() => {}}
+                {showModuleFilter ? (
+                  <ModulesSelect
+                    options={courseOptions}
+                    value={activeGridModules}
+                    onChange={handleModulesChange}
+                    error={coursesFailed}
+                    limitRefused={limitRefused}
+                    onMenuClose={() => setLimitRefused(false)}
                   />
-                  <FilterSelect
-                    label="Status"
-                    size="medium"
-                    value={statusFilter}
-                    options={STATUS_OPTIONS}
-                    onChange={(event) =>
-                      setStatusFilter(String(event.target.value))
-                    }
-                  />
-                  {view === VIEWS.enrollments ? (
-                    <FilterSelect
-                      label="Module"
-                      size="medium"
-                      value={activeModule}
-                      options={moduleOptions}
-                      error={courseRunsQuery.isError && !courseRunsQuery.data}
-                      errorText="Couldn't load modules. Reload to try again."
-                      onChange={(event) =>
-                        setModuleFilter(String(event.target.value))
-                      }
-                    />
-                  ) : null}
-                  <CheckboxField>
-                    <Checkbox
-                      label="Needs attention only"
-                      checked={needsAttentionOnly}
-                      onChange={(event) =>
-                        setNeedsAttentionOnly(event.target.checked)
-                      }
-                    />
-                  </CheckboxField>
-                  <Button
-                    variant="tertiary"
-                    size="medium"
-                    onClick={handleClearAll}
-                    style={{
-                      visibility: hasActiveFilters ? "visible" : "hidden",
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                </ControlsRight>
-              </ControlsRow>
-
-              {actionResult ? (
-                <Alert
-                  severity={actionResult.severity}
-                  closable
-                  onClose={() => setActionResult(null)}
+                ) : null}
+                <StatusSelect
+                  value={activeStatus}
+                  options={statusOptions}
+                  onChange={handleStatusChange}
+                  unavailable={
+                    statusAvailable
+                      ? undefined
+                      : coursesQuery.isPending
+                        ? "loading"
+                        : coursesFailed
+                          ? "modulesFailed"
+                          : "noModule"
+                  }
+                />
+                <VisuallyHidden role="status" aria-atomic="true">
+                  {statusAnnouncement}
+                </VisuallyHidden>
+                <NeedsAttentionCheckbox
+                  checked={activeNeedsAttention}
+                  onChange={(checked) => {
+                    setStatusAnnouncement("")
+                    setNeedsAttentionOnly(checked)
+                  }}
+                  unavailable={!needsAttentionAvailable}
+                />
+                <Button
+                  variant="tertiary"
+                  size="medium"
+                  onClick={handleClearAll}
+                  style={{
+                    visibility: hasActiveFilters ? "visible" : "hidden",
+                  }}
                 >
-                  {actionResult.message}
-                </Alert>
-              ) : null}
+                  Clear filters
+                </Button>
+              </ControlsRight>
+            </ControlsRow>
 
-              <VisuallyHidden aria-live="assertive" aria-atomic="true">
-                {announcement}
-              </VisuallyHidden>
+            {actionResult ? (
+              <Alert
+                severity={actionResult.severity}
+                closable
+                onClose={() => setActionResult(null)}
+              >
+                {actionResult.message}
+              </Alert>
+            ) : null}
 
-              <ViewPanel value={VIEWS.enrollments}>
-                {withheldCount > 0 ? (
-                  <ConsentNotice component="p">
-                    {withheldCount} of these {filteredCount} enrollments belong
-                    to learners who have not agreed to share their progress.
-                    Their status, grade and activity read “Declined” or “Consent
-                    not recorded”.
-                  </ConsentNotice>
-                ) : null}
-
-                {/*
-              The API matches withheld rows against neither `true` nor `false`,
-              so this filter hides them outright rather than listing them as
-              not needing attention. Said here because nothing else on the page
-              would show it: the notice above reads the filtered envelope,
-              whose withheld count is zero for that same reason.
-              */}
-                {hidesWithheldLearners ? (
-                  <ConsentNotice component="p">
-                    Learners who have not agreed to share their progress are
-                    hidden while this filter is on. Whether they need attention
-                    cannot be determined. Clear this filter, then adjust any
-                    other active filters or search terms as needed to see them.
-                  </ConsentNotice>
-                ) : null}
-
-                <TableCard>
-                  <VisuallyHidden role="status" aria-atomic="true">
-                    {rowsQuery.isPending
-                      ? "Loading learners"
-                      : filteredCount === 0
-                        ? emptyMessage
-                        : `Showing page ${page} of ${Math.max(totalPages, 1)}`}
-                  </VisuallyHidden>
-                  <div
-                    role="table"
-                    aria-label="Learner progress"
-                    aria-busy={isBusy}
-                  >
-                    <div role="rowgroup">
-                      <TableHeaderRow role="row">
-                        <TableHeaderCell
-                          role="columnheader"
-                          $flex={COLUMN_FLEX.learner}
-                        >
-                          Learner
-                        </TableHeaderCell>
-                        <TableHeaderCell
-                          role="columnheader"
-                          $flex={COLUMN_FLEX.status}
-                        >
-                          Status
-                        </TableHeaderCell>
-                        <TableHeaderCell
-                          role="columnheader"
-                          $flex={COLUMN_FLEX.lastActivity}
-                        >
-                          Last activity
-                        </TableHeaderCell>
-                      </TableHeaderRow>
-                    </div>
-                    <TableBody role="rowgroup" $stale={isStale}>
-                      {rowsQuery.isPending ? (
-                        [1, 2, 3].map((key) => (
-                          <TableRow key={key} role="row">
-                            <div role="cell" style={{ width: "100%" }}>
-                              <Skeleton width="100%" height="48px" />
-                            </div>
-                          </TableRow>
-                        ))
-                      ) : rows.length === 0 ? (
-                        <TableRow role="row">
-                          <EmptyTableMessage
-                            component="div"
-                            role="cell"
-                            aria-colspan={3}
-                            style={{ width: "100%" }}
-                          >
-                            {emptyMessage}
-                          </EmptyTableMessage>
-                        </TableRow>
-                      ) : (
-                        rows.map((row) => (
-                          <LearnerRow key={rowIdOf(row)} row={row} />
-                        ))
-                      )}
-                    </TableBody>
-                  </div>
-                  <TableFooter>
-                    <TableFootnote component="p">
-                      {filteredCount > 0
-                        ? `Page ${page} of ${Math.max(totalPages, 1)}`
-                        : ""}
-                    </TableFootnote>
-                    {totalPages > 1 ? (
-                      <Pagination
-                        count={totalPages}
-                        page={page}
-                        shape="rounded"
-                        size="small"
-                        onChange={(_event, value) => setPage(value)}
-                      />
-                    ) : null}
-                  </TableFooter>
-                </TableCard>
-              </ViewPanel>
-
-              <ViewPanel value={VIEWS.grid}>
-                {orgUuid && contractId ? (
-                  <ProgressGrid
-                    orgUuid={orgUuid}
-                    contractId={contractId}
-                    search={debouncedSearch}
-                    completionStatus={completionStatus}
-                    needsAttentionOnly={needsAttentionOnly}
-                    courseRuns={courseRunsQuery.data?.data}
-                    courseRunsFailed={
-                      courseRunsQuery.isError && !courseRunsQuery.data
-                    }
-                    courseRunsFetching={courseRunsQuery.isFetching}
-                    onRetryCourseRuns={() => courseRunsQuery.refetch()}
-                    page={page}
-                    onPageChange={setPage}
-                    emptyMessage={emptyMessage}
-                  />
-                ) : null}
-              </ViewPanel>
-            </TabContext>
+            <ProgressGrid
+              filters={gridFilters}
+              query={gridQuery}
+              columns={columns}
+              coursesFailed={coursesFailed}
+              coursesFetching={coursesQuery.isFetching}
+              onRetryCourses={() => coursesQuery.refetch()}
+              page={page}
+              onPageChange={setPage}
+              emptyMessage={emptyMessage}
+            />
           </ResultsSection>
         )}
       </Stack>
@@ -896,13 +1094,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
 const ContractLearnersPage: React.FC<ContractLearnersPageProps> = (props) => {
   const flagsLoaded = useFeatureFlagsLoaded()
-  const analyticsEnabled = useFeatureFlagEnabled(
-    FeatureFlags.B2BAnalyticsDashboard,
-  )
-  const learnerAnalyticsEnabled = useFeatureFlagEnabled(
-    FeatureFlags.B2BLearnerAnalytics,
-  )
-  const enabled = analyticsEnabled && learnerAnalyticsEnabled
+  const enabled = useFeatureFlag(FeatureFlags.B2BLearnerAnalytics)
 
   if (!flagsLoaded) {
     return (

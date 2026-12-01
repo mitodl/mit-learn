@@ -1,8 +1,15 @@
 import React from "react"
-import { styled, SimpleSelect, theme } from "ol-components"
+import { styled, SimpleSelect } from "ol-components"
 import { Checkbox } from "@mitodl/smoot-design"
 import type { UseResourceSearchParamsResult } from "@mitodl/course-search-utils"
 import { SearchField } from "@/page-components/SearchField/SearchField"
+import {
+  FACET_MENU_PROPS,
+  facetLabel,
+  facetName,
+  MenuBox,
+  MenuRow,
+} from "@/components/FacetMenu/FacetMenu"
 import { getCertificationTypeName } from "@mitodl/course-search-utils"
 import { CertificationTypeEnum, DeliveryEnum, ResourceTypeGroupEnum } from "api"
 import type { LearningResourcesSearchResponse } from "api"
@@ -14,11 +21,8 @@ type Aggregations = LearningResourcesSearchResponse["metadata"]["aggregations"]
  * controls, rather than the facet sidebar the other channels use. A topic
  * page narrows by format, certificate and price, and the rest of the facets
  * are not offered here.
- *
- * The card around it belongs to the results header it shares with the tabs
- * and the applied filters -- see `TopicSearchCard` in `SearchDisplay`.
  */
-const Card = styled.div({
+const Row = styled.div({
   display: "flex",
   alignItems: "center",
   gap: "24px",
@@ -36,10 +40,10 @@ const Card = styled.div({
  * both a size smaller here than the field draws them elsewhere.
  */
 const StyledSearchField = styled(SearchField)(({ theme }) => ({
-  width: "626px",
+  width: "486px",
   /* The elastic one of the two: the controls beside it are a fixed set of
-     fixed-width labels, so between `md` and the ~1080px the design's width
-     needs, the room has to come from the field. `min-width` because a flex
+     fixed-width labels, so where the row is narrower than the two together
+     measure, the room has to come from the field. `min-width` because a flex
      item will not shrink past its content otherwise, and the field's content
      is a long placeholder. */
   minWidth: 0,
@@ -86,9 +90,7 @@ const Divider = styled.div(({ theme }) => ({
 const FacetSelect = styled(SimpleSelect)(({ theme }) => ({
   ...theme.typography.body2,
   color: theme.custom.colors.silverGrayDark,
-  /* The design's control is the label and a chevron, with no field chrome.
-     The background goes with the border: left white it reads as a box
-     against the card's gradient, which is the chrome by another name. */
+  /* The design's control is the label and a chevron, with no field chrome. */
   ".MuiOutlinedInput-notchedOutline": { border: "none" },
   "&&": { backgroundColor: "transparent" },
   /**
@@ -111,6 +113,18 @@ const FacetSelect = styled(SimpleSelect)(({ theme }) => ({
     fontSize: "20px",
     right: "12px",
   },
+  /**
+   * The same answer to the pointer an unselected tab gives: the label darkens
+   * to `darkGray2`, with nothing drawn behind it.
+   *
+   * The chevron is named as well as the label because it does not inherit --
+   * Select colours its own icon, so on the label alone the words would darken
+   * and the arrow beside them would sit unchanged.
+   */
+  ":hover": {
+    color: theme.custom.colors.darkGray2,
+    ".MuiSelect-icon": { color: theme.custom.colors.darkGray2 },
+  },
 }))
 
 const FreeCheckbox = styled(Checkbox)(({ theme }) => ({
@@ -122,89 +136,13 @@ const FreeCheckbox = styled(Checkbox)(({ theme }) => ({
   },
 }))
 
-/**
- * A row in a facet's menu: what it is, and how many results carry it.
- *
- * The box is drawn rather than wired: the menu item it sits in is the
- * control, and carries the selected state to a screen reader itself, so a
- * second checkbox here would be a second thing to operate and to announce.
- */
-const MenuRow = styled.span({
-  display: "flex",
-  alignItems: "center",
-  gap: "8px",
-  width: "100%",
-})
-
-const MenuBox = styled.span<{ checked: boolean }>(({ theme, checked }) => ({
-  flexShrink: 0,
-  boxSizing: "border-box",
-  width: "20px",
-  height: "20px",
-  borderRadius: "2px",
-  border: `1px solid ${checked ? theme.custom.colors.mitRed : theme.custom.colors.silverGray}`,
-  backgroundColor: checked ? theme.custom.colors.mitRed : "transparent",
-  /* The tick, drawn as two sides of a rotated box. */
-  "::after": checked
-    ? {
-        content: '""',
-        display: "block",
-        width: "5px",
-        height: "9px",
-        margin: "2px auto",
-        border: `solid ${theme.custom.colors.white}`,
-        borderWidth: "0 2px 2px 0",
-        transform: "rotate(45deg)",
-      }
-    : undefined,
-}))
-
 const MenuCount = styled.span(({ theme }) => ({
   ...theme.typography.body3,
   color: theme.custom.colors.silverGrayDark,
+  lineHeight: "inherit",
   marginLeft: "auto",
   paddingLeft: "8px",
 }))
-
-/** The menu's own paper, which renders in a portal. */
-const FACET_MENU_PROPS = {
-  /**
-   * Hung below the control rather than over it. Select's default menu lines
-   * the chosen option up with the control, which puts the list across the
-   * button it came from; these are a short list under a short label, so the
-   * button stays visible and the list reads as belonging to it.
-   */
-  variant: "menu" as const,
-  anchorOrigin: { vertical: "bottom" as const, horizontal: "left" as const },
-  transformOrigin: { vertical: "top" as const, horizontal: "left" as const },
-  PaperProps: {
-    sx: {
-      width: "270px",
-      borderRadius: "8px",
-      boxShadow: "1px 3px 20px 0 rgba(0, 0, 0, 0.12)",
-
-      padding: "16px",
-      border: `1px solid ${theme.custom.colors.lightGray1}`,
-      "& .MuiList-root": {
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-        padding: 0,
-      },
-      /* The box is what says a row is chosen. The shared menu item says it
-         again by filling the row red and turning the words white, which this
-         design does not do -- doubled to outweigh it, since the two rules are
-         otherwise of equal weight and its own lands later. */
-      "&& .MuiMenuItem-root, && .MuiMenuItem-root.Mui-selected, && .MuiMenuItem-root.Mui-selected:hover":
-        {
-          padding: 0,
-          minHeight: "unset",
-          backgroundColor: "transparent",
-          color: theme.custom.colors.darkGray2,
-        },
-    },
-  },
-}
 
 /**
  * A facet's options, each with its own count out of the current search.
@@ -359,10 +297,10 @@ const TopicSearchFilterBar: React.FC<TopicSearchFilterBarProps> = ({
         key="delivery"
         size="small"
         name="delivery"
-        aria-label="Format"
+        aria-label={facetName("Format", delivery)}
         value={delivery}
         multiple
-        renderValue={() => "Format"}
+        renderValue={() => facetLabel("Format", delivery)}
         MenuProps={FACET_MENU_PROPS}
         options={deliveryOptions}
         onChange={(event) => {
@@ -376,10 +314,10 @@ const TopicSearchFilterBar: React.FC<TopicSearchFilterBarProps> = ({
         key="certification_type"
         size="small"
         name="certification_type"
-        aria-label="Certificate"
+        aria-label={facetName("Certificate", certification)}
         value={certification}
         multiple
-        renderValue={() => "Certificate"}
+        renderValue={() => facetLabel("Certificate", certification)}
         MenuProps={FACET_MENU_PROPS}
         options={certificationOptions}
         onChange={(event) => {
@@ -393,10 +331,10 @@ const TopicSearchFilterBar: React.FC<TopicSearchFilterBarProps> = ({
         key="resource_category"
         size="small"
         name="resource_category"
-        aria-label="Resource Category"
+        aria-label={facetName("Resource Category", resourceCategory)}
         value={resourceCategory}
         multiple
-        renderValue={() => "Resource Category"}
+        renderValue={() => facetLabel("Resource Category", resourceCategory)}
         MenuProps={FACET_MENU_PROPS}
         options={resourceCategoryOptions}
         onChange={(event) => {
@@ -419,7 +357,7 @@ const TopicSearchFilterBar: React.FC<TopicSearchFilterBarProps> = ({
   ].filter((control): control is React.ReactElement => control !== null)
 
   return (
-    <Card data-testid="topic-search-filter-bar">
+    <Row data-testid="topic-search-filter-bar">
       <StyledSearchField
         value={currentText}
         /* 48px, which is what makes the card the design's 96px tall. */
@@ -442,7 +380,7 @@ const TopicSearchFilterBar: React.FC<TopicSearchFilterBarProps> = ({
           </React.Fragment>
         ))}
       </Facets>
-    </Card>
+    </Row>
   )
 }
 

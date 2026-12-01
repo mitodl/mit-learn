@@ -45,58 +45,6 @@ def reload_mocked_pipeline(*patchers):
     reload(pipelines)
 
 
-def test_mit_edx_courses_etl():
-    """Verify that mit edx courses etl pipeline executes correctly"""
-    with reload_mocked_pipeline(
-        patch("learning_resources.etl.mit_edx.extract", autospec=True),
-        patch("learning_resources.etl.mit_edx.transform", autospec=False),
-        patch("learning_resources.etl.loaders.load_courses", autospec=True),
-    ) as patches:
-        mock_extract, mock_transform, mock_load_courses = patches
-        result = pipelines.mit_edx_courses_etl()
-
-    mock_extract.assert_called_once_with()
-
-    # each of these should be called with the return value of the extract
-    mock_transform.assert_called_once_with(mock_extract.return_value)
-
-    # load_courses should be called *only* with the return value of transform
-    mock_load_courses.assert_called_once_with(
-        ETLSource.mit_edx.name,
-        mock_transform.return_value,
-        config=CourseLoaderConfig(prune=True),
-    )
-
-    assert result == mock_load_courses.return_value
-
-
-def test_mit_edx_programs_etl():
-    """Verify that mit edx programs etl pipeline executes correctly"""
-    with reload_mocked_pipeline(
-        patch("learning_resources.etl.mit_edx_programs.extract", autospec=True),
-        patch("learning_resources.etl.mit_edx_programs.transform", autospec=False),
-        patch("learning_resources.etl.loaders.load_programs", autospec=True),
-    ) as patches:
-        mock_extract, mock_transform, mock_load_programs = patches
-        result = pipelines.mit_edx_programs_etl()
-
-    mock_extract.assert_called_once_with()
-
-    # each of these should be called with the return value of the extract
-    mock_transform.assert_called_once_with(mock_extract.return_value)
-
-    # load_courses should be called *only* with the return value of transform
-    mock_load_programs.assert_called_once_with(
-        ETLSource.mit_edx.name,
-        mock_transform.return_value,
-        config=ProgramLoaderConfig(
-            courses=CourseLoaderConfig(fetch_only=True), prune=True
-        ),
-    )
-
-    assert result == mock_load_programs.return_value
-
-
 def test_mitxonline_programs_etl():
     """Verify that mitxonline programs etl pipeline executes correctly"""
     with reload_mocked_pipeline(
@@ -293,15 +241,16 @@ def test_ocw_courses_etl(
         ]
     )
 
-    # Open Textbook resources are always created regardless of
-    # CREATE_HIDDEN_OCW_LEARNING_MATERIALS. Activity Assignments are only created
-    # when CREATE_HIDDEN_OCW_LEARNING_MATERIALS is True.
+    # Open Textbook resources are always created. The Activity Assignment is
+    # not converted to structured markdown, so it has no problems to become
+    # learning materials, with or without CREATE_HIDDEN_OCW_LEARNING_MATERIALS.
     if skip_content_files:
         assert learning_materials.count() == 0
-    elif create_hidden_ocw_learning_materials:
-        assert learning_materials.count() == 2
     else:
         assert learning_materials.count() == 1
+        assert not learning_materials.filter(
+            resource_category="Practice & Assignment"
+        ).exists()
 
     if not skip_content_files:
         textbook = learning_materials.get(title="Textbook Title")
@@ -311,19 +260,6 @@ def test_ocw_courses_etl(
             "Open Textbooks"
         ]
         assert textbook.resource_category == OCW_CONTENT_CATEGORY_OPEN_TEXTBOOKS
-
-    if not skip_content_files and create_hidden_ocw_learning_materials:
-        activity = learning_materials.get(title="Resource Title")
-        assert (
-            activity.readable_id
-            == "97db384ef34009a64df7cb86cf701979-courses/16-01-unified-engineering-i-ii-iii-iv-fall-2005-spring-2006/resources/resource/"
-        )
-        assert activity.platform.code == PlatformType.ocw.name
-        assert activity.offered_by.code == OfferedBy.ocw.name
-        assert list(activity.resource_tags.values_list("name", flat=True)) == [
-            "Activity Assignments"
-        ]
-        assert activity.resource_category == "Practice & Assignment"
 
 
 @mock_aws
@@ -501,8 +437,6 @@ def test_posthog_etl():
 COURSE = LearningResourceType.course.name
 PROGRAM = LearningResourceType.program.name
 OWNED_PIPELINES = [
-    ("mit_edx_courses_etl", "mit_edx.extract", ETLSource.mit_edx, [COURSE]),
-    ("mit_edx_programs_etl", "mit_edx_programs.extract", ETLSource.mit_edx, [PROGRAM]),
     (
         "mitxonline_courses_etl",
         "mitxonline.extract_courses",
@@ -519,7 +453,6 @@ OWNED_PIPELINES = [
     ("xpro_programs_etl", "xpro.extract_programs", ETLSource.xpro, [PROGRAM]),
     ("oll_etl", "oll.extract", ETLSource.oll, [COURSE]),
     ("sloan_courses_etl", "sloan.extract", ETLSource.see, [COURSE]),
-    ("ovs_etl", "ovs.extract", ETLSource.ovs, [LearningResourceType.video.name]),
     (
         "podcast_etl",
         "podcast.extract",
@@ -597,3 +530,56 @@ def test_ocw_courses_etl_skips_when_legacy_does_not_own_courses(mocker):
 
     mock_boto.resource.assert_not_called()
     mock_extract.assert_not_called()
+
+
+@mock_aws
+@pytest.mark.django_db
+def test_ocw_courses_etl_ocr_pdfs(settings, mocker):
+    """ocr_pdfs reloads an unchanged course, OCRing its PDFs and nothing else"""
+    setup_s3_ocw(settings)
+    mocker.patch("learning_resources.etl.pipelines.loaders.resource_upserted_actions")
+    mocker.patch(
+        "learning_resources.etl.pipelines.loaders.content_files_loaded_actions"
+    )
+    mocker.patch(
+        "learning_resources.etl.ocw.extract_text_metadata",
+        return_value={"content": "TIKA"},
+    )
+    mock_ocr = mocker.patch(
+        "learning_resources.etl.ocw.extract_pdf_bytes_with_ocr",
+        return_value={"content": "OCR"},
+    )
+    pipelines.ocw_courses_etl(url_paths=[OCW_TEST_PREFIX], force_overwrite=False)
+    mock_ocr.assert_not_called()
+
+    mocker.patch(
+        "learning_resources.etl.ocw.extract_text_metadata",
+        return_value={"content": "NEW TIKA"},
+    )
+    pipelines.ocw_courses_etl(
+        url_paths=[OCW_TEST_PREFIX], force_overwrite=False, ocr_pdfs=True
+    )
+
+    run = LearningResource.objects.get(
+        resource_type=LearningResourceType.course.name
+    ).runs.first()
+    contents = {
+        content_file.file_extension: content_file.content
+        for content_file in run.content_files.filter(published=True)
+        if content_file.content
+    }
+    # the video's transcript is a PDF too, but is not OCR'd
+    assert contents[".pdf"] == "OCR"
+    assert contents[".mp4"] == "TIKA"
+    assert (
+        mock_ocr.call_count
+        == run.content_files.filter(published=True, file_extension=".pdf").count()
+    )
+    # each PDF's figures are saved under its content file's key and S3 ETag
+    pdf_keys = set(
+        run.content_files.filter(published=True, file_extension=".pdf").values_list(
+            "key", flat=True
+        )
+    )
+    assert {call.kwargs["key"] for call in mock_ocr.call_args_list} == pdf_keys
+    assert all(call.kwargs["version"] for call in mock_ocr.call_args_list)
