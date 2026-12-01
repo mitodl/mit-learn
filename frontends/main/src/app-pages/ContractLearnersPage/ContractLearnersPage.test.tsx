@@ -545,6 +545,37 @@ describe("ContractLearnersPage", () => {
       expect(learnerCell).toHaveStyle({ boxShadow: "none" })
     })
 
+    test("drops the pinned column's shadow when the grid returns after no matches", async () => {
+      const { contractId } = renderGrid("/", oneModule())
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_started"] },
+      )
+
+      const scrolledCell = (await screen.findByText("Ada Lovelace")).closest(
+        '[role="rowheader"]',
+      )!
+      fireEvent.scroll(
+        screen.getByRole("region", { name: /Learner progress by module/ }),
+        { target: { scrollLeft: 40 } },
+      )
+      expect(scrolledCell).not.toHaveStyle({ boxShadow: "none" })
+      await pickStatus("Not started")
+      await screen.findByText("No learners match this filter.", {
+        ignore: "[role=status]",
+      })
+      await pickStatus("All learners")
+
+      const learnerCell = (await screen.findByText("Ada Lovelace")).closest(
+        '[role="rowheader"]',
+      )!
+      expect(learnerCell).toHaveStyle({ boxShadow: "none" })
+    })
+
     test("says how many of the contract's learners match", async () => {
       const { contractId } = renderGrid()
       mockGridPage(contractId, 0, [
@@ -1248,10 +1279,10 @@ describe("ContractLearnersPage", () => {
 
     /**
      * Not "No learners found." — that would read as if the contract has no
-     * learners at all. The text also appears in the role="status" echo, so the
-     * query is scoped to the cell.
+     * learners at all. The text also appears in the role="status" echo, which
+     * the query ignores.
      */
-    test("a status filter with no matches reads as a filter, not an empty contract", async () => {
+    test("a status filter with no matches shows only a message that reads as a filter", async () => {
       const { contractId } = renderGrid("/", oneModule())
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
       mockGridPage(
@@ -1265,9 +1296,61 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Everyone")
       await pickStatus("Not started")
 
-      await within(await screen.findByRole("cell")).findByText(
-        "No learners match this filter.",
+      await screen.findByText("No learners match this filter.", {
+        ignore: "[role=status]",
+      })
+      expect(
+        screen.queryByRole("table", { name: "Learner progress by module" }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("list", { name: "Legend" }),
+      ).not.toBeInTheDocument()
+    })
+
+    /** The last filter's empty result is still on screen, but its message no longer applies. */
+    test("says it's loading, not that the contract is empty, while a cleared filter loads", async () => {
+      const everyone =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      const { contractId } = renderGrid("/?status=not_started", oneModule())
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["not_started"] },
       )
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+        }),
+        everyone.promise,
+      )
+
+      await screen.findByText("No learners match this filter.", {
+        ignore: "[role=status]",
+      })
+      await pickStatus("All learners")
+
+      expect(await screen.findByText("Loading learners")).toHaveAttribute(
+        "role",
+        "status",
+      )
+      expect(screen.queryByText("No learners found.")).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("No learners match this filter."),
+      ).not.toBeInTheDocument()
+
+      await act(async () => {
+        everyone.resolve(
+          analyticsFactories.learnersEnvelope(
+            analyticsFactories.learnersFromRows([learnerNamed("Ada Lovelace")]),
+          ),
+        )
+      })
+      await screen.findByText("Ada Lovelace")
     })
   })
 
