@@ -2026,43 +2026,11 @@ class SyncOCWCoursesTask(BaseWarehouseETLTask):
 SyncOCWCoursesTask = app.register_task(SyncOCWCoursesTask())
 
 
-# The catalog syncs, each with the views whose rebuild reruns it, in the order a
-# batch naming several queues them: programs look their courses up, so a
-# source's programs follow its courses. A program's course view reruns it too:
-# the xPRO programs sync drops a course Learn doesn't have yet, so a course
-# rebuild reruns it to add the course, and the MITx Online one reads that view.
-WAREHOUSE_VIEW_SYNCS = (
-    (SyncOCWCoursesTask, {"integrations__learn__ocw_courses"}),
-    (
-        SyncXproCoursesTask,
-        {"integrations__learn__xpro_courses", "integrations__learn__xpro_runs"},
-    ),
-    (
-        SyncXproProgramsTask,
-        {"integrations__learn__xpro_programs", "integrations__learn__xpro_courses"},
-    ),
-    (
-        SyncMITxOnlineCoursesTask,
-        {
-            "integrations__learn__mitxonline_courses",
-            "integrations__learn__mitxonline_runs",
-        },
-    ),
-    (
-        SyncMITxOnlineProgramsTask,
-        {
-            "integrations__learn__mitxonline_programs",
-            "integrations__learn__mitxonline_program_children",
-            "integrations__learn__mitxonline_courses",
-        },
-    ),
-)
-
-
 def queue_warehouse_syncs(view_names):
     """
-    Queue a full run of each catalog sync that one of the named views reruns
-    (see WAREHOUSE_VIEW_SYNCS).
+    Queue a full run of each warehouse sync that one of the named views reruns
+    (see WAREHOUSE_VIEW_SYNCS): the catalog syncs, and the Canvas content-file
+    sync, which loads only the runs whose fingerprint changed.
 
     A source's syncs are chained in WAREHOUSE_VIEW_SYNCS order, and the sources
     run side by side. Each sync checks ownership when it runs, so this queues
@@ -2386,3 +2354,46 @@ class SyncCanvasContentFilesTask(SyncContentFilesTask):
 
 
 SyncCanvasContentFilesTask = app.register_task(SyncCanvasContentFilesTask())
+
+
+# The warehouse syncs, each with the views whose rebuild reruns it, in the order a
+# batch naming several queues them: programs look their courses up, so a
+# source's programs follow its courses. A program's course view reruns it too:
+# the xPRO programs sync drops a course Learn doesn't have yet, so a course
+# rebuild reruns it to add the course, and the MITx Online one reads that view.
+WAREHOUSE_VIEW_SYNCS = (
+    (SyncOCWCoursesTask, {"integrations__learn__ocw_courses"}),
+    (
+        SyncXproCoursesTask,
+        {"integrations__learn__xpro_courses", "integrations__learn__xpro_runs"},
+    ),
+    (
+        SyncXproProgramsTask,
+        {"integrations__learn__xpro_programs", "integrations__learn__xpro_courses"},
+    ),
+    (
+        SyncMITxOnlineCoursesTask,
+        {
+            "integrations__learn__mitxonline_courses",
+            "integrations__learn__mitxonline_runs",
+        },
+    ),
+    (
+        SyncMITxOnlineProgramsTask,
+        {
+            "integrations__learn__mitxonline_programs",
+            "integrations__learn__mitxonline_program_children",
+            "integrations__learn__mitxonline_courses",
+        },
+    ),
+    # Canvas content files have no per-run sender: the platform's Canvas export
+    # webhook fires before the export reaches the warehouse, so a rebuild of the
+    # views is the signal (ol-data-platform contentfile_scoped_pull_contract.md)
+    (
+        SyncCanvasContentFilesTask,
+        {
+            warehouse_content_files.CANVAS_COURSES_VIEW,
+            warehouse_content_files.CANVAS_VIEW,
+        },
+    ),
+)

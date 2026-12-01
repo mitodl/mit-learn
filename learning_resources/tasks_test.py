@@ -3530,8 +3530,31 @@ def test_warehouse_view_syncs_cover_every_catalog_sync():
         tasks.SyncXproProgramsTask,
         tasks.SyncMITxOnlineCoursesTask,
         tasks.SyncMITxOnlineProgramsTask,
+        tasks.SyncCanvasContentFilesTask,
     ):
         assert task.table_name in by_task[task]
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        "integrations__learn__canvas_courses",
+        "integrations__learn__canvas_content_files",
+    ],
+)
+def test_queue_warehouse_syncs_queues_the_canvas_sync_for_either_view(mocker, view):
+    """
+    A rebuild of the Canvas courses or content files view queues one full
+    SyncCanvasContentFilesTask, since no sender names Canvas runs one by one
+    """
+    mock_chain = mocker.patch("learning_resources.tasks.celery.chain")
+
+    assert tasks.queue_warehouse_syncs([view]) == (
+        [tasks.SyncCanvasContentFilesTask.name],
+        [],
+    )
+
+    mock_chain.assert_called_once_with(tasks.SyncCanvasContentFilesTask.si())
 
 
 def _warehouse_owns_content_files(etl_source):
