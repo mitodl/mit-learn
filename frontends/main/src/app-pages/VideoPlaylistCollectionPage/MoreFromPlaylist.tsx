@@ -125,26 +125,24 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
   if (shorts) {
     return (
       <>
-        <Styled.ShortsMoreFromHeader>
-          <Styled.MoreFromTitle component="h2">
-            More from {playlistLabel}
-          </Styled.MoreFromTitle>
-          {hasMore && (
-            <Styled.ShortsSeeAllLink
-              href={playlistHref}
-              aria-label={`View all videos in ${playlistLabel}`}
-            >
-              View all in {playlistLabel}
-              <RiArrowRightLine aria-hidden />
-            </Styled.ShortsSeeAllLink>
-          )}
-        </Styled.ShortsMoreFromHeader>
+        <Styled.ShortsMoreFromTitle component="h2">
+          More from {playlistLabel}
+        </Styled.ShortsMoreFromTitle>
         <ShortCards
           videos={videos}
           getHref={(video) =>
             videoDetailPath(video.id, playlistId, video.url_slug)
           }
         />
+        {hasMore && (
+          <Styled.ShortsSeeAllLink
+            href={playlistHref}
+            aria-label={`View all videos in ${playlistLabel}`}
+          >
+            View all in {playlistLabel}
+            <RiArrowRightLine aria-hidden />
+          </Styled.ShortsSeeAllLink>
+        )}
       </>
     )
   }

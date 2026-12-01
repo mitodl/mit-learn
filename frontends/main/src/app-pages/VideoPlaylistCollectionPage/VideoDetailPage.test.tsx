@@ -129,18 +129,17 @@ describe("VideoDetailPage", () => {
     )
   })
 
-  test("'more from this playlist' shows shorts as a grid of four cards, after 'Up next'", async () => {
+  test("'more from this playlist' shows shorts as a grid of four cards", async () => {
     const makeShort = () =>
       makeVideo({ resource_category: VIDEO_SHORT_CATEGORY })
-    const [current, ...siblings] = Array.from({ length: 9 }, makeShort)
+    const [current, ...siblings] = Array.from({ length: 6 }, makeShort)
     renderPage({
       video: current,
       playlistId: 99,
       playlistItems: [current, ...siblings],
     })
 
-    // The first three siblings are "Up next"; the cards continue from there.
-    const shown = siblings.slice(3, 7)
+    const shown = siblings.slice(0, 4)
     await screen.findByText(shown[0].title)
     const section = document.getElementById("more-from-playlist")!
     const cards = within(section).getAllByRole("listitem")
@@ -163,92 +162,12 @@ describe("VideoDetailPage", () => {
     expect(
       within(section).queryByRole("link", { name: /^Open video / }),
     ).not.toBeInTheDocument()
-    // 9 videos: the current one, three up next and four cards leave one unseen.
+    // 6 videos: the current one and four cards leave one unseen.
     within(section).getByRole("link", { name: /^View all videos in / })
-  })
-
-  describe("a short in a shorts playlist lists 'Up next'", () => {
-    const makeShort = () =>
-      makeVideo({ resource_category: VIDEO_SHORT_CATEGORY })
-    const upNextLinks = async () => {
-      const upNext = await screen.findByRole("region", {
-        name: "Up next in this collection",
-      })
-      return within(upNext).getAllByRole("link")
-    }
-
-    test("the playing video, then the three after it", async () => {
-      const shorts = Array.from({ length: 6 }, makeShort)
-      const current = shorts[1]
-      renderPage({ video: current, playlistId: 99, playlistItems: shorts })
-
-      const links = await upNextLinks()
-      expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        [current, ...shorts.slice(2, 5)].map((short) =>
-          videoDetailPath(short.id, 99, short.url_slug),
-        ),
-      )
-      expect(links[0]).toHaveAttribute("aria-current", "page")
-      expect(links[0]).toHaveTextContent("Now playing")
-      links.slice(1).forEach((link) => {
-        expect(link).not.toHaveAttribute("aria-current")
-        expect(link).not.toHaveTextContent("Now playing")
-      })
-    })
-
-    test("from the start of the playlist once it reaches the end", async () => {
-      const shorts = Array.from({ length: 6 }, makeShort)
-      const current = shorts[4]
-      renderPage({ video: current, playlistId: 99, playlistItems: shorts })
-
-      const links = await upNextLinks()
-      expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        [current, shorts[5], shorts[0], shorts[1]].map((short) =>
-          videoDetailPath(short.id, 99, short.url_slug),
-        ),
-      )
-    })
-
-    test("only the rest of the page when the playlist has more", async () => {
-      // A full first page: the playlist may go on past it.
-      const shorts = Array.from({ length: VIDEO_PLAYLIST_PAGE_SIZE }, makeShort)
-      const current = shorts[VIDEO_PLAYLIST_PAGE_SIZE - 2]
-      renderPage({ video: current, playlistId: 99, playlistItems: shorts })
-
-      const links = await upNextLinks()
-      expect(links.map((link) => link.getAttribute("href"))).toEqual(
-        [current, shorts[VIDEO_PLAYLIST_PAGE_SIZE - 1]].map((short) =>
-          videoDetailPath(short.id, 99, short.url_slug),
-        ),
-      )
-    })
-
-    test("not for a short past the loaded page", async () => {
-      const shorts = Array.from({ length: VIDEO_PLAYLIST_PAGE_SIZE }, makeShort)
-      const current = makeShort()
-      renderPage({ video: current, playlistId: 99, playlistItems: shorts })
-
-      // "More from" still shows the page's first four.
-      await screen.findByText(shorts[0].title)
-      expect(
-        screen.queryByRole("region", { name: "Up next in this collection" }),
-      ).not.toBeInTheDocument()
-    })
-
-    test("not for a regular video", async () => {
-      const current = makeVideo()
-      const sibling = makeVideo()
-      renderPage({
-        video: current,
-        playlistId: 99,
-        playlistItems: [current, sibling],
-      })
-
-      await screen.findByRole("link", { name: `Open video ${sibling.title}` })
-      expect(
-        screen.queryByRole("region", { name: "Up next in this collection" }),
-      ).not.toBeInTheDocument()
-    })
+    // The short is the page's only column beside its player.
+    expect(
+      screen.queryByRole("region", { name: /^Up next/ }),
+    ).not.toBeInTheDocument()
   })
 
   test("'more from this playlist' keeps rows when the current video is the playlist's only regular one", async () => {
