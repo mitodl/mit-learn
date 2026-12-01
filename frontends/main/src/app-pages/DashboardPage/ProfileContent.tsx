@@ -95,7 +95,7 @@ const ProfileContent: React.FC = () => {
     })) ?? []
   const formik = useFormik({
     enableReinitialize: true,
-    initialValues: initialFormData ?? ProfileSchema.getDefault(),
+    initialValues: initialFormData,
     validationSchema: ProfileSchema,
     onSubmit: async (values) => {
       if (formik.dirty) {
