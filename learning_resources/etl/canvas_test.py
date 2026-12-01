@@ -2942,3 +2942,33 @@ def test_load_problem_files_writes_nothing_without_ownership():
     assert load_problem_files(run, [{"source_path": "tutorbot/ps1/new.txt"}]) == []
 
     assert list(TutorProblemFile.objects.all()) == [kept]
+
+
+def test_sync_canvas_archive_stamps_when_tutor_files_are_not_owned(mocker, sync_mocks):
+    """
+    Tutor problem files another pipeline owns are skipped before extraction, so
+    an archive that has some is still marked processed, even when the caller
+    asked for them
+    """
+    transform = mocker.patch(
+        "learning_resources.etl.canvas.transform_canvas_problem_files",
+        side_effect=lambda *_args, **_kwargs: iter(
+            [{"source_path": "tutorbot/p1/problem.pdf"}]
+        ),
+    )
+    ETLSourceOwnershipFactory.create(
+        etl_source=ETLSource.canvas.name,
+        resource_type=TUTOR_PROBLEM_FILE,
+        owner=ETLSourceOwnership.Pipeline.WAREHOUSE,
+    )
+
+    readable_id = sync_canvas_archive(
+        sync_mocks.bucket,
+        "canvas/course_content/1/abc.imscc",
+        overwrite=False,
+        tutor_files=True,
+    )
+
+    transform.assert_not_called()
+    sync_mocks.load_problems.assert_not_called()
+    assert _canvas_run(readable_id).checksum

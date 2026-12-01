@@ -24,6 +24,7 @@ from learning_resources.etl.canvas_utils import (
 )
 from learning_resources.etl.constants import ETLSource
 from learning_resources.etl.olx import get_edx_module_id
+from learning_resources.etl.ownership import TUTOR_PROBLEM_FILE, may_write
 from learning_resources.etl.utils import process_olx_path
 from learning_resources.models import (
     LearningResource,
@@ -117,10 +118,14 @@ def load_canvas_problem_files(
     Returns:
         tuple: the problem files read from the archive, the id each was saved as
             (None for one that failed to save), and the source paths whose
-            extraction failed
+            extraction failed. All three are empty when another pipeline owns
+            the source's tutor problem files, so the caller reads it as
+            nothing to load rather than as a failed load.
     """
     from learning_resources.etl.loaders import load_problem_files
 
+    if not may_write(run.learning_resource.etl_source, TUTOR_PROBLEM_FILE):
+        return [], [], []
     failed_problem_paths = []
     canvas_problem_files = list(
         transform_canvas_problem_files(
