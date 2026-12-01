@@ -954,6 +954,14 @@ def test_process_olx_path_encrypted_pdf(mocker, settings, tmp_path):
             "XML Title",
         ),
         (
+            '<!DOCTYPE video [<!ENTITY e "x">]><video display_name="T">&e;</video>',
+            "video/my-video.xml",
+            "block-v1:mit+course+type@video+block@my-video",
+            None,
+            None,
+            "My Video",
+        ),
+        (
             "<html><body>Content</body></html>",
             "html/doc.html",
             "block-v1:mit+course+type@html+block@doc",
