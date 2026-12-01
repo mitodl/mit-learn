@@ -1,0 +1,177 @@
+{% extends "admin/change_form.html" %}
+{% comment %}
+Adds a "View context document" button that shows the text vector search embeds
+for this resource. It opens rendered as markdown; "Plain text" shows the raw
+text exactly as the embedding model sees it. The rendered HTML is sanitized
+server-side (see LearningResourceAdmin.context_document_view).
+{% endcomment %}
+{% block extrastyle %}
+{{ block.super }}
+<style>
+  #context-document-dialog {
+    width: 80vw;
+    max-width: 1100px;
+    padding: 0;
+    border: 1px solid var(--hairline-color);
+    background: var(--body-bg);
+    color: var(--body-fg);
+  }
+  #context-document-dialog .context-document-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--hairline-color);
+  }
+  #context-document-dialog .context-document-content {
+    margin: 0;
+    padding: 16px 24px;
+    max-height: 70vh;
+    overflow: auto;
+  }
+  #context-document-plain {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  #context-document-rendered {
+    line-height: 1.5;
+  }
+  #context-document-rendered h1,
+  #context-document-rendered h2,
+  #context-document-rendered h3 {
+    margin: 1em 0 0.5em;
+    padding: 0;
+    background: none;
+    color: var(--body-fg);
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  #context-document-rendered h1 {
+    font-size: 1.6em;
+  }
+  #context-document-rendered h2 {
+    font-size: 1.3em;
+  }
+  #context-document-rendered h3 {
+    font-size: 1.1em;
+  }
+  #context-document-rendered p,
+  #context-document-rendered ul,
+  #context-document-rendered ol {
+    margin: 0 0 0.75em;
+    padding-left: 0;
+  }
+  #context-document-rendered ul,
+  #context-document-rendered ol {
+    padding-left: 1.5em;
+  }
+  #context-document-rendered li {
+    list-style: disc;
+  }
+  #context-document-rendered ol li {
+    list-style: decimal;
+  }
+  #context-document-rendered pre {
+    white-space: pre-wrap;
+  }
+</style>
+{% endblock %}
+
+{% block object-tools-items %}
+{% if original.pk %}
+<li>
+  <a
+    href="{% url 'admin:learning_resources_learningresource_context_document' original.pk %}"
+    id="context-document-button"
+    >View context document</a
+  >
+</li>
+{% endif %}
+{{ block.super }}
+{% endblock %}
+
+{% block after_related_objects %}
+{{ block.super }}
+{% if original.pk %}
+<dialog id="context-document-dialog">
+  <div class="context-document-header">
+    <strong>Context document</strong>
+    <div>
+      <button type="button" id="context-document-toggle" class="button" hidden>
+        Plain text
+      </button>
+      <button type="button" id="context-document-close" class="button">
+        Close
+      </button>
+    </div>
+  </div>
+  <div id="context-document-rendered" class="context-document-content"></div>
+  <pre
+    id="context-document-plain"
+    class="context-document-content"
+    hidden
+  ></pre>
+</dialog>
+<script>
+  ;(function () {
+    var button = document.getElementById('context-document-button')
+    var dialog = document.getElementById('context-document-dialog')
+    var rendered = document.getElementById('context-document-rendered')
+    var plain = document.getElementById('context-document-plain')
+    var toggle = document.getElementById('context-document-toggle')
+
+    function showPlain(isPlain) {
+      plain.hidden = !isPlain
+      rendered.hidden = isPlain
+      toggle.textContent = isPlain ? 'Rendered' : 'Plain text'
+    }
+
+    function showMessage(message) {
+      toggle.hidden = true
+      plain.textContent = message
+      showPlain(true)
+    }
+
+    document
+      .getElementById('context-document-close')
+      .addEventListener('click', function () {
+        dialog.close()
+      })
+    toggle.addEventListener('click', function () {
+      showPlain(rendered.hidden === false)
+    })
+    button.addEventListener('click', function (event) {
+      event.preventDefault()
+      showMessage('Loading…')
+      dialog.showModal()
+      fetch(button.href, { credentials: 'same-origin' })
+        .then(function (response) {
+          if (!response.ok) {
+            throw new Error('HTTP ' + response.status)
+          }
+          return response.json()
+        })
+        .then(function (data) {
+          if (data.context === null) {
+            showMessage(
+              "No context document: the resource's metadata could not be rendered.",
+            )
+            return
+          }
+          plain.textContent = data.context
+          // Sanitized server-side with nh3.
+          rendered.innerHTML = data.html
+          toggle.hidden = false
+          showPlain(false)
+        })
+        .catch(function (error) {
+          showMessage(
+            'Could not load the context document (' + error.message + ').',
+          )
+        })
+    })
+  })()
+</script>
+{% endif %}
+{% endblock %}
