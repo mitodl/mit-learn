@@ -96,7 +96,7 @@ const useLearnerFilters = () => {
     setNeedsAttentionOnly: (value: boolean) =>
       update({ needs_attention: value ? "true" : null, page: null }),
     gridModules,
-    /** shortcut: past the API's cap, a partial selection silently loses modules; limit the selection in the UI if a contract ever has more than 50. */
+    /** The Learners page refuses a partial selection past the API's cap; the slice keeps any other caller to it. */
     setGridModules: (values: string[], { keepPage = false } = {}) =>
       update({
         modules: values.slice(0, MAX_GRID_MODULES),

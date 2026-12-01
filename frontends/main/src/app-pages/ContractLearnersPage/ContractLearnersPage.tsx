@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import Image from "next/image"
+import { RiInformationLine } from "@remixicon/react"
 import {
   Container,
   MuiCheckbox,
@@ -25,7 +26,10 @@ import {
 } from "api/analytics-hooks/organizations"
 import { managerOrganizationQueries } from "api/mitxonline-hooks/organizations"
 import { isAnalyticsConfigured } from "api/runtime"
-import { AriaDisabledButtonWrapper } from "@/components/B2BTable/B2BTable"
+import {
+  AriaDisabledButtonWrapper,
+  InfoTrigger,
+} from "@/components/B2BTable/B2BTable"
 import { matchOrganizationBySlug } from "@/common/utils"
 import {
   ForbiddenError,
@@ -283,85 +287,146 @@ const MODULES_MENU_PROPS = {
       maxWidth: "calc(100vw - 32px)",
     },
   },
+  /** Courses past the limit stay reachable by keyboard, so a screen reader user still hears them. */
+  MenuListProps: { disabledItemsFocusable: true },
 }
+
+const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
+const modulesLimitText = (total: number) =>
+  `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
+
+const ModulesFilter = styled.div({ position: "relative" })
+
+/** In the label's row but outside the label, whose text names the combobox. */
+const LimitInfo = styled.span(({ theme }) => ({
+  position: "absolute",
+  top: 0,
+  right: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  height: theme.typography.subtitle2.lineHeight,
+}))
+
+const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
+  color: theme.custom.colors.darkGray2,
+}))
 
 /**
  * The count is said in the field's label, which is what names the combobox,
- * so the badge drawn inside it stays hidden.
+ * so the badge drawn inside it stays hidden. The limit is explained in a
+ * tooltip rather than help text, which would make this field taller than the
+ * others in the row; the icon's hidden text is also the field's description,
+ * so a screen reader hears it on the field. A refused change opens the
+ * tooltip too, since the click otherwise leaves the menu unchanged.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
   value: string[]
   onChange: (value: string[]) => void
   error: boolean
-}> = ({ options, value, onChange, error }) => {
+  limitRefused: boolean
+  onMenuClose: () => void
+}> = ({ options, value, onChange, error, limitRefused, onMenuClose }) => {
+  const [limitHovered, setLimitHovered] = useState(false)
   const everySelected = options.length > 0 && value.length === options.length
+  const overLimit = options.length > MAX_GRID_MODULES
+  /** One more course is over the cap, unless it's the last one, which makes every course. */
+  const atLimit =
+    value.length >= MAX_GRID_MODULES && value.length + 1 < options.length
   return (
-    <FilterField
-      label={
-        <>
-          Courses
-          {value.length > 0 ? (
-            <VisuallyHidden>, {value.length} selected</VisuallyHidden>
-          ) : null}
-        </>
-      }
-      size="medium"
-      multiple
-      value={everySelected ? [ALL_MODULES, ...value] : value}
-      error={error}
-      errorText="Couldn't load courses. Reload to try again."
-      MenuProps={MODULES_MENU_PROPS}
-      options={[
-        ...(options.length > 0
-          ? [
-              {
-                value: ALL_MODULES,
-                label: (
-                  <MenuRow>
-                    <MenuBox checked={everySelected} aria-hidden />
-                    Select all
-                  </MenuRow>
-                ),
-              },
-            ]
-          : []),
-        ...options.map((option) => ({
-          value: option.value,
-          label: (
-            <MenuRow>
-              <MenuBox checked={value.includes(option.value)} aria-hidden />
-              {option.label}
-            </MenuRow>
-          ),
-        })),
-      ]}
-      renderValue={(selected) => {
-        const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
-        if (ids.length === 0) return <SelectedValue>All courses</SelectedValue>
-        if (ids.length === 1) {
-          return (
-            <SelectedValue>
-              {options.find((option) => option.value === ids[0])?.label}
-            </SelectedValue>
-          )
+    <ModulesFilter>
+      <FilterField
+        label={
+          <>
+            Courses
+            {value.length > 0 ? (
+              <VisuallyHidden>, {value.length} selected</VisuallyHidden>
+            ) : null}
+          </>
         }
-        return facetLabel("Selected", ids)
-      }}
-      onChange={(event) => {
-        const raw = event.target.value
-        const next =
-          typeof raw === "string" ? raw.split(",") : (raw as string[])
-        const wantsAll = next.includes(ALL_MODULES)
-        if (wantsAll && !everySelected) {
-          onChange(options.map((option) => option.value))
-        } else if (!wantsAll && everySelected) {
-          onChange([])
-        } else {
-          onChange(next.filter((id) => id !== ALL_MODULES))
+        size="medium"
+        multiple
+        value={everySelected ? [ALL_MODULES, ...value] : value}
+        error={error}
+        errorText="Couldn't load courses. Reload to try again."
+        SelectDisplayProps={
+          overLimit ? { "aria-describedby": MODULES_LIMIT_HINT_ID } : undefined
         }
-      }}
-    />
+        MenuProps={MODULES_MENU_PROPS}
+        onClose={onMenuClose}
+        options={[
+          ...(options.length > 0
+            ? [
+                {
+                  value: ALL_MODULES,
+                  label: (
+                    <MenuRow>
+                      <MenuBox checked={everySelected} aria-hidden />
+                      Select all
+                    </MenuRow>
+                  ),
+                },
+              ]
+            : []),
+          ...options.map((option) => ({
+            value: option.value,
+            disabled: atLimit && !value.includes(option.value),
+            label: (
+              <MenuRow>
+                <MenuBox checked={value.includes(option.value)} aria-hidden />
+                {option.label}
+              </MenuRow>
+            ),
+          })),
+        ]}
+        renderValue={(selected) => {
+          const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
+          if (ids.length === 0)
+            return <SelectedValue>All courses</SelectedValue>
+          if (ids.length === 1) {
+            return (
+              <SelectedValue>
+                {options.find((option) => option.value === ids[0])?.label}
+              </SelectedValue>
+            )
+          }
+          return facetLabel("Selected", ids)
+        }}
+        onChange={(event) => {
+          const raw = event.target.value
+          const next =
+            typeof raw === "string" ? raw.split(",") : (raw as string[])
+          const wantsAll = next.includes(ALL_MODULES)
+          if (wantsAll && !everySelected) {
+            onChange(options.map((option) => option.value))
+          } else if (!wantsAll && everySelected) {
+            onChange([])
+          } else {
+            onChange(next.filter((id) => id !== ALL_MODULES))
+          }
+        }}
+      />
+      {overLimit ? (
+        <LimitInfo>
+          <Tooltip
+            title={modulesLimitText(options.length)}
+            open={limitHovered || limitRefused}
+            onOpen={() => setLimitHovered(true)}
+            onClose={() => setLimitHovered(false)}
+          >
+            <LimitInfoTrigger
+              // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+            >
+              <RiInformationLine aria-hidden="true" />
+              <VisuallyHidden id={MODULES_LIMIT_HINT_ID}>
+                {modulesLimitText(options.length)}
+              </VisuallyHidden>
+            </LimitInfoTrigger>
+          </Tooltip>
+        </LimitInfo>
+      ) : null}
+    </ModulesFilter>
   )
 }
 
@@ -486,6 +551,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   } = useLearnerFilters()
   const [isExporting, setIsExporting] = useState(false)
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
+  const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
     severity: "success" | "error"
@@ -597,12 +663,22 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
   /**
    * Every module is stored as `ALL_MODULES`, so the URL's 50-module cap can't
-   * drop one. The announcement is emptied on every other change, so a later
-   * reset is announced again. With no status or needs attention, the change
-   * only picks columns, so the grid has no new results to announce and the
-   * page stays.
+   * drop one; a partial selection past the cap is refused instead, such as
+   * unchecking one course after Select all. The announcement is emptied on
+   * every other change, so a later reset is announced again. With no status
+   * or needs attention, the change only picks columns, so the grid has no new
+   * results to announce and the page stays.
    */
   const handleModulesChange = (values: string[]) => {
+    if (
+      values.length > MAX_GRID_MODULES &&
+      values.length < courseOptions.length
+    ) {
+      setStatusAnnouncement(modulesLimitText(courseOptions.length))
+      setLimitRefused(true)
+      return
+    }
+    setLimitRefused(false)
     const statusCleared =
       activeStatus !== ALL &&
       (!values.length ||
@@ -946,6 +1022,8 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     value={activeGridModules}
                     onChange={handleModulesChange}
                     error={coursesFailed}
+                    limitRefused={limitRefused}
+                    onMenuClose={() => setLimitRefused(false)}
                   />
                 ) : null}
                 <StatusSelect

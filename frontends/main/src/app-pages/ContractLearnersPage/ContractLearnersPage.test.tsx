@@ -874,6 +874,97 @@ describe("ContractLearnersPage", () => {
       expect(statusField()).toHaveTextContent("Select a course first")
     })
 
+    describe("past the API's 50-course cap", () => {
+      const LIMIT_TEXT =
+        "Select up to 50 courses, or use Select all to include all 52."
+      const runs = Array.from({ length: 52 }, (_, index) =>
+        analyticsFactories.course({
+          course_readable_id: `course-v1:MITx+M${index}`,
+          course_title: `Course ${String(index).padStart(2, "0")}`,
+        }),
+      )
+      const ids = runs.map(({ course_readable_id: id }) => id)
+
+      /** Unchecking one course after Select all would leave 51, which the URL would cut to 50. */
+      test("keeps every course when one is unchecked after Select all", async () => {
+        const { contractId, location } = renderGrid(
+          `/?modules=${ALL_MODULES}`,
+          runs,
+        )
+        mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+        await screen.findByText("Ada Lovelace")
+        expect(
+          screen.getByRole("combobox", { name: /courses/i }),
+        ).toHaveAccessibleDescription(LIMIT_TEXT)
+        await user.click(screen.getByRole("combobox", { name: /courses/i }))
+        await user.click(
+          within(await screen.findByRole("listbox")).getByText("Course 01"),
+        )
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(LIMIT_TEXT)
+        await user.keyboard("{Escape}")
+        await waitFor(() =>
+          expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
+        )
+
+        expect(location.current.searchParams.getAll("modules")).toEqual([
+          ALL_MODULES,
+        ])
+        expect(
+          screen.getByRole("combobox", { name: /courses\s*, 52 selected/i }),
+        ).toBeInTheDocument()
+        expect(
+          screen.getByText(LIMIT_TEXT, { selector: '[role="status"]' }),
+        ).toBeInTheDocument()
+      })
+
+      test("explains the limit in a tooltip on an info icon", async () => {
+        const { contractId } = renderGrid("/", runs)
+        mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+        await screen.findByText("Ada Lovelace")
+        const info = screen.getByLabelText(LIMIT_TEXT)
+        await user.hover(info)
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(LIMIT_TEXT)
+        await user.unhover(info)
+        await user.click(screen.getByRole("combobox", { name: /courses/i }))
+        await user.keyboard("{Escape}")
+        await user.tab()
+        expect(info).toHaveFocus()
+      })
+
+      test("has no limit info on a contract with 50 courses or fewer", async () => {
+        const { contractId } = renderGrid("/", runs.slice(0, 50))
+        mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+        await screen.findByText("Ada Lovelace")
+        expect(
+          screen.queryByLabelText(/Select up to 50 courses/),
+        ).not.toBeInTheDocument()
+        expect(
+          screen.getByRole("combobox", { name: /courses/i }),
+        ).not.toHaveAccessibleDescription()
+      })
+
+      test("makes unchecked courses unavailable once 50 are selected", async () => {
+        const modules = ids
+          .slice(0, 50)
+          .map((id) => `modules=${encodeURIComponent(id)}`)
+          .join("&")
+        const { contractId } = renderGrid(`/?${modules}`, runs)
+        mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+        await screen.findByText("Ada Lovelace")
+        await user.click(screen.getByRole("combobox", { name: /courses/i }))
+        const listbox = await screen.findByRole("listbox")
+        const optionOf = (text: string) =>
+          within(listbox).getByText(text).closest('[role="option"]')
+        expect(optionOf("Course 50")).toHaveAttribute("aria-disabled", "true")
+        expect(optionOf("Course 49")).not.toHaveAttribute("aria-disabled")
+        expect(optionOf("Select all")).not.toHaveAttribute("aria-disabled")
+      })
+    })
+
     /** With no status, every learner has a status in every module, so a module selection can't leave anyone out. */
     test("narrows the columns, and keeps every learner, when no status is selected", async () => {
       const { contractId, location } = renderGrid()
