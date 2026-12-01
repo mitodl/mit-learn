@@ -8,23 +8,12 @@ import { IMPACT_REPORT_URLS } from "./links"
 const REPORT_COVER_MOBILE_RATIO = "368 / 210"
 const COMPACT_TEXT_MIN_WIDTH = "200px"
 
-/**
- * Continues the testimonial's gray band, after a divider spaced like the
- * band's own padding. On phones the sections are separate, with no divider.
- */
 const Inner = styled(SectionInner)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   gap: "40px",
-  paddingTop: "64px",
-  borderTop: `1px solid ${theme.custom.colors.silverGray}`,
-  [theme.breakpoints.down("md")]: {
-    paddingTop: "40px",
-  },
   [theme.breakpoints.down("sm")]: {
     gap: "24px",
-    paddingTop: 0,
-    borderTop: "none",
   },
 }))
 

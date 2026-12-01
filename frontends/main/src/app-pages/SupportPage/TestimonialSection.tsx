@@ -44,8 +44,10 @@ const mediaUrl = (url: string) =>
   new URL(url, env("NEXT_PUBLIC_MITOL_API_BASE_URL")).toString()
 
 /**
- * The impact reports section below continues this gray band after a divider,
- * so there's no bottom padding here. On phones the sections are separate.
+ * The impact reports section below continues this gray band, so the band
+ * ends in a divider, spaced like its padding, instead of its own padding.
+ * With no testimonial the section and its divider go together. On phones
+ * the sections are separate, with no divider.
  */
 const Band = styled(Section)(({ theme }) => ({
   [theme.breakpoints.up("sm")]: {
@@ -57,8 +59,15 @@ const Inner = styled(SectionInner)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   gap: "40px",
+  paddingBottom: "64px",
+  borderBottom: `1px solid ${theme.custom.colors.silverGray}`,
+  [theme.breakpoints.down("md")]: {
+    paddingBottom: "40px",
+  },
   [theme.breakpoints.down("sm")]: {
     gap: "24px",
+    paddingBottom: 0,
+    borderBottom: "none",
   },
 }))
 
