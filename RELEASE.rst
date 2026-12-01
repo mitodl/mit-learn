@@ -1,6 +1,20 @@
 Release Notes
 =============
 
+Version 0.89.1
+--------------
+
+- Show shorts playlists as a grid of vertical cards (#4376)
+- Order the B2B Monthly engagement table from most recent month to least (#4406)
+- Say how delivery assets send allow_mass_unpublish (#4293)
+- Show one column per course and list Not enrolled members on the B2B Learners page (#4380)
+- Add a command to set topic descriptions from the topic copy sheet (#4389)
+- Keep omitted test_mode courses out of the warehouse unpublish limit (#4365)
+- Count an edit to a published Canvas syllabus in the course checksum (#4385)
+- Remove the legacy OVS video ETL (#4384)
+- Update dependency katex to ^0.19.0 [SECURITY] (#4394)
+- Update dependency soupsieve to v4 [SECURITY] (#4355)
+
 Version 0.88.8
 --------------
 
