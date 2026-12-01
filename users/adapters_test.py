@@ -1,14 +1,12 @@
 import json
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from django.test import RequestFactory
 from django.urls import reverse
-from django.utils import timezone
-from oauth2_provider.models import AccessToken
 
 from main.factories import UserFactory
+from main.middleware.scim_scope_test import _token
 from users.adapters import LearnUserAdapter, full_name_from_scim
 from users.models import User
 
@@ -79,12 +77,7 @@ def test_from_dict_without_full_name_uses_name_parts():
 @pytest.fixture
 def scim_client(client):
     """Return a test client with a valid scim-scoped bearer token"""
-    token = AccessToken.objects.create(
-        user=UserFactory.create(is_staff=True),
-        token=uuid4().hex,
-        scope="scim",
-        expires=timezone.now() + timedelta(hours=1),
-    )
+    token = _token(UserFactory.create(is_staff=True))
     client.defaults["HTTP_AUTHORIZATION"] = f"Bearer {token.token}"
     return client
 
