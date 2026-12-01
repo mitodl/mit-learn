@@ -4,6 +4,24 @@ from authentication.hooks import get_plugin_manager
 from profiles.models import Profile
 
 
+def full_name_from_scim(d):
+    """
+    Return the full name in a SCIM user dict.
+
+    `fullName` is a non-standard top-level attribute (Keycloak's fullName user
+    attribute) and isn't always sent. `name` is the SCIM complex attribute
+    (givenName/familyName), so it can't be used as-is.
+    """
+    full_name = d.get("fullName")
+    if isinstance(full_name, str) and full_name.strip():
+        return full_name.strip()
+    name = d.get("name", {})
+    parts = (name.get("givenName"), name.get("familyName"))
+    return " ".join(
+        part.strip() for part in parts if isinstance(part, str) and part.strip()
+    )
+
+
 class LearnUserAdapter(UserAdapter):
     """
     Custom adapter to extend django_scim library.  This is required in order
@@ -37,7 +55,7 @@ class LearnUserAdapter(UserAdapter):
         super().from_dict(d)
 
         self.obj.profile = getattr(self.obj, "profile", Profile())
-        self.obj.profile.name = d.get("fullName", d.get("name", ""))
+        self.obj.profile.name = full_name_from_scim(d)
         self.obj.profile.email_optin = d.get("emailOptIn", 1) == 1
 
     def save(self):
