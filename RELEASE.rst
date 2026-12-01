@@ -1,6 +1,19 @@
 Release Notes
 =============
 
+Version 0.89.3
+--------------
+
+- Treat an XML entity declaration as malformed in OlxArchive (#4156)
+- Stop writing profile fields to the learner's shared memory (#4409)
+- resource id filter (#4403)
+- remove extra transcripts from content files (#4382)
+- add profile claim tables (#4335)
+- Add a Not enrolled tile to the B2B dashboard's Learner progress section (#4404)
+- Bump smoot-design to 6.44.0 for the Contact Us Help label and admin-edited text (#4415)
+- Add a --load mode to backpopulate_ovs_data for local dev (#4397)
+- Show only a message when no learners match on the B2B Learners page (#4405)
+
 Version 0.89.2
 --------------
 
