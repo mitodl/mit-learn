@@ -651,7 +651,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
             <ScrollRegion
               ref={regionRef}
               role="region"
-              aria-label="Learner progress by module, scrolls horizontally"
+              aria-label="Learner progress by course, scrolls horizontally"
               // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
               tabIndex={0}
               onScroll={(event) =>
@@ -660,7 +660,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
             >
               <Grid
                 role="table"
-                aria-label="Learner progress by module"
+                aria-label="Learner progress by course"
                 aria-busy={isBusy}
                 style={{ minWidth: width }}
               >
