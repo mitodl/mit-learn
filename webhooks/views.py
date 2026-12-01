@@ -600,7 +600,7 @@ def process_delete_content_file_request(data):
 class WarehouseViewsWebhookView(BaseWebhookView):
     """
     Webhook handler for the OL Data Platform's "these views were rebuilt"
-    message. It queues a full run of each catalog sync that reads one of them,
+    message. It queues a full run of each warehouse sync that reads one of them,
     so a change reaches MIT Learn without waiting for the sync's daily run.
 
     A 200 says the syncs were queued, not that anything was loaded: each sync

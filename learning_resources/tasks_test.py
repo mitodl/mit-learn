@@ -3557,6 +3557,35 @@ def test_queue_warehouse_syncs_queues_the_canvas_sync_for_either_view(mocker, vi
     mock_chain.assert_called_once_with(tasks.SyncCanvasContentFilesTask.si())
 
 
+def test_queue_warehouse_syncs_runs_canvas_beside_a_catalog_source(mocker):
+    """
+    A batch naming a Canvas view and an OCW view queues each source's sync in a
+    chain of its own, so neither waits on the other
+    """
+    mock_chain = mocker.patch("learning_resources.tasks.celery.chain")
+
+    queued, unknown = tasks.queue_warehouse_syncs(
+        [
+            "integrations__learn__canvas_content_files",
+            "integrations__learn__ocw_courses",
+        ]
+    )
+
+    assert sorted(queued) == sorted(
+        [tasks.SyncOCWCoursesTask.name, tasks.SyncCanvasContentFilesTask.name]
+    )
+    assert unknown == []
+    assert sorted(
+        (call.args for call in mock_chain.call_args_list), key=lambda args: args[0].task
+    ) == sorted(
+        [
+            (tasks.SyncOCWCoursesTask.si(),),
+            (tasks.SyncCanvasContentFilesTask.si(),),
+        ],
+        key=lambda args: args[0].task,
+    )
+
+
 def _warehouse_owns_content_files(etl_source):
     factories.ETLSourceOwnershipFactory.create(
         etl_source=etl_source,
