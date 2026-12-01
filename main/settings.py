@@ -492,12 +492,29 @@ AWS_SECRET_ACCESS_KEY = get_string("AWS_SECRET_ACCESS_KEY", False)  # noqa: FBT0
 AWS_STORAGE_BUCKET_NAME = get_string("AWS_STORAGE_BUCKET_NAME", False)  # noqa: FBT003
 AWS_QUERYSTRING_AUTH = get_string("AWS_QUERYSTRING_AUTH", False)  # noqa: FBT003
 # Provide nice validation of the configuration
-if MITOL_USE_S3 and (
-    not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY or not AWS_STORAGE_BUCKET_NAME
-):
-    msg = "You have enabled S3 support, but are missing one of AWS_ACCESS_KEY_ID, \
-    AWS_SECRET_ACCESS_KEY, or AWS_STORAGE_BUCKET_NAME"
-    raise ImproperlyConfigured(msg)
+if MITOL_USE_S3:
+    # The default storage may point at an S3-compatible endpoint with its own
+    # credentials (local development runs RustFS). Those override the legacy AWS
+    # pair, so one complete pair is enough -- but half an override would pair one
+    # endpoint's key id with the other's secret, which is never what was meant.
+    _storage_options = STORAGES["default"].get("OPTIONS", {})
+    _storage_key_id = _storage_options.get("access_key")
+    _storage_secret = _storage_options.get("secret_key")
+    if (
+        not AWS_STORAGE_BUCKET_NAME
+        or bool(_storage_key_id) != bool(_storage_secret)
+        or not (
+            (_storage_key_id and _storage_secret)
+            or (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)
+        )
+    ):
+        msg = (
+            "You have enabled S3 support, but are missing AWS_STORAGE_BUCKET_NAME or "
+            "a complete pair of credentials: either AWS_S3_ACCESS_KEY_ID and "
+            "AWS_S3_SECRET_ACCESS_KEY for an S3-compatible endpoint, or "
+            "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+        )
+        raise ImproperlyConfigured(msg)
 
 
 IMAGEKIT_SPEC_CACHEFILE_NAMER = "imagekit.cachefiles.namers.source_name_dot_hash"

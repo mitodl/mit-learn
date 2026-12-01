@@ -564,6 +564,56 @@ class TestSettings(TestCase):
             if not custom_domain and not s3_prefix and not endpoint_options:
                 assert not options
 
+    def test_s3_credential_validation(self):
+        """A complete pair of credentials and a bucket are enough to start"""
+        s3_base = {**REQUIRED_SETTINGS, "MITOL_USE_S3": "True"}
+        legacy_pair = {
+            "AWS_ACCESS_KEY_ID": "aws123",
+            "AWS_SECRET_ACCESS_KEY": "aws456",
+        }
+        storage_pair = {
+            "AWS_S3_ACCESS_KEY_ID": "rustfs123",
+            "AWS_S3_SECRET_ACCESS_KEY": "rustfs456",
+        }
+        bucket = {"AWS_STORAGE_BUCKET_NAME": "test_bucket"}
+
+        test_cases = [
+            ("legacy pair and bucket", {**legacy_pair, **bucket}, False),
+            (
+                "storage pair and bucket, no legacy pair",
+                {**storage_pair, **bucket},
+                False,
+            ),
+            ("both pairs and bucket", {**legacy_pair, **storage_pair, **bucket}, False),
+            ("storage pair but no bucket", storage_pair, True),
+            ("legacy pair but no bucket", legacy_pair, True),
+            ("bucket but no credentials", bucket, True),
+            (
+                "storage key id without its secret",
+                {"AWS_S3_ACCESS_KEY_ID": "rustfs123", **bucket},
+                True,
+            ),
+            (
+                "storage secret without its key id, legacy pair complete",
+                {"AWS_S3_SECRET_ACCESS_KEY": "rustfs456", **legacy_pair, **bucket},
+                True,
+            ),
+        ]
+
+        for name, env_vars, raises in test_cases:
+            with (
+                self.subTest(name),
+                mock.patch.dict("os.environ", {**s3_base, **env_vars}, clear=True),
+            ):
+                if raises:
+                    with pytest.raises(ImproperlyConfigured):
+                        self.reload_settings()
+                else:
+                    settings_vars = self.reload_settings()
+                    assert settings_vars["STORAGES"]["default"]["BACKEND"] == (
+                        "storages.backends.s3boto3.S3Boto3Storage"
+                    )
+
     def test_storages_configuration_with_s3_disabled(self):
         """Verify STORAGES is not configured for S3 when MITOL_USE_S3 is False"""
         with mock.patch.dict(
