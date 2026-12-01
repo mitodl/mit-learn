@@ -38,6 +38,7 @@ from learning_resources.etl.constants import (
 from learning_resources.etl.exceptions import ExtractException
 from learning_resources.etl.ownership import (
     CONTENT_FILE,
+    TUTOR_PROBLEM_FILE,
     OwnershipError,
     RunMode,
     is_shadow_run,
@@ -1636,6 +1637,10 @@ def load_problem_files(
         list of int: Ids of the TutorProblemFile objects that were created/updated
 
     """
+    # Backstop, as in load_content_files: every caller checks before it extracts
+    if not may_write(course_run.learning_resource.etl_source, TUTOR_PROBLEM_FILE):
+        return []
+
     problem_files_ids = [
         load_problem_file(course_run, problem_file)
         for problem_file in problem_files_data

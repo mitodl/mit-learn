@@ -27,7 +27,11 @@ from learning_resources.credentials import CredentialMetadata
 from learning_resources.etl import warehouse_content_files
 from learning_resources.etl.constants import MARKETING_PAGE_FILE_TYPE, ETLSource
 from learning_resources.etl.exceptions import ExtractException
-from learning_resources.etl.ownership import CONTENT_FILE, TRANSCRIPT
+from learning_resources.etl.ownership import (
+    CONTENT_FILE,
+    TRANSCRIPT,
+    TUTOR_PROBLEM_FILE,
+)
 from learning_resources.factories import (
     ContentFileFactory,
     CredentialMetadataConfigurationFactory,
@@ -1438,35 +1442,60 @@ def test_unpublish_removed_canvas_courses_empty(mocker):
     assert resource.test_mode is True
 
 
-def test_sync_canvas_courses_skips_entirely_when_not_owned(settings, mocker):
+@pytest.mark.parametrize(
+    "resource_type", [LearningResourceType.course.name, CONTENT_FILE]
+)
+def test_sync_canvas_courses_queues_tutor_files_only_when_not_owned(
+    mocker, canvas_archive_bucket, resource_type
+):
     """
-    sync_canvas_courses should not ingest archives or unpublish/delete stale
-    courses once canvas courses are owned by another pipeline.
+    Once canvas courses or content files are owned by another pipeline,
+    sync_canvas_courses still queues every archive for its tutor problem files,
+    but doesn't unpublish or delete stale courses.
     """
-    settings.CANVAS_COURSE_BUCKET_PREFIX = "canvas/"
-    ETLSourceOwnershipFactory.create(
-        etl_source=ETLSource.canvas.name,
-        resource_type=LearningResourceType.course.name,
-        owner=ETLSourceOwnership.Pipeline.WEBHOOK,
+    _owned_by(
+        ETLSourceOwnership.Pipeline.WAREHOUSE, ETLSource.canvas.name, resource_type
     )
     mocker.patch("learning_resources.tasks.resource_unpublished_actions")
-    mock_get_bucket = mocker.patch("learning_resources.tasks.get_bucket_by_name")
-    mock_ingest_course = mocker.patch("learning_resources.tasks.ingest_canvas_course")
-
+    delay_mock = mocker.patch("learning_resources.tasks.ingest_canvas_course.delay")
     lr_stale = LearningResourceFactory.create(
-        readable_id="course3",
+        readable_id="3-course3",
         etl_source=ETLSource.canvas.name,
         published=True,
         test_mode=True,
         resource_type="course",
     )
 
-    sync_canvas_courses(canvas_course_ids=None, overwrite=False)
+    assert sync_canvas_courses(canvas_course_ids=None, overwrite=False) == 2
 
-    mock_get_bucket.assert_not_called()
-    mock_ingest_course.assert_not_called()
+    assert sorted(call.args[0] for call in delay_mock.call_args_list) == [
+        "canvas/1/archive1.imscc",
+        "canvas/2/archive2.imscc",
+    ]
     lr_stale.refresh_from_db()
     assert lr_stale.published is True
+
+
+def test_sync_canvas_courses_skips_entirely_when_nothing_is_legacy(mocker):
+    """
+    With the course, its content files and its tutor problem files all owned by
+    another pipeline, sync_canvas_courses reads no archive.
+    """
+    for resource_type in [
+        LearningResourceType.course.name,
+        CONTENT_FILE,
+        TUTOR_PROBLEM_FILE,
+    ]:
+        _owned_by(
+            ETLSourceOwnership.Pipeline.WAREHOUSE, ETLSource.canvas.name, resource_type
+        )
+    mock_get_bucket = mocker.patch("learning_resources.tasks.get_bucket_by_name")
+    mock_ingest_course = mocker.patch("learning_resources.tasks.ingest_canvas_course")
+
+    assert sync_canvas_courses(canvas_course_ids=None, overwrite=False) is None
+
+    mock_get_bucket.assert_not_called()
+    mock_ingest_course.delay.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -3333,19 +3362,68 @@ def test_sweep_empty_ovs_playlists_unpublishes_a_leftover_playlist(
     "resource_type", [LearningResourceType.course.name, CONTENT_FILE]
 )
 @ALL_OWNERS
-def test_ingest_canvas_course_runs_only_while_legacy_owns_canvas(
+def test_ingest_canvas_course_loads_tutor_files_only_once_canvas_moved(
     mocker, owner, resource_type
 ):
-    """A canvas archive loads nothing once its course or content files moved"""
+    """
+    A canvas archive loads the whole course while legacy owns its course and
+    content files, and only its tutor problem files once either moved
+    """
     _owned_by(owner, ETLSource.canvas.name, resource_type)
     mock_bucket = mocker.patch("learning_resources.tasks.get_bucket_by_name")
     mock_sync = mocker.patch("learning_resources.tasks.sync_canvas_archive")
+    mock_tutor = mocker.patch("learning_resources.tasks.sync_canvas_tutor_files")
 
     tasks.ingest_canvas_course.delay("canvas/course/archive.imscc", False)  # noqa: FBT003
 
     legacy = owner == ETLSourceOwnership.Pipeline.LEGACY
-    assert mock_bucket.called is legacy
+    assert mock_bucket.called
     assert mock_sync.called is legacy
+    assert mock_tutor.called is not legacy
+    if legacy:
+        assert mock_sync.call_args.kwargs["tutor_files"] is True
+    else:
+        mock_tutor.assert_called_once_with(
+            mock_bucket.return_value, "canvas/course/archive.imscc", overwrite=False
+        )
+
+
+@ALL_OWNERS
+def test_ingest_canvas_course_loads_tutor_files_while_legacy_owns_them(mocker, owner):
+    """
+    The whole-course load leaves out the tutor problem files, and the
+    tutor-only load doesn't run, once another pipeline owns them
+    """
+    _owned_by(owner, ETLSource.canvas.name, TUTOR_PROBLEM_FILE)
+    mocker.patch("learning_resources.tasks.get_bucket_by_name")
+    mock_sync = mocker.patch("learning_resources.tasks.sync_canvas_archive")
+
+    tasks.ingest_canvas_course.delay("canvas/course/archive.imscc", False)  # noqa: FBT003
+
+    assert mock_sync.call_args.kwargs["tutor_files"] is (
+        owner == ETLSourceOwnership.Pipeline.LEGACY
+    )
+
+
+def test_ingest_canvas_course_reads_no_archive_when_nothing_is_legacy(mocker):
+    """With course, content files and tutor problem files all moved, nothing runs"""
+    for resource_type in [
+        LearningResourceType.course.name,
+        CONTENT_FILE,
+        TUTOR_PROBLEM_FILE,
+    ]:
+        _owned_by(
+            ETLSourceOwnership.Pipeline.WAREHOUSE, ETLSource.canvas.name, resource_type
+        )
+    mock_bucket = mocker.patch("learning_resources.tasks.get_bucket_by_name")
+    mock_sync = mocker.patch("learning_resources.tasks.sync_canvas_archive")
+    mock_tutor = mocker.patch("learning_resources.tasks.sync_canvas_tutor_files")
+
+    tasks.ingest_canvas_course.delay("canvas/course/archive.imscc", False)  # noqa: FBT003
+
+    mock_bucket.assert_not_called()
+    mock_sync.assert_not_called()
+    mock_tutor.assert_not_called()
 
 
 @ALL_OWNERS
@@ -3359,20 +3437,6 @@ def test_ingest_edx_run_archive_runs_only_while_legacy_owns_content_files(
     tasks.ingest_edx_run_archive.delay(ETLSource.xpro.name, "xpro/a.tar.gz")
 
     assert mock_sync.called is (owner == ETLSourceOwnership.Pipeline.LEGACY)
-
-
-def test_sync_canvas_courses_skips_when_legacy_does_not_own_content_files(mocker):
-    """Every archive it would queue needs canvas content files too"""
-    _owned_by(
-        ETLSourceOwnership.Pipeline.WAREHOUSE, ETLSource.canvas.name, CONTENT_FILE
-    )
-    mock_get_bucket = mocker.patch("learning_resources.tasks.get_bucket_by_name")
-    mock_ingest_course = mocker.patch("learning_resources.tasks.ingest_canvas_course")
-
-    assert sync_canvas_courses(canvas_course_ids=None, overwrite=False) is None
-
-    mock_get_bucket.assert_not_called()
-    mock_ingest_course.delay.assert_not_called()
 
 
 @pytest.mark.parametrize("warehouse_owns", [OCW_OWNED], indirect=True)

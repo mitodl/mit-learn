@@ -19,6 +19,7 @@ from learning_resources.constants import (
 from learning_resources.etl.canvas import (
     run_for_canvas_archive,
     sync_canvas_archive,
+    sync_canvas_tutor_files,
     transform_canvas_content_files,
     transform_canvas_problem_files,
 )
@@ -35,16 +36,23 @@ from learning_resources.etl.canvas_utils import (
     parse_web_content,
 )
 from learning_resources.etl.constants import ETLSource
-from learning_resources.etl.loaders import load_content_files
+from learning_resources.etl.loaders import load_content_files, load_problem_files
 from learning_resources.etl.olx import get_edx_module_id
+from learning_resources.etl.ownership import TUTOR_PROBLEM_FILE
 from learning_resources.etl.utils import process_olx_path
 from learning_resources.factories import (
     ContentFileFactory,
+    ETLSourceOwnershipFactory,
     LearningResourceFactory,
     LearningResourceRunFactory,
     TutorProblemFileFactory,
 )
-from learning_resources.models import ContentFile, LearningResource
+from learning_resources.models import (
+    ContentFile,
+    ETLSourceOwnership,
+    LearningResource,
+    TutorProblemFile,
+)
 from main.utils import now_in_utc
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("canvas_platform")]
@@ -2791,3 +2799,146 @@ def test_sync_canvas_archive_partial_problem_failure_still_stamps(mocker, sync_m
     )
 
     assert _canvas_run(readable_id).checksum
+
+
+def test_sync_canvas_archive_without_tutor_files(sync_mocks):
+    """
+    A whole-course load that leaves the tutor problem files to another pipeline
+    doesn't read them, and still marks the archive processed
+    """
+    readable_id = sync_canvas_archive(
+        sync_mocks.bucket,
+        "canvas/course_content/1/abc.imscc",
+        overwrite=False,
+        tutor_files=False,
+    )
+
+    sync_mocks.load_problems.assert_not_called()
+    assert sync_mocks.load_content.call_count == 1
+    assert _canvas_run(readable_id).checksum
+
+
+TUTOR_SETTINGS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
+<course identifier="g1" xmlns="http://canvas.instructure.com/xsd/cccv1p0">
+    <title>Archive Title</title>
+    <course_code>%s</course_code>
+</course>
+"""
+
+
+@pytest.fixture
+def tutor_archive(settings, mocker, tmp_path):
+    """Make a bucket holding one Canvas archive with two tutor files in course 1"""
+    settings.CANVAS_TUTORBOT_FOLDER = "tutorbot/"
+    mocker.patch(
+        "learning_resources.etl.utils.extract_text_metadata",
+        return_value={"content": "TEXT"},
+    )
+
+    def make(course_code=b"TEST-101"):
+        path = tmp_path / "abc.imscc"
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr(
+                "course_settings/course_settings.xml",
+                TUTOR_SETTINGS_XML % course_code,
+            )
+            zf.writestr("imsmanifest.xml", b"<manifest/>")
+            zf.writestr("tutorbot/ps1/problem.txt", b"problem")
+            zf.writestr("tutorbot/ps1/solution.txt", b"solution")
+        bucket = MagicMock()
+        bucket.download_file.side_effect = lambda _key, dest: Path(dest).write_bytes(
+            path.read_bytes()
+        )
+        return bucket
+
+    return make
+
+
+def _warehouse_run():
+    """Create a Canvas course and run as the warehouse pull writes them"""
+    resource = LearningResourceFactory.create(
+        readable_id="1-TEST-101",
+        etl_source=ETLSource.canvas.name,
+        resource_type=LearningResourceType.course.name,
+        title="Written by the warehouse",
+        published=False,
+        test_mode=True,
+        create_runs=False,
+    )
+    return LearningResourceRunFactory.create(
+        learning_resource=resource,
+        run_id="1-TEST-101+canvas",
+        checksum="warehouse fingerprint",
+    )
+
+
+def test_sync_canvas_tutor_files_loads_into_the_existing_run(tutor_archive):
+    """
+    The tutor-only load writes the archive's problem files to the run the
+    warehouse named, replaces the run's old ones, and leaves the course, its run
+    and its content files as they are
+    """
+    run = _warehouse_run()
+    content_file = ContentFileFactory.create(run=run, published=True, content="cf")
+    stale = TutorProblemFileFactory.create(run=run, source_path="tutorbot/old/x.txt")
+
+    loaded = sync_canvas_tutor_files(
+        tutor_archive(), "canvas/course_content/1/abc.imscc", overwrite=False
+    )
+
+    assert loaded == 2
+    assert dict(
+        TutorProblemFile.objects.filter(run=run).values_list("source_path", "type")
+    ) == {
+        "tutorbot/ps1/problem.txt": TUTOR_PROBLEM_TYPE,
+        "tutorbot/ps1/solution.txt": TUTOR_SOLUTION_TYPE,
+    }
+    assert not TutorProblemFile.objects.filter(id=stale.id).exists()
+    run.refresh_from_db()
+    assert run.checksum == "warehouse fingerprint"
+    assert run.learning_resource.title == "Written by the warehouse"
+    assert run.learning_resource.runs.count() == 1
+    content_file.refresh_from_db()
+    assert content_file.published is True
+    assert content_file.content == "cf"
+
+
+@pytest.mark.parametrize("with_run", [False, True])
+def test_sync_canvas_tutor_files_skips_a_course_with_no_run(tutor_archive, with_run):
+    """
+    The tutor-only load writes nothing when no run has the archive's course
+    folder and course code, as for a new course or a changed course code
+    """
+    if with_run:
+        run = _warehouse_run()
+        kept = TutorProblemFileFactory.create(run=run)
+
+    loaded = sync_canvas_tutor_files(
+        tutor_archive(course_code=b"NEW-202"),
+        "canvas/course_content/1/abc.imscc",
+        overwrite=False,
+    )
+
+    assert loaded is None
+    assert LearningResource.objects.filter(
+        etl_source=ETLSource.canvas.name
+    ).count() == (1 if with_run else 0)
+    if with_run:
+        assert list(TutorProblemFile.objects.all()) == [kept]
+    else:
+        assert not TutorProblemFile.objects.exists()
+
+
+def test_load_problem_files_writes_nothing_without_ownership():
+    """The loader's backstop refuses tutor files another pipeline owns"""
+    run = _warehouse_run()
+    kept = TutorProblemFileFactory.create(run=run)
+    ETLSourceOwnershipFactory.create(
+        etl_source=ETLSource.canvas.name,
+        resource_type=TUTOR_PROBLEM_FILE,
+        owner=ETLSourceOwnership.Pipeline.WAREHOUSE,
+    )
+
+    assert load_problem_files(run, [{"source_path": "tutorbot/ps1/new.txt"}]) == []
+
+    assert list(TutorProblemFile.objects.all()) == [kept]

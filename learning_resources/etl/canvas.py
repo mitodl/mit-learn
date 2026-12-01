@@ -36,11 +36,17 @@ from main.utils import checksum_for_content
 log = logging.getLogger(__name__)
 
 
-def sync_canvas_archive(bucket, key: str, overwrite):
+def sync_canvas_archive(bucket, key: str, overwrite, *, tutor_files=True):
     """
     Sync a Canvas course archive from S3
+
+    Args:
+        bucket: the course archive bucket
+        key (str): the archive's key
+        overwrite (bool): re-extract files whose content is unchanged
+        tutor_files (bool): load the archive's tutor problem files too
     """
-    from learning_resources.etl.loaders import load_content_files, load_problem_files
+    from learning_resources.etl.loaders import load_content_files
 
     course_folder = canvas_course_folder(key)
     url_config_file = f"{key.split('.imscc', maxsplit=1)[0]}.metadata.json"
@@ -72,19 +78,10 @@ def sync_canvas_archive(bucket, key: str, overwrite):
                 failed_keys=failed_content_keys,
             )
 
-            failed_problem_paths = []
-            canvas_problem_files = list(
-                transform_canvas_problem_files(
-                    course_archive_path,
-                    run,
-                    overwrite=overwrite,
-                    failed_source_paths=failed_problem_paths,
-                )
-            )
-            problem_files_ids = load_problem_files(
-                run,
-                canvas_problem_files,
-                failed_source_paths=failed_problem_paths,
+            canvas_problem_files, problem_files_ids, failed_problem_paths = (
+                load_canvas_problem_files(course_archive_path, run, overwrite=overwrite)
+                if tutor_files
+                else ([], [], [])
             )
             content_loaded = content_files_ids or not canvas_content_files
             # load_problem_file swallows per-file errors and returns None
@@ -104,6 +101,80 @@ def sync_canvas_archive(bucket, key: str, overwrite):
                 run.save(update_fields=["checksum"])
 
     return resource_readable_id
+
+
+def canvas_run_id(course_folder: str, course_code: str | None) -> str:
+    """Name a Canvas course's one run from its course folder and course code"""
+    return f"{course_folder}-{course_code}+canvas"
+
+
+def load_canvas_problem_files(
+    course_archive_path: Path, run: LearningResourceRun, *, overwrite
+) -> tuple[list[dict], list[int | None], list[str]]:
+    """
+    Load the tutor problem files of a Canvas course archive into its run
+
+    Returns:
+        tuple: the problem files read from the archive, the id each was saved as
+            (None for one that failed to save), and the source paths whose
+            extraction failed
+    """
+    from learning_resources.etl.loaders import load_problem_files
+
+    failed_problem_paths = []
+    canvas_problem_files = list(
+        transform_canvas_problem_files(
+            course_archive_path,
+            run,
+            overwrite=overwrite,
+            failed_source_paths=failed_problem_paths,
+        )
+    )
+    problem_files_ids = load_problem_files(
+        run,
+        canvas_problem_files,
+        failed_source_paths=failed_problem_paths,
+    )
+    return canvas_problem_files, problem_files_ids, failed_problem_paths
+
+
+def sync_canvas_tutor_files(bucket, key: str, overwrite) -> int | None:
+    """
+    Load only the tutor problem files of a Canvas course archive, for a course
+    whose metadata and content files another pipeline writes. They go into the
+    run that pipeline wrote, which the archive's course folder and course code
+    name, so a course with no run yet is skipped and its next archive or
+    sync_canvas_courses loads them.
+
+    Args:
+        bucket: the course archive bucket
+        key (str): the archive's key
+        overwrite (bool): re-extract files whose content is unchanged
+
+    Returns:
+        int | None: how many problem files were saved, or None if the course
+            has no run yet
+    """
+    course_folder = canvas_course_folder(key)
+    with TemporaryDirectory() as export_tempdir:
+        course_archive_path = Path(export_tempdir, key.rsplit("/", maxsplit=1)[-1])
+        bucket.download_file(key, course_archive_path)
+        course_code = parse_canvas_settings(course_archive_path).get("course_code")
+        run_id = canvas_run_id(course_folder, course_code)
+        run = LearningResourceRun.objects.filter(
+            run_id=run_id, learning_resource__etl_source=ETLSource.canvas.name
+        ).first()
+        if run is None:
+            # a new course or a changed course code waits for the warehouse to
+            # write its run; one that never resolves is a naming mismatch
+            log.warning(
+                "No canvas run %s yet, skipping its tutor problem files", run_id
+            )
+            return None
+        _, problem_files_ids, _ = load_canvas_problem_files(
+            course_archive_path, run, overwrite=overwrite
+        )
+    return sum(1 for problem_file_id in problem_files_ids if problem_file_id)
 
 
 def parse_canvas_date(value: str | None) -> datetime | None:
@@ -183,7 +254,7 @@ def upsert_canvas_course(  # noqa: PLR0913
 
     if resource.runs.count() == 0:
         LearningResourceRun.objects.create(
-            run_id=f"{readable_id}+canvas",
+            run_id=canvas_run_id(course_folder, course_code),
             learning_resource=resource,
             published=True,
             start_date=start_date,
