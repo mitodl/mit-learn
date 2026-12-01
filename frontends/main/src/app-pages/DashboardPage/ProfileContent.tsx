@@ -25,6 +25,7 @@ import {
   ProfileSchema,
 } from "@/common/profile"
 import { useUserMe } from "api/hooks/user"
+import { BlankEnum } from "api/v0"
 import { TitleText } from "./HomeContent"
 
 const FormContainer = styled.div(({ theme }) => ({
@@ -71,6 +72,13 @@ const ProfileContent: React.FC = () => {
   const { isLoading: isLoadingProfile, data: profile } = useProfileMeQuery()
   const initialFormData = useMemo(() => {
     return {
+      // enableReinitialize applies the profile in an effect, so the fields
+      // mount with these; without them, the radio, select and checkboxes mount
+      // uncontrolled, and MUI's RadioGroup/Select then ignore the profile
+      goals: [],
+      certificate_desired: BlankEnum.Empty,
+      current_education: BlankEnum.Empty,
+      delivery: [],
       ...profile,
       topic_interests:
         profile?.topic_interests?.map((topic) => String(topic.id)) || [],
@@ -115,7 +123,7 @@ const ProfileContent: React.FC = () => {
               label="Full Name"
               name="full_name"
               fullWidth
-              value={user?.profile?.name}
+              value={user?.profile?.name ?? ""}
               disabled
             />
           </NameRow>
