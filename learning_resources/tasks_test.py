@@ -2379,6 +2379,61 @@ def test_generate_all_credential_metadata_for_one_type(
     }
 
 
+def test_credential_metadata_resource_ids_for_some_resources(
+    program_credential_configurations,
+):
+    """`resource_ids` selects only those resources, across both types"""
+    course = credential_metadata_resource()
+    program = credential_metadata_program()
+    credential_metadata_resource()
+    credential_metadata_program()
+
+    assert tasks.credential_metadata_resource_ids(
+        resource_ids=[course.id, program.id]
+    ) == sorted([course.id, program.id], reverse=True)
+
+
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_credential_metadata_resource_ids_for_some_resources_keeps_the_filters(
+    credential_configurations, overwrite
+):
+    """
+    A named resource still has to be eligible, and without overwrite, still
+    has to be missing metadata
+    """
+    complete = credential_metadata_resource()
+    CredentialMetadataFactory.create(
+        learning_resource=complete, description="A course", criteria=["Did a thing"]
+    )
+    missing = credential_metadata_resource()
+    ineligible = credential_metadata_resource(published=False)
+
+    selected = tasks.credential_metadata_resource_ids(
+        overwrite=overwrite, resource_ids=[complete.id, missing.id, ineligible.id]
+    )
+
+    expected = [complete.id, missing.id] if overwrite else [missing.id]
+    assert selected == sorted(expected, reverse=True)
+
+
+def test_generate_all_credential_metadata_for_some_resources(
+    credential_configurations, mocker
+):
+    """The task queues only the named resources"""
+    wanted = credential_metadata_resource()
+    credential_metadata_resource()
+    mock_group = mocker.patch("learning_resources.tasks.celery.group")
+
+    queued = tasks.generate_all_credential_metadata.delay(
+        resource_ids=[wanted.id]
+    ).get()
+
+    assert queued == 1
+    assert [signature.args[0] for signature in mock_group.call_args.args[0]] == [
+        wanted.id
+    ]
+
+
 def test_generate_all_credential_metadata_covers_both_types(
     program_credential_configurations, mocker
 ):

@@ -1332,7 +1332,10 @@ def credential_metadata_resources(resource_type: str, *, overwrite: bool = False
 
 
 def credential_metadata_resource_ids(
-    *, overwrite: bool = False, resource_types: list[str] | None = None
+    *,
+    overwrite: bool = False,
+    resource_types: list[str] | None = None,
+    resource_ids: list[int] | None = None,
 ):
     """
     Return the ids of the resources the sweep should generate for, newest first.
@@ -1343,19 +1346,22 @@ def credential_metadata_resource_ids(
             every type in CREDENTIAL_METADATA_RESOURCE_TYPES. Narrowing lets
             one type be swept without the other -- a first program run, say,
             without paying to recheck the whole course catalogue.
+        resource_ids (list of int): select only these resources, defaulting
+            to every resource. The sweep's other filters still apply, so an
+            id that isn't eligible, or already has complete metadata without
+            `overwrite`, is left out.
 
     Returns:
         list of int: the matching resource ids across the selected types,
             newest first. A list rather than a QuerySet: the types are
             selected by separate queries, and ids are all the caller needs.
     """
-    ids = [
-        resource_id
-        for resource_type in (resource_types or CREDENTIAL_METADATA_RESOURCE_TYPES)
-        for resource_id in credential_metadata_resources(
-            resource_type, overwrite=overwrite
-        ).values_list("id", flat=True)
-    ]
+    ids = []
+    for resource_type in resource_types or CREDENTIAL_METADATA_RESOURCE_TYPES:
+        resources = credential_metadata_resources(resource_type, overwrite=overwrite)
+        if resource_ids is not None:
+            resources = resources.filter(id__in=resource_ids)
+        ids.extend(resources.values_list("id", flat=True))
     # Sorted across the types rather than per query, so the newest resources
     # are generated for first whichever type they are.
     return sorted(ids, reverse=True)
@@ -1426,7 +1432,10 @@ def generate_credential_metadata_for_resource(
 
 @app.task
 def generate_all_credential_metadata(
-    *, overwrite=False, resource_types: list[str] | None = None
+    *,
+    overwrite=False,
+    resource_types: list[str] | None = None,
+    resource_ids: list[int] | None = None,
 ) -> int:
     """
     Queue credential metadata generation for MITx Online resources.
@@ -1440,6 +1449,8 @@ def generate_all_credential_metadata(
         overwrite (bool): regenerate resources that already have metadata
         resource_types (list of str): the types to sweep, defaulting to all
             of them
+        resource_ids (list of int): sweep only these resources, defaulting
+            to all of them -- see credential_metadata_resource_ids
 
     Returns:
         int: how many resources were queued. Zero is the normal case for the
@@ -1448,7 +1459,9 @@ def generate_all_credential_metadata(
     generation_tasks = [
         generate_credential_metadata_for_resource.si(resource_id, overwrite=overwrite)
         for resource_id in credential_metadata_resource_ids(
-            overwrite=overwrite, resource_types=resource_types
+            overwrite=overwrite,
+            resource_types=resource_types,
+            resource_ids=resource_ids,
         )
     ]
     if not generation_tasks:
