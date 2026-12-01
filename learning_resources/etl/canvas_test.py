@@ -2826,6 +2826,9 @@ TUTOR_SETTINGS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+TUTOR_ARCHIVE_KEY = "canvas/course_content/1/abc.imscc"
+
+
 @pytest.fixture
 def tutor_archive(settings, mocker, tmp_path):
     """Make a bucket holding one Canvas archive with two tutor files in course 1"""
@@ -2835,7 +2838,8 @@ def tutor_archive(settings, mocker, tmp_path):
         return_value={"content": "TEXT"},
     )
 
-    def make(course_code=b"TEST-101"):
+    def make(course_code=b"TEST-101", newer_key=None):
+        """Also list newer_key, modified a day later, when it's set"""
         path = tmp_path / "abc.imscc"
         with zipfile.ZipFile(path, "w") as zf:
             zf.writestr(
@@ -2849,6 +2853,21 @@ def tutor_archive(settings, mocker, tmp_path):
         bucket.download_file.side_effect = lambda _key, dest: Path(dest).write_bytes(
             path.read_bytes()
         )
+        exported = now_in_utc()
+        listing = [
+            SimpleNamespace(key=TUTOR_ARCHIVE_KEY, last_modified=exported),
+            SimpleNamespace(
+                key=TUTOR_ARCHIVE_KEY.replace(".imscc", ".metadata.json"),
+                last_modified=exported + timedelta(days=2),
+            ),
+        ]
+        if newer_key:
+            listing.append(
+                SimpleNamespace(
+                    key=newer_key, last_modified=exported + timedelta(days=1)
+                )
+            )
+        bucket.objects.filter.return_value = listing
         return bucket
 
     return make
@@ -2972,3 +2991,21 @@ def test_sync_canvas_archive_stamps_when_tutor_files_are_not_owned(mocker, sync_
     transform.assert_not_called()
     sync_mocks.load_problems.assert_not_called()
     assert _canvas_run(readable_id).checksum
+
+
+def test_sync_canvas_tutor_files_skips_an_archive_that_is_no_longer_newest(
+    tutor_archive,
+):
+    """
+    A load of an archive the course has a newer export of writes nothing, so a
+    task delayed past that export can't put back older tutor files
+    """
+    run = _warehouse_run()
+    kept = TutorProblemFileFactory.create(run=run, source_path="tutorbot/new/x.txt")
+    bucket = tutor_archive(newer_key="canvas/course_content/1/def.imscc")
+
+    loaded = sync_canvas_tutor_files(bucket, TUTOR_ARCHIVE_KEY, overwrite=False)
+
+    assert loaded is None
+    bucket.objects.filter.assert_called_once_with(Prefix="canvas/course_content/1/")
+    assert list(TutorProblemFile.objects.all()) == [kept]

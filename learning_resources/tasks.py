@@ -49,7 +49,7 @@ from learning_resources.etl.canvas import (
     sync_canvas_archive,
     sync_canvas_tutor_files,
 )
-from learning_resources.etl.canvas_utils import canvas_course_folder
+from learning_resources.etl.canvas_utils import latest_canvas_archives
 from learning_resources.etl.constants import (
     MARKETING_PAGE_FILE_TYPE,
     RESOURCE_FILE_ETL_SOURCES,
@@ -1006,25 +1006,7 @@ def sync_canvas_courses(canvas_course_ids=None, overwrite=False):  # noqa: FBT00
     s3_prefix = get_s3_prefix_for_source(ETLSource.canvas.name)
     exports = bucket.objects.filter(Prefix=s3_prefix)
     log.info("syncing all canvas courses")
-    latest_archives = {}
-
-    for archive in exports:
-        key = archive.key
-        course_folder = canvas_course_folder(key)
-        log.info("processing course folder %s", course_folder)
-
-        if (
-            key.endswith("imscc")
-            and (not canvas_course_ids or course_folder in canvas_course_ids)
-            and (
-                (course_folder not in latest_archives)
-                or max(
-                    archive.last_modified, latest_archives[course_folder].last_modified
-                )
-                == archive.last_modified
-            )
-        ):
-            latest_archives[course_folder] = archive
+    latest_archives = latest_canvas_archives(exports, canvas_course_ids)
 
     if not latest_archives:
         # an empty listing would sweep every canvas course away, so treat it as

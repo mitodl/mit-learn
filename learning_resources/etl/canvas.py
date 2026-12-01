@@ -20,6 +20,7 @@ from learning_resources.etl.canvas_utils import (
     canvas_course_url,
     canvas_url_config,
     get_published_items,
+    latest_canvas_archives,
     parse_canvas_settings,
 )
 from learning_resources.etl.constants import ETLSource
@@ -151,6 +152,11 @@ def sync_canvas_tutor_files(bucket, key: str, overwrite) -> int | None:
     name, so a course with no run yet is skipped and its next archive or
     sync_canvas_courses loads them.
 
+    Nothing marks which archive a run's tutor problem files came from (the
+    run's checksum is the warehouse's), so an archive that is no longer its
+    course's newest is skipped: a task delayed past a newer export would
+    otherwise put back the older files and prune the newer ones.
+
     Args:
         bucket: the course archive bucket
         key (str): the archive's key
@@ -158,7 +164,7 @@ def sync_canvas_tutor_files(bucket, key: str, overwrite) -> int | None:
 
     Returns:
         int | None: how many problem files were saved, or None if the course
-            has no run yet
+            has no run yet or the archive isn't its newest
     """
     course_folder = canvas_course_folder(key)
     with TemporaryDirectory() as export_tempdir:
@@ -174,6 +180,18 @@ def sync_canvas_tutor_files(bucket, key: str, overwrite) -> int | None:
             # write its run; one that never resolves is a naming mismatch
             log.warning(
                 "No canvas run %s yet, skipping its tutor problem files", run_id
+            )
+            return None
+        # checked last, right before the write, to keep the window small
+        newest = latest_canvas_archives(
+            bucket.objects.filter(Prefix=f"{key.rsplit('/', maxsplit=1)[0]}/")
+        ).get(course_folder)
+        if newest is None or newest.key != key:
+            log.info(
+                "Canvas archive %s isn't course %s's newest, skipping its tutor "
+                "problem files",
+                key,
+                course_folder,
             )
             return None
         _, problem_files_ids, _ = load_canvas_problem_files(
