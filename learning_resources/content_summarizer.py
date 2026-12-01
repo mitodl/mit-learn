@@ -17,7 +17,6 @@ from learning_resources.models import (
     ASSESSMENT_Q,
     ContentFile,
     ContentSummarizerConfiguration,
-    is_assessment_content_file,
 )
 from learning_resources.utils import sanitize_llm_text, truncate_to_tokens
 from main.azure_openai import azure_openai_chat_litellm_kwargs, is_azure_model
@@ -58,13 +57,7 @@ class ContentSummarizer:
             # Summarizer needs content to process, if there is no content then skip
             return False
 
-        if is_assessment_content_file(
-            {
-                "edx_module_id": content_file.edx_module_id,
-                "key": content_file.key,
-                "source_path": content_file.source_path,
-            }
-        ):
+        if content_file.is_assessment:
             # Assessments are kept out of summaries
             return False
 

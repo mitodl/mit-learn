@@ -22,7 +22,6 @@ from learning_resources.models import (
     LearningResource,
     LearningResourceRun,
     LearningResourceTopic,
-    is_assessment_content_file,
 )
 from learning_resources.serializers import (
     ContentFileSerializer,
@@ -1636,11 +1635,6 @@ def _content_file_vector_hits(search_result):
         serialized = contentfiles_dict.get(
             (payload.get("run_readable_id"), payload.get("key"))
         )
-        # A point embedded before assessments were excluded, until cleaned up
-        if is_assessment_content_file(payload) or (
-            serialized and is_assessment_content_file(serialized)
-        ):
-            continue
         if serialized:
             if "content" in serialized:
                 serialized.pop("content")

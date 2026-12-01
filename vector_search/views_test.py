@@ -2152,7 +2152,7 @@ def test_content_file_vector_search_skips_probe_when_results_present(
     mock_point.payload = {
         "run_readable_id": "run-present",
         "key": "present.pdf",
-        "edx_module_id": "block-v1:MITx+6.00x+2T2020+type@html+block@present",
+        "edx_module_id": "block-v1:MITx+6.00x+2T2020+type@problem+block@present",
     }
     non_empty_result = mocker.MagicMock()
     non_empty_result.points = [mock_point]
@@ -2171,7 +2171,7 @@ def test_content_file_vector_search_skips_probe_when_results_present(
         reverse("vector_search:v0:vector_content_files_search"),
         data={
             "q": "test",
-            "edx_module_id": ["block-v1:MITx+6.00x+2T2020+type@html+block@present"],
+            "edx_module_id": ["block-v1:MITx+6.00x+2T2020+type@problem+block@present"],
         },
     )
 
