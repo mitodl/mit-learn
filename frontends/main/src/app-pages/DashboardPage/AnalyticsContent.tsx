@@ -323,8 +323,9 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
 
   /**
    * The same request the card's link makes on the Learners page, so the count
-   * matches the list it opens. Enabled like `LearnerProgressCard`, which
-   * renders it only when someone is counted.
+   * matches the list it opens. Requested and shown only when a learner who
+   * shared their progress is counted: members with no enrollment can't match it,
+   * and a disabled query would leave the card loading.
    */
   const needsAttention = useQuery({
     ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
@@ -526,14 +527,16 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
               contractLearnersView(orgSlug, contract.slug, { status })
             }
             aside={
-              <NeedsAttentionCard
-                count={needsAttention.data?.total_count}
-                isLoading={needsAttention.isPending}
-                isError={needsAttention.isError}
-                learnersHref={contractLearnersView(orgSlug, contract.slug, {
-                  needsAttention: true,
-                })}
-              />
+              learnerCounts.counts.all > 0 ? (
+                <NeedsAttentionCard
+                  count={needsAttention.data?.total_count}
+                  isLoading={needsAttention.isPending}
+                  isError={needsAttention.isError}
+                  learnersHref={contractLearnersView(orgSlug, contract.slug, {
+                    needsAttention: true,
+                  })}
+                />
+              ) : null
             }
           />
         </Section>

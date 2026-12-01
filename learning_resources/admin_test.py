@@ -4,7 +4,9 @@ import pytest
 from django.contrib.admin.sites import site
 from django.contrib.admin.widgets import AdminTextareaWidget
 from django.contrib.auth.models import Permission
+from django.db import connection
 from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from learning_resources.admin import (
@@ -16,6 +18,7 @@ from learning_resources.admin import (
     UnitContentFileInline,
 )
 from learning_resources.factories import (
+    ContentFileFactory,
     CredentialMetadataFactory,
     LearningResourceFactory,
     LearningResourceRunFactory,
@@ -24,9 +27,12 @@ from learning_resources.factories import (
     UnitFactory,
 )
 from learning_resources.models import (
+    ClaimEvidence,
     CredentialMetadata,
     ETLShadowRun,
     LearningResource,
+    ProfileClaim,
+    RunProfile,
     TutorProblemFile,
     Unit,
 )
@@ -383,3 +389,91 @@ def test_unit_content_files_link_only_when_viewable(
 
     assert ("content_file_link" in fields) is linked
     assert ("content_file_key" in fields) is not linked
+
+
+@pytest.mark.django_db
+def test_profile_claims_filter_by_resource_and_run(admin_client):
+    """A profile's claims show and filter by resource and run."""
+    runs = LearningResourceRunFactory.create_batch(2)
+    rows = [
+        ProfileClaim.objects.create(
+            profile=RunProfile.objects.create(run=run),
+            uid=f"uid-{run.id}",
+            display_id="U01:c1",
+            level=ProfileClaim.Level.UNIT,
+            kind=ProfileClaim.Kind.CONCEPT,
+            label="label",
+            description="description",
+        )
+        for run in runs
+    ]
+    url = reverse("admin:learning_resources_profileclaim_changelist")
+
+    response = admin_client.get(url)
+    assert response.status_code == 200
+    assert {row.id for row in response.context["cl"].result_list} == {
+        row.id for row in rows
+    }
+    for run in runs:
+        assert run.run_id.encode() in response.content
+        assert run.learning_resource.readable_id.encode() in response.content
+
+    for params in (
+        {"readable_id": runs[0].learning_resource.readable_id},
+        {"run_id": f" {runs[0].run_id} "},
+        {"readable_id": runs[0].learning_resource.readable_id, "run_id": ""},
+    ):
+        response = admin_client.get(url, params)
+        assert response.status_code == 200
+        assert [row.id for row in response.context["cl"].result_list] == [rows[0].id]
+
+    # each text box keeps the other filters as hidden inputs
+    response = admin_client.get(url, {"run_id": runs[1].run_id, "o": "1"})
+    assert [row.id for row in response.context["cl"].result_list] == [rows[1].id]
+    content = response.content.decode()
+    assert f'type="hidden" name="run_id" value="{runs[1].run_id}"' in content
+    assert 'type="hidden" name="o" value="1"' in content
+
+
+@pytest.mark.django_db
+def test_profile_claim_change_page_evidence_query_count(admin_client):
+    """
+    A claim's evidence rows load their content files in one query, without
+    their text
+    """
+    run = LearningResourceRunFactory.create()
+    claim = ProfileClaim.objects.create(
+        profile=RunProfile.objects.create(run=run),
+        uid="uid",
+        display_id="U01:c1",
+        level=ProfileClaim.Level.UNIT,
+        kind=ProfileClaim.Kind.CONCEPT,
+        label="label",
+        description="description",
+    )
+    url = reverse("admin:learning_resources_profileclaim_change", args=[claim.id])
+
+    def add_evidence(count):
+        for _ in range(count):
+            ClaimEvidence.objects.create(
+                claim=claim,
+                content_file=ContentFileFactory.create(run=run),
+                passage="a quoted passage",
+                verified="exact",
+            )
+
+    def change_page_queries():
+        with CaptureQueriesContext(connection) as queries:
+            response = admin_client.get(url)
+        assert response.status_code == 200
+        return [query["sql"] for query in queries]
+
+    add_evidence(1)
+    # the first request fills caches the others read
+    change_page_queries()
+    one = change_page_queries()
+    add_evidence(2)
+    three = change_page_queries()
+
+    assert len(three) == len(one)
+    assert not any('"learning_resources_contentfile"."content"' in sql for sql in three)

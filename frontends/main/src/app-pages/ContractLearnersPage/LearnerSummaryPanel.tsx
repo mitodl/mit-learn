@@ -278,7 +278,7 @@ const LearnerSummaryPanel: React.FC<LearnerSummaryPanelProps> = ({
 
           <section aria-labelledby="learner-summary-activity">
             <SectionTitle component="h3" id="learner-summary-activity">
-              Activity across modules
+              Activity across courses
             </SectionTitle>
             <StatList>
               {TOTAL_FIELDS.map(({ field, label }) => (
@@ -294,7 +294,7 @@ const LearnerSummaryPanel: React.FC<LearnerSummaryPanelProps> = ({
 
           <section aria-labelledby="learner-summary-modules">
             <SectionTitle component="h3" id="learner-summary-modules">
-              Modules
+              Courses
             </SectionTitle>
             <ModuleList>
               {courses.map((course) => {
