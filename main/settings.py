@@ -472,6 +472,18 @@ if MITOL_USE_S3:
         OPTIONS["custom_domain"] = AWS_S3_CUSTOM_DOMAIN
     if AWS_S3_PREFIX:
         OPTIONS["location"] = AWS_S3_PREFIX
+    # Optional S3-compatible endpoint other than AWS (local development runs
+    # RustFS), with its own credentials. Passing these as storage options keeps
+    # them scoped to the default storage, so every other boto3 client goes on
+    # using AWS_ACCESS_KEY_ID; an option left out falls back to it on its own.
+    for _env_name, _option in (
+        ("AWS_S3_ENDPOINT_URL", "endpoint_url"),
+        ("AWS_S3_ACCESS_KEY_ID", "access_key"),
+        ("AWS_S3_SECRET_ACCESS_KEY", "secret_key"),
+        ("AWS_S3_ADDRESSING_STYLE", "addressing_style"),
+    ):
+        if _value := get_string(_env_name, None):
+            OPTIONS[_option] = _value
     if OPTIONS:
         STORAGES["default"]["OPTIONS"] = OPTIONS
 
@@ -479,20 +491,6 @@ AWS_ACCESS_KEY_ID = get_string("AWS_ACCESS_KEY_ID", False)  # noqa: FBT003
 AWS_SECRET_ACCESS_KEY = get_string("AWS_SECRET_ACCESS_KEY", False)  # noqa: FBT003
 AWS_STORAGE_BUCKET_NAME = get_string("AWS_STORAGE_BUCKET_NAME", False)  # noqa: FBT003
 AWS_QUERYSTRING_AUTH = get_string("AWS_QUERYSTRING_AUTH", False)  # noqa: FBT003
-# Optional django-storages settings for an S3-compatible endpoint other than
-# AWS (local development runs RustFS). The storage-specific keys let the
-# default storage use that endpoint's credentials while every other boto3
-# client keeps AWS_ACCESS_KEY_ID. Each is defined only when set, because
-# django-storages falls back to AWS_ACCESS_KEY_ID only when
-# AWS_S3_ACCESS_KEY_ID is absent, not when it is None.
-for _storage_setting in (
-    "AWS_S3_ENDPOINT_URL",
-    "AWS_S3_ACCESS_KEY_ID",
-    "AWS_S3_SECRET_ACCESS_KEY",
-    "AWS_S3_ADDRESSING_STYLE",
-):
-    if _storage_value := get_string(_storage_setting, None):
-        globals()[_storage_setting] = _storage_value
 # Provide nice validation of the configuration
 if MITOL_USE_S3 and (
     not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY or not AWS_STORAGE_BUCKET_NAME
