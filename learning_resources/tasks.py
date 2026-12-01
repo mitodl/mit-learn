@@ -50,8 +50,8 @@ from learning_resources.etl.canvas import (
 )
 from learning_resources.etl.canvas_utils import canvas_course_folder
 from learning_resources.etl.constants import (
-    CLEANUP_CONTENT_FILE_ETL_SOURCES,
     MARKETING_PAGE_FILE_TYPE,
+    RESOURCE_FILE_ETL_SOURCES,
     ETLSource,
 )
 from learning_resources.etl.edx_shared import (
@@ -68,6 +68,7 @@ from learning_resources.etl.ownership import (
     CONTENT_FILE,
     TRANSCRIPT,
     Pipeline,
+    get_owner,
     is_shadow_run,
     may_write,
     writing_as,
@@ -1155,6 +1156,24 @@ def marketing_page_for_resources(resource_ids):
         generate_embeddings.delay(content_file_ids, CONTENT_FILE_TYPE, overwrite=True)
 
 
+def cleanup_content_file_etl_sources() -> list[str]:
+    """
+    Return the sources whose unpublished content files cleanup reaps.
+
+    Canvas only while the warehouse owns both its pairs. The legacy
+    run_for_canvas_archive reloads a run whose files are all unpublished, so
+    reaping them under the legacy ETL would leave that run empty until its
+    archive changes.
+    """
+    canvas = ETLSource.canvas.name
+    if all(
+        get_owner(canvas, resource_type) == Pipeline.WAREHOUSE
+        for resource_type in warehouse_content_files.WRITES[canvas]
+    ):
+        return [*RESOURCE_FILE_ETL_SOURCES, canvas]
+    return RESOURCE_FILE_ETL_SOURCES
+
+
 @app.task(
     autoretry_for=(RetryError,),
     retry_backoff=True,
@@ -1166,11 +1185,12 @@ def cleanup_deleted_content_files():
     (published=False) for longer than settings.CONTENT_FILE_RETENTION_DAYS.
 
     Scoped to ETL sources whose contentfiles are managed by the soft-delete
-    flow (CLEANUP_CONTENT_FILE_ETL_SOURCES) so that contentfiles owned by other
+    flow (cleanup_content_file_etl_sources) so that contentfiles owned by other
     sources are not affected.
     """
     from learning_resources_search.tasks import wrap_retry_exception
 
+    etl_sources = cleanup_content_file_etl_sources()
     try:
         with wrap_retry_exception(*CLEANUP_RETRY_EXCEPTIONS):
             cutoff = now_in_utc() - datetime_module.timedelta(
@@ -1186,7 +1206,7 @@ def cleanup_deleted_content_files():
                     ContentFile.objects.filter(
                         published=False,
                         updated_on__lt=cutoff,
-                        run__learning_resource__etl_source__in=CLEANUP_CONTENT_FILE_ETL_SOURCES,
+                        run__learning_resource__etl_source__in=etl_sources,
                         id__gt=last_id,
                     )
                     .order_by("id")
@@ -1207,7 +1227,7 @@ def cleanup_deleted_content_files():
                     id__in=chunk,
                     published=False,
                     updated_on__lt=cutoff,
-                    run__learning_resource__etl_source__in=CLEANUP_CONTENT_FILE_ETL_SOURCES,
+                    run__learning_resource__etl_source__in=etl_sources,
                 ).delete()
                 total_deleted += per_model.get(content_file_label, 0)
     except (RetryError, Ignore):
@@ -2322,7 +2342,12 @@ class SyncCanvasContentFilesTask(SyncContentFilesTask):
         since=None,
         allow_mass_unpublish: bool = False,
     ) -> int:
-        """Write every course, sweep the removed ones, then queue changed runs."""
+        """
+        Write the courses, sweep the removed ones, then queue changed runs.
+
+        An incremental run (``since`` set) writes only the courses changed
+        since then, and sweeps nothing, since its read isn't every course.
+        """
         if is_shadow_run():
             # content_file can't be shadowed, so this is canvas/course shadowed
             # beside an owned canvas/content_file. The course writes below and
@@ -2336,11 +2361,13 @@ class SyncCanvasContentFilesTask(SyncContentFilesTask):
             iter_rows(
                 conn,
                 self.qualified_name(warehouse_content_files.CANVAS_COURSES_VIEW),
+                since=since,
             )
         )
-        warehouse_guards.refuse_empty(
-            **{warehouse_content_files.CANVAS_COURSES_VIEW: courses}
-        )
+        if since is None:
+            warehouse_guards.refuse_empty(
+                **{warehouse_content_files.CANVAS_COURSES_VIEW: courses}
+            )
         for row in courses:
             # one bad row loses that course, as one bad archive did
             try:
@@ -2348,10 +2375,11 @@ class SyncCanvasContentFilesTask(SyncContentFilesTask):
                     warehouse_content_files.load_canvas_course(row)
             except Exception:
                 log.exception("Canvas course %s not written", row["run_id"])
-        unpublish_removed_canvas_courses(
-            [row["course_id"] for row in courses],
-            allow_mass_unpublish=allow_mass_unpublish,
-        )
+        if since is None:
+            unpublish_removed_canvas_courses(
+                [row["course_id"] for row in courses],
+                allow_mass_unpublish=allow_mass_unpublish,
+            )
         return super().fetch_and_upsert(
             conn, since=since, allow_mass_unpublish=allow_mass_unpublish
         )

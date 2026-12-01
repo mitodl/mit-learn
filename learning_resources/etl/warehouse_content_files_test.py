@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 from django.db import DataError
 
-from learning_resources.constants import PlatformType
 from learning_resources.etl import warehouse_content_files
 from learning_resources.etl.constants import ETLSource
 from learning_resources.etl.exceptions import ExtractException
@@ -16,7 +15,6 @@ from learning_resources.factories import (
     ContentFileFactory,
     ETLSourceOwnershipFactory,
     LearningResourceFactory,
-    LearningResourcePlatformFactory,
     LearningResourceRunFactory,
     UnitContentFileFactory,
     UnitFactory,
@@ -1113,12 +1111,6 @@ def _canvas_row(key=f"{CANVAS_RUN_ID}/web_resources/a", **overrides):
         "last_modified": "2026-11-30T05:10:00.000Z",
         **overrides,
     }
-
-
-@pytest.fixture
-def canvas_platform():
-    """Create the platform a Canvas course is written with"""
-    return LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
 
 
 def test_transform_canvas_row_carries_what_the_archive_etl_sets():

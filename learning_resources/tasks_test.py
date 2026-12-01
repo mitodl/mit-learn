@@ -4296,7 +4296,9 @@ def test_canvas_content_file_sync_writes_courses_then_queues_changed_runs(
     assert tasks.SyncCanvasContentFilesTask.run(allow_mass_unpublish=allow) == 1
 
     mock_iter_rows.assert_called_once_with(
-        conn.return_value, "catalog.schema.integrations__learn__canvas_courses"
+        conn.return_value,
+        "catalog.schema.integrations__learn__canvas_courses",
+        since=None,
     )
     assert set(
         LearningResourceRun.objects.filter(
@@ -4335,6 +4337,44 @@ def test_canvas_content_file_sync_refuses_an_empty_courses_view(mocker):
     kept.refresh_from_db()
     assert kept.test_mode is True
     mock_load.delay.assert_not_called()
+
+
+@pytest.mark.parametrize("changed", [[], ["156"]])
+def test_canvas_content_file_sync_incremental_writes_changed_courses_only(
+    mocker, settings, changed
+):
+    """
+    An incremental run reads the courses changed since its watermark, so it
+    sweeps nothing and an empty read isn't refused
+    """
+    settings.WAREHOUSE_CATALOG = "catalog"
+    settings.WAREHOUSE_SCHEMA = "schema"
+    LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
+    kept = _canvas_course("1-COURSE1")
+    since = now_in_utc() - timedelta(days=1)
+    conn = mocker.Mock()
+    mock_iter_rows = mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        return_value=iter(
+            [_canvas_course_row(course_id, "X") for course_id in changed]
+        ),
+    )
+    mocker.patch("learning_resources.tasks.iter_group_stats", return_value=iter([]))
+    mocker.patch(
+        "learning_resources.tasks.warehouse_content_files.runs_to_load",
+        return_value=[],
+    )
+
+    assert tasks.SyncCanvasContentFilesTask.fetch_and_upsert(conn, since=since) == 0
+
+    mock_iter_rows.assert_called_once_with(
+        conn, "catalog.schema.integrations__learn__canvas_courses", since=since
+    )
+    kept.refresh_from_db()
+    assert kept.test_mode is True
+    assert LearningResourceRun.objects.filter(run_id="156-X+canvas").exists() == bool(
+        changed
+    )
 
 
 @pytest.mark.parametrize("owned", [["course"], [CONTENT_FILE]])
@@ -4422,9 +4462,18 @@ def test_load_warehouse_content_files_skips_canvas_unless_it_owns_the_course(moc
     mock_connect.assert_not_called()
 
 
-def test_cleanup_deleted_content_files_reaps_canvas(settings):
-    """Canvas's loads unpublish files as the others' do, so their rows are reaped"""
+@pytest.mark.parametrize("warehouse_owned", [True, False])
+def test_cleanup_deleted_content_files_reaps_canvas_once_the_warehouse_owns_it(
+    settings, warehouse_owned
+):
+    """
+    Canvas's unpublished files are reaped once the warehouse owns both pairs.
+    The legacy archive ETL reloads a run whose files are all unpublished, so
+    they're kept while it owns them.
+    """
     settings.CONTENT_FILE_RETENTION_DAYS = 14
+    if warehouse_owned:
+        _warehouse_owns_canvas("course", CONTENT_FILE)
     run = LearningResourceRunFactory.create(
         published=True, learning_resource__etl_source=ETLSource.canvas.value
     )
@@ -4433,8 +4482,8 @@ def test_cleanup_deleted_content_files_reaps_canvas(settings):
         updated_on=now_in_utc() - timedelta(days=15)
     )
 
-    assert cleanup_deleted_content_files() == 1
-    assert not ContentFile.objects.filter(id=old.id).exists()
+    assert cleanup_deleted_content_files() == int(warehouse_owned)
+    assert ContentFile.objects.filter(id=old.id).exists() is not warehouse_owned
 
 
 def test_unpublish_removed_canvas_courses_leaves_retired_courses_alone(mocker):
