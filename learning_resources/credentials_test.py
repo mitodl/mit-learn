@@ -1191,6 +1191,7 @@ def test_scraped_marketing_page_wins_over_full_description(
 
     asyncio.run(generate_credential_metadata(resource))
 
+    assert "Learn to model fluid flow." in mock_llm.prompts[BadgeCriteria]
     assert "Something else entirely." not in mock_llm.prompts[BadgeCriteria]
 
 
