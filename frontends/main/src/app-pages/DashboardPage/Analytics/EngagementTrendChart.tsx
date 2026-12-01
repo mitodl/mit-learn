@@ -287,7 +287,7 @@ const EngagementTrendChart: React.FC<{
             </TableHeaderRow>
           </div>
           <div role="rowgroup">
-            {months.map((row) => (
+            {[...months].reverse().map((row) => (
               <TableRow role="row" key={row.activity_year_and_month}>
                 <TableCell role="cell" $flex={COLUMN_FLEX.month} $primary>
                   {formatYearMonth(row.activity_year_and_month)}
