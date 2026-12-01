@@ -170,12 +170,15 @@ const pickStatus = async (label: string) => {
 
 const statusField = () => screen.getByRole("combobox", { name: /status/i })
 
+/** Returns what the open menu announced; the rest of the page is aria-hidden while it's open. */
 const toggleModule = async (name: string) => {
   await user.click(screen.getByRole("combobox", { name: /courses/i }))
   await user.click(
     within(await screen.findByRole("listbox")).getByRole("option", { name }),
   )
+  const announcement = screen.getByRole("status").textContent
   await user.keyboard("{Escape}")
+  return announcement
 }
 
 /** A contract with one module has no Modules filter, so Status applies to that module. */
@@ -871,6 +874,9 @@ describe("ContractLearnersPage", () => {
       )
       expect(selectAll).toHaveAttribute("aria-selected", "false")
       await user.click(selectAll)
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Showing 52 of 52 courses.",
+      )
       await user.keyboard("{Escape}")
 
       expect(location.current.searchParams.getAll("modules")).toEqual([
@@ -899,6 +905,17 @@ describe("ContractLearnersPage", () => {
       )
       expect(selectAll).toHaveAttribute("aria-selected", "true")
       await user.click(selectAll)
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "No courses selected. Showing all 2 courses.",
+      )
+      await user.click(selectAll)
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Showing 2 of 2 courses.",
+      )
+      await user.click(selectAll)
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "No courses selected. Showing all 2 courses.",
+      )
       await user.keyboard("{Escape}")
 
       expect(location.current.searchParams.getAll("modules")).toEqual([])
@@ -929,10 +946,22 @@ describe("ContractLearnersPage", () => {
           screen.getByRole("combobox", { name: /courses/i }),
         ).toHaveAccessibleDescription(LIMIT_TEXT)
         await user.click(screen.getByRole("combobox", { name: /courses/i }))
-        await user.click(
-          within(await screen.findByRole("listbox")).getByText("Course 01"),
-        )
+        const listbox = await screen.findByRole("listbox")
+        const course = within(listbox).getByRole("option", {
+          name: "Course 01",
+        })
+        expect(course).not.toHaveAttribute("aria-disabled")
+        await user.click(course)
         expect(await screen.findByRole("tooltip")).toHaveTextContent(LIMIT_TEXT)
+        await waitFor(() =>
+          expect(screen.getByRole("status")).toHaveTextContent(LIMIT_TEXT),
+        )
+
+        await user.click(within(listbox).getByText("Course 02"))
+        expect(screen.getByRole("status")).toBeEmptyDOMElement()
+        await waitFor(() =>
+          expect(screen.getByRole("status")).toHaveTextContent(LIMIT_TEXT),
+        )
         await user.keyboard("{Escape}")
         await waitFor(() =>
           expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
@@ -943,9 +972,6 @@ describe("ContractLearnersPage", () => {
         ])
         expect(
           screen.getByRole("combobox", { name: /courses\s*, 52 selected/i }),
-        ).toBeInTheDocument()
-        expect(
-          screen.getByText(LIMIT_TEXT, { selector: '[role="status"]' }),
         ).toBeInTheDocument()
       })
 
@@ -991,7 +1017,9 @@ describe("ContractLearnersPage", () => {
         const optionOf = (text: string) =>
           within(listbox).getByText(text).closest('[role="option"]')
         expect(optionOf("Course 50")).toHaveAttribute("aria-disabled", "true")
+        expect(optionOf("Course 50")).toHaveAccessibleDescription(LIMIT_TEXT)
         expect(optionOf("Course 49")).not.toHaveAttribute("aria-disabled")
+        expect(optionOf("Course 49")).not.toHaveAccessibleDescription()
         expect(optionOf("Select all")).not.toHaveAttribute("aria-disabled")
       })
     })
@@ -1259,18 +1287,14 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Completed In Module 6")
       expect(statusField()).toHaveTextContent("Completed")
 
-      await toggleModule("Module 6")
+      expect(await toggleModule("Module 6")).toBe(
+        "Status filter cleared. No courses selected. Showing all 2 courses.",
+      )
       await screen.findByText("Everyone")
       expect(location.current.search).toBe("")
       expect(statusField()).toHaveAttribute("aria-disabled", "true")
-      expect(
-        screen.getByText("Status filter cleared. Showing 2 of 2 courses."),
-      ).toHaveAttribute("role", "status")
 
-      await toggleModule("Module 6")
-      expect(
-        await screen.findByText("Showing 1 of 2 courses."),
-      ).toHaveAttribute("role", "status")
+      expect(await toggleModule("Module 6")).toBe("Showing 1 of 2 courses.")
     })
 
     /** With no status, the rows don't change, so the grid has nothing new to announce. */
@@ -1281,14 +1305,14 @@ describe("ContractLearnersPage", () => {
       })
 
       await screen.findByText("Second Page")
-      await toggleModule("Module 6")
+      expect(await toggleModule("Module 6")).toBe("Showing 1 of 2 courses.")
 
-      expect(
-        await screen.findByText("Showing 1 of 2 courses."),
-      ).toHaveAttribute("role", "status")
       expect(location.current.searchParams.get("page")).toBe("2")
       expect(location.current.searchParams.getAll("modules")).toEqual([M6])
       expect(screen.getByText("Second Page")).toBeInTheDocument()
+
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      expect(screen.getByRole("status")).toBeEmptyDOMElement()
     })
 
     test("sends the page back to 1 when a module change narrows the learners", async () => {
@@ -1455,14 +1479,13 @@ describe("ContractLearnersPage", () => {
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
 
       await screen.findByText("Bob Barker")
-      await toggleModule("Module 6")
+      expect(await toggleModule("Module 6")).toBe(
+        "Status filter cleared. Showing 1 of 2 courses.",
+      )
 
       await screen.findByText("Everyone")
       expect(location.current.searchParams.has("status")).toBe(false)
       expect(statusField()).toHaveTextContent("All learners")
-      expect(
-        screen.getByText("Status filter cleared. Showing 1 of 2 courses."),
-      ).toHaveAttribute("role", "status")
     })
 
     /** The two match the same learners there, so the tile's count still matches the list. */

@@ -43,6 +43,7 @@ interface SimpleSelectOption {
    */
   label: React.ReactNode
   disabled?: boolean
+  "aria-describedby"?: string
 }
 
 /**
