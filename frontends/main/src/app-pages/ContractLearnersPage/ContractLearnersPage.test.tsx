@@ -957,11 +957,21 @@ describe("ContractLearnersPage", () => {
           expect(screen.getByRole("status")).toHaveTextContent(LIMIT_TEXT),
         )
 
-        await user.click(within(listbox).getByText("Course 02"))
-        expect(screen.getByRole("status")).toBeEmptyDOMElement()
-        await waitFor(() =>
-          expect(screen.getByRole("status")).toHaveTextContent(LIMIT_TEXT),
+        /** Records each text the region holds, whatever the timing of the refill. */
+        const region = screen.getByRole("status")
+        const texts: string[] = []
+        const observer = new MutationObserver(() =>
+          texts.push(region.textContent ?? ""),
         )
+        observer.observe(region, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        })
+        await user.click(within(listbox).getByText("Course 02"))
+        await waitFor(() => expect(texts).toContain(LIMIT_TEXT))
+        observer.disconnect()
+        expect(texts.slice(0, 2)).toEqual(["", LIMIT_TEXT])
         await user.keyboard("{Escape}")
         await waitFor(() =>
           expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(),
