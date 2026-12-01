@@ -23,7 +23,7 @@ import boto3
 import pypdfium2 as pdfium
 import rapidjson
 import requests
-from defusedxml import ElementTree
+from defusedxml import DefusedXmlException, ElementTree
 from django.conf import settings
 from django.utils.dateparse import parse_duration
 from django.utils.text import slugify
@@ -635,7 +635,7 @@ def get_title_for_content(
         # Try to extract title from XML
         try:
             title = _title_from_xml(content)
-        except ElementTree.ParseError:
+        except (ElementTree.ParseError, DefusedXmlException):
             msg = f"Error parsing XML for title extraction for xml {olx_path}"
             log.debug(msg)
     elif source_path.endswith(".html"):
