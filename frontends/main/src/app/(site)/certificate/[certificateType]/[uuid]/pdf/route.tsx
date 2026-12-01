@@ -61,9 +61,9 @@ Font.register({
  * the precomposed Vietnamese letters (U+1EA0–1EF9), which latin-ext lacks;
  * Noto Sans SC / TC cover Simplified / Traditional Chinese. They are only
  * ever *used* for characters the brand font can't render (react-pdf falls
- * back per-character), so branded
- * text stays in Neue Haas Grotesk. Served from a version-pinned CDN, matching
- * the remote-font approach already used above for the brand font.
+ * back per-character), so branded text stays in Neue Haas Grotesk. Served
+ * from a version-pinned CDN, matching the remote-font approach already used
+ * above for the brand font.
  *
  * Note: this only affects the PDF/print output — the live web page is unaffected
  * (it uses its own font stack with the browser's built-in fallback).
@@ -521,7 +521,9 @@ const CourseCertificate = ({
 }) => {
   const title = certificate?.course_run?.course?.title
 
-  const userName = certificate?.user?.name
+  // NFC: react-pdf picks fonts per code point, so decomposed combining marks
+  // (e.g. "o" + U+0302) detach from their letter or are dropped (hq#14559)
+  const userName = certificate?.user?.name?.normalize("NFC")
 
   const ceus = certificate?.certificate_page?.CEUs
 
@@ -551,7 +553,9 @@ const ProgramCertificate = ({
     certificate?.program?.title ?? "",
   )
 
-  const userName = certificate?.user?.name
+  // NFC: react-pdf picks fonts per code point, so decomposed combining marks
+  // (e.g. "o" + U+0302) detach from their letter or are dropped (hq#14559)
+  const userName = certificate?.user?.name?.normalize("NFC")
 
   const ceus = certificate?.certificate_page?.CEUs
 
