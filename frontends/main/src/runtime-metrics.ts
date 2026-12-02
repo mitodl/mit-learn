@@ -12,8 +12,8 @@
  *   or a library's JS, such as a module-level cache) keeps references.
  *   `v8js.memory.heap.used` per space says which space grows: old_space for
  *   ordinary objects, large_object_space for big strings and arrays (cached
- *   HTML or JSON payloads), code_space for code compiled at runtime
- *   (`new Function`, template compilers).
+ *   HTML or JSON payloads), code_space for compiled code, which keeps growing
+ *   when code is generated at runtime (`new Function`, template compilers).
  *
  * - Off-heap but V8-tracked. `ol.nodejs.memory.external` and
  *   `ol.nodejs.memory.array_buffers` count Buffer and ArrayBuffer backing
@@ -27,9 +27,10 @@
  *   native leak, not a JS one.
  *
  * - V8 internals that libraries leak. `ol.v8js.contexts` counts V8 native
- *   contexts. Each jsdom window (isomorphic-dompurify on the server) or
- *   `vm.createContext()` is one, so a climbing count means windows or contexts
- *   are created and never released; a sustained `detached` count means a
+ *   contexts. Each jsdom window or `vm.createContext()` is one
+ *   (isomorphic-dompurify builds one jsdom window when it is first imported
+ *   on the server), so a climbing count means windows or contexts are created
+ *   and never released; a sustained `detached` count means a
  *   context was disposed but something still references it.
  *   `ol.v8js.global_handles.used` grows when native code holds persistent
  *   handles to JS objects and never frees them.
