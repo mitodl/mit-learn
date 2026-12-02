@@ -292,10 +292,16 @@ describe("VideoPage", () => {
       const alsoNew = within(featured).getByRole("heading", {
         name: "Also new this month",
       })
-      const listed = within(alsoNew.parentElement!).getAllByRole("link")
-      expect(listed.map((link) => link.getAttribute("href"))).toEqual(
-        others.slice(0, 3).map(hrefOf),
+      // Listed twice, as rows and (on phones, which hide the rows) as cards.
+      const [rows, phoneCards] = within(alsoNew.parentElement!).getAllByRole(
+        "list",
       )
+      for (const list of [rows, phoneCards]) {
+        const listed = within(list).getAllByRole("link")
+        expect(listed.map((link) => link.getAttribute("href"))).toEqual(
+          others.slice(0, 3).map(hrefOf),
+        )
+      }
 
       const grid = screen.getByRole("region", { name: "Videos" })
       const cards = within(grid).getAllByRole("listitem")
@@ -365,6 +371,8 @@ describe("VideoPage", () => {
         ...featured.querySelectorAll("img"),
         ...grid.querySelectorAll("img"),
       ]
+      // The pick, the three rows, then the rows' phone cards (below the first
+      // screen there) and the grid.
       expect(images.map((img) => img.getAttribute("loading"))).toEqual([
         "eager",
         "eager",
@@ -372,14 +380,13 @@ describe("VideoPage", () => {
         "eager",
         "lazy",
         "lazy",
+        "lazy",
+        "lazy",
+        "lazy",
       ])
       expect(images.map((img) => img.getAttribute("fetchpriority"))).toEqual([
         "high",
-        null,
-        null,
-        null,
-        null,
-        null,
+        ...Array(8).fill(null),
       ])
     })
 

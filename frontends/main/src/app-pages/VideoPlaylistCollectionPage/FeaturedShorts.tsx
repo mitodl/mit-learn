@@ -7,7 +7,7 @@ import { formatDurationClockTime } from "ol-utilities"
 import type { VideoResource } from "api/v1"
 import { addExternalLinkTargets } from "@/common/utils"
 import VideoContainer from "./VideoContainer"
-import { ShortImage } from "./ShortsGrid"
+import { ListingShortCards, ShortDurationBadge, ShortImage } from "./ShortsGrid"
 import ShortRow from "./ShortRow"
 import { richTextDescription } from "./shared.styled"
 
@@ -20,7 +20,7 @@ const duration = (video: VideoResource) =>
 /**
  * A gray panel: the pick's 9:16 thumbnail, its text, then the list. Below
  * the desktop width the list moves under the other two; on phones all three
- * stack.
+ * stack, the text first.
  */
 const Panel = styled.section(({ theme }) => ({
   display: "flex",
@@ -34,6 +34,7 @@ const Panel = styled.section(({ theme }) => ({
   [theme.breakpoints.down("sm")]: {
     flexDirection: "column",
     marginBottom: "32px",
+    paddingBottom: "24px",
   },
 }))
 
@@ -49,10 +50,33 @@ const PickThumbnail = styled(Link)(({ theme }) => ({
     width: "240px",
   },
   [theme.breakpoints.down("sm")]: {
-    width: "100%",
-    aspectRatio: "4/5",
+    width: "calc(100% - 32px)",
+    margin: "0 16px",
   },
 }))
+
+/** On phones, the pick's thumbnail shows its duration and a play button. */
+const PhoneOnly = styled.span(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    display: "none",
+  },
+}))
+
+const PickPlayIcon = styled.span({
+  position: "absolute",
+  top: "50%",
+  left: "50%",
+  transform: "translate(-50%, -50%)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "92px",
+  height: "92px",
+  borderRadius: "50%",
+  backgroundColor: "rgba(255, 255, 255, 0.25)",
+  color: "#fff",
+  svg: { width: "44px", height: "44px" },
+})
 
 const PickText = styled.div(({ theme }) => ({
   flex: "1 0 0",
@@ -62,6 +86,7 @@ const PickText = styled.div(({ theme }) => ({
   gap: "24px",
   padding: "32px",
   [theme.breakpoints.down("sm")]: {
+    order: -1,
     padding: "24px 16px",
     gap: "16px",
   },
@@ -133,13 +158,20 @@ const PickMeta = styled.p(({ theme }) => ({
   lineHeight: "22px",
   color: theme.custom.colors.black,
   margin: 0,
+  [theme.breakpoints.down("sm")]: {
+    color: theme.custom.colors.darkGray2,
+  },
 }))
 
-const PlayButton = styled(ButtonLink)({
+const PlayButton = styled(ButtonLink)(({ theme }) => ({
   alignSelf: "flex-start",
   minWidth: "120px",
   marginTop: "24px",
-})
+  [theme.breakpoints.down("sm")]: {
+    alignSelf: "stretch",
+    marginTop: "8px",
+  },
+}))
 
 const More = styled.div(({ theme }) => ({
   flexShrink: 0,
@@ -156,12 +188,19 @@ const More = styled.div(({ theme }) => ({
     borderLeft: "none",
     borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
+  [theme.breakpoints.down("sm")]: {
+    padding: "24px 16px 0",
+    borderTop: "none",
+  },
 }))
 
 const MoreHeading = styled.h2(({ theme }) => ({
   ...labelStyle(theme),
   color: theme.custom.colors.silverGrayDark,
   paddingLeft: "16px",
+  [theme.breakpoints.down("sm")]: {
+    paddingLeft: 0,
+  },
 }))
 
 const MoreList = styled.ul(({ theme }) => ({
@@ -184,12 +223,18 @@ const MoreList = styled.ul(({ theme }) => ({
       borderLeft: `1px solid ${theme.custom.colors.lightGray2}`,
     },
   },
+  // Phones show the list as cards instead.
   [theme.breakpoints.down("sm")]: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    "li + li": {
-      borderLeft: "none",
-      borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
-    },
+    display: "none",
+  },
+}))
+
+const MoreCards = styled(ListingShortCards)(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    display: "none",
+  },
+  [theme.breakpoints.down("sm")]: {
+    columnGap: "16px",
   },
 }))
 
@@ -225,6 +270,14 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
             eager
             highPriority
           />
+          <PhoneOnly>
+            {pickDuration && (
+              <ShortDurationBadge>{pickDuration}</ShortDurationBadge>
+            )}
+            <PickPlayIcon>
+              <RiPlayFill />
+            </PickPlayIcon>
+          </PhoneOnly>
         </PickThumbnail>
         <PickText>
           <Heading>
@@ -262,6 +315,7 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
                 </li>
               ))}
             </MoreList>
+            <MoreCards videos={others} getHref={getHref} />
           </More>
         )}
       </Panel>

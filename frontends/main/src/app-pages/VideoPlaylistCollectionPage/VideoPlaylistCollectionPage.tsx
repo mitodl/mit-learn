@@ -34,6 +34,9 @@ const Page = styled.div<{ $shorts?: boolean }>(({ theme, $shorts }) => ({
     // It ends with its grid (and "Load more"), not related playlists, so it
     // needs its own space above the footer.
     paddingBottom: "80px",
+    [theme.breakpoints.down("sm")]: {
+      paddingBottom: "40px",
+    },
   }),
 }))
 

@@ -96,10 +96,13 @@ const PageDescription = styled(Typography, {
       : theme.custom.colors.darkGray1,
     ...theme.typography.body1,
     lineHeight: "26px",
-    [theme.breakpoints.down("sm")]: {
-      ...theme.typography.body2,
-      lineHeight: "22px",
-    },
+    [theme.breakpoints.down("sm")]: $shorts
+      ? // Shorts keep the 16px text on phones.
+        { color: theme.custom.colors.darkGray1 }
+      : {
+          ...theme.typography.body2,
+          lineHeight: "22px",
+        },
   }),
 )
 
