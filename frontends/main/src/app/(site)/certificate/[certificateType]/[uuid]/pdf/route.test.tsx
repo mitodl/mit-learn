@@ -79,4 +79,35 @@ describe("Certificate PDF", () => {
       expect(lineHeight).toBeLessThanOrEqual(2)
     })
   })
+
+  // react-pdf picks a font per code point, so a decomposed name loses or
+  // detaches its combining marks (hq#14559)
+  it.each([
+    {
+      certificateType: "course",
+      certificate: factories.mitxonline.courseCertificate,
+      url: mitxonline.urls.certificates.courseCertificatesRetrieve,
+    },
+    {
+      certificateType: "program",
+      certificate: factories.mitxonline.programCertificate,
+      url: mitxonline.urls.certificates.programCertificatesRetrieve,
+    },
+  ])(
+    "renders a decomposed $certificateType certificate name in NFC",
+    async ({ certificateType, certificate: factory, url }) => {
+      const certificate = factory()
+      certificate.user.name = "Ngô Gia Đỉnh Lộc".normalize("NFD")
+      setMockResponse.get(url({ uuid: certificate.uuid }), certificate)
+
+      await GET({} as NextRequest, {
+        params: Promise.resolve({ certificateType, uuid: certificate.uuid }),
+      })
+
+      render(jest.mocked(pdf).mock.lastCall![0])
+      expect(
+        screen.getByText("Ngô Gia Đỉnh Lộc".normalize("NFC")),
+      ).toBeInTheDocument()
+    },
+  )
 })

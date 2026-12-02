@@ -54,13 +54,16 @@ Font.register({
  * Neue Haas Grotesk is a Latin-only typeface, and @react-pdf/renderer performs
  * no automatic system-font fallback the way a browser does. Without these,
  * user-supplied text with glyphs outside Neue Haas Grotesk's set — CJK names
- * (e.g. 志云 黄) and extended-Latin letters (e.g. Turkish Ğ) — renders garbled.
+ * (e.g. 志云 黄), extended-Latin letters (e.g. Turkish Ğ) and Vietnamese
+ * letters (e.g. ỉ, ộ; hq#14559) — renders garbled.
  *
- * Noto Sans (latin-ext) covers extended-Latin; Noto Sans SC / TC cover
- * Simplified / Traditional Chinese. They are only ever *used* for characters
- * the brand font can't render (react-pdf falls back per-character), so branded
- * text stays in Neue Haas Grotesk. Served from a version-pinned CDN, matching
- * the remote-font approach already used above for the brand font.
+ * Noto Sans (latin-ext) covers extended-Latin; Noto Sans (vietnamese) covers
+ * the precomposed Vietnamese letters (U+1EA0–1EF9), which latin-ext lacks;
+ * Noto Sans SC / TC cover Simplified / Traditional Chinese. They are only
+ * ever *used* for characters the brand font can't render (react-pdf falls
+ * back per-character), so branded text stays in Neue Haas Grotesk. Served
+ * from a version-pinned CDN, matching the remote-font approach already used
+ * above for the brand font.
  *
  * Note: this only affects the PDF/print output — the live web page is unaffected
  * (it uses its own font stack with the browser's built-in fallback).
@@ -73,6 +76,14 @@ Font.register({
 Font.register({
   family: "Noto Sans 700",
   src: `${FONTSOURCE_CDN}/noto-sans@5.3.0/latin-ext-700-normal.ttf`,
+})
+Font.register({
+  family: "Noto Sans Vietnamese 400",
+  src: `${FONTSOURCE_CDN}/noto-sans@5.3.0/vietnamese-400-normal.ttf`,
+})
+Font.register({
+  family: "Noto Sans Vietnamese 700",
+  src: `${FONTSOURCE_CDN}/noto-sans@5.3.0/vietnamese-700-normal.ttf`,
 })
 Font.register({
   family: "Noto Sans SC 400",
@@ -99,12 +110,14 @@ Font.register({
 const FONT_STACK_400 = [
   "Neue Haas Grotesk Text 400",
   "Noto Sans 400",
+  "Noto Sans Vietnamese 400",
   "Noto Sans SC 400",
   "Noto Sans TC 400",
 ]
 const FONT_STACK_700 = [
   "Neue Haas Grotesk Text 700",
   "Noto Sans 700",
+  "Noto Sans Vietnamese 700",
   "Noto Sans SC 700",
   "Noto Sans TC 700",
 ]
@@ -508,7 +521,9 @@ const CourseCertificate = ({
 }) => {
   const title = certificate?.course_run?.course?.title
 
-  const userName = certificate?.user?.name
+  // NFC: react-pdf picks fonts per code point, so decomposed combining marks
+  // (e.g. "o" + U+0302) detach from their letter or are dropped (hq#14559)
+  const userName = certificate?.user?.name?.normalize("NFC")
 
   const ceus = certificate?.certificate_page?.CEUs
 
@@ -538,7 +553,9 @@ const ProgramCertificate = ({
     certificate?.program?.title ?? "",
   )
 
-  const userName = certificate?.user?.name
+  // NFC: react-pdf picks fonts per code point, so decomposed combining marks
+  // (e.g. "o" + U+0302) detach from their letter or are dropped (hq#14559)
+  const userName = certificate?.user?.name?.normalize("NFC")
 
   const ceus = certificate?.certificate_page?.CEUs
 

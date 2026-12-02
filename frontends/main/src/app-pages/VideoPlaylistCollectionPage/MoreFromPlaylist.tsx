@@ -6,6 +6,8 @@ import type { VideoResource } from "api/v1"
 import { videoDetailPath } from "@/common/urls"
 import { stripAnchorTags } from "@/common/utils"
 import * as Styled from "./VideoDetailPage.styled"
+import { ShortCards } from "./ShortsGrid"
+import { RiArrowRightLine } from "@remixicon/react"
 
 type MoreFromPlaylistProps = {
   playlistId: number
@@ -15,6 +17,11 @@ type MoreFromPlaylistProps = {
   playlistHref: string
   /** Sibling videos to list, already filtered and capped by the caller. */
   videos: VideoResource[]
+  /**
+   * Whether the playlist is a shorts playlist, decided by the caller from the
+   * whole playlist rather than these few siblings.
+   */
+  shorts?: boolean
   /** Total videos in the playlist, used to decide whether to link to the rest. */
   totalVideos: number
   isLoading: boolean
@@ -83,6 +90,7 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
   playlistLabel,
   playlistHref,
   videos,
+  shorts = false,
   totalVideos,
   isLoading,
 }) => {
@@ -114,9 +122,37 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
   // `videos` — without it a fully-listed playlist would still offer "View all".
   const hasMore = totalVideos > videos.length + 1
 
+  if (shorts) {
+    return (
+      <>
+        <Styled.ShortsMoreFromTitle component="h2">
+          More from {playlistLabel}
+        </Styled.ShortsMoreFromTitle>
+        <ShortCards
+          videos={videos}
+          getHref={(video) =>
+            videoDetailPath(video.id, playlistId, video.url_slug)
+          }
+        />
+        {hasMore && (
+          <Styled.ShortsSeeAllLink
+            href={playlistHref}
+            aria-label={`View all videos in ${playlistLabel}`}
+          >
+            View all in {playlistLabel}
+            <RiArrowRightLine aria-hidden />
+          </Styled.ShortsSeeAllLink>
+        )}
+      </>
+    )
+  }
+
   return (
     <>
-      <Styled.MoreFromTitle>More from {playlistLabel}</Styled.MoreFromTitle>
+      {/* A heading, so the cards aren't listed under "About this video". */}
+      <Styled.MoreFromTitle component="h2">
+        More from {playlistLabel}
+      </Styled.MoreFromTitle>
       <Styled.MoreFromList>
         {videos.map((video) => (
           <React.Fragment key={video.id}>

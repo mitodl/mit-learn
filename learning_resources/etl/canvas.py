@@ -1,7 +1,7 @@
 import logging
 import zipfile
 from collections.abc import Generator
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -200,15 +200,25 @@ def sync_canvas_tutor_files(bucket, key: str, overwrite) -> int | None:
     return sum(1 for problem_file_id in problem_files_ids if problem_file_id)
 
 
-def parse_canvas_date(value: str | None) -> datetime | None:
-    """Read a date from a Canvas course's settings, None if it has none or a bad one"""
+def parse_canvas_date(value: str | date | None) -> datetime | None:
+    """
+    Read a date from a Canvas course's settings, None if it has none or a bad one.
+    A warehouse driver hands back a typed column as a date or datetime. A value
+    with no zone is read as UTC, and a bare date as midnight UTC.
+    """
     if not value:
         return None
-    try:
-        return datetime.fromisoformat(value)
-    except (ValueError, TypeError):
-        log.warning("Invalid Canvas date format: %s", value)
-        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, date):
+        parsed = datetime.combine(value, time.min)
+    else:
+        try:
+            parsed = datetime.fromisoformat(value)
+        except (ValueError, TypeError):
+            log.warning("Invalid Canvas date format: %s", value)
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def upsert_canvas_course(  # noqa: PLR0913

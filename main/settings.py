@@ -36,7 +36,7 @@ from main.settings_course_etl import *  # noqa: F403
 from main.settings_pluggy import *  # noqa: F403
 from openapi.settings_spectacular import open_spectacular_settings
 
-VERSION = "0.88.8"
+VERSION = "0.89.2"
 
 log = logging.getLogger()
 
@@ -472,6 +472,18 @@ if MITOL_USE_S3:
         OPTIONS["custom_domain"] = AWS_S3_CUSTOM_DOMAIN
     if AWS_S3_PREFIX:
         OPTIONS["location"] = AWS_S3_PREFIX
+    # Optional S3-compatible endpoint other than AWS (local development runs
+    # RustFS), with its own credentials. Passing these as storage options keeps
+    # them scoped to the default storage, so every other boto3 client goes on
+    # using AWS_ACCESS_KEY_ID; an option left out falls back to it on its own.
+    for _env_name, _option in (
+        ("AWS_S3_ENDPOINT_URL", "endpoint_url"),
+        ("AWS_S3_ACCESS_KEY_ID", "access_key"),
+        ("AWS_S3_SECRET_ACCESS_KEY", "secret_key"),
+        ("AWS_S3_ADDRESSING_STYLE", "addressing_style"),
+    ):
+        if _value := get_string(_env_name, None):
+            OPTIONS[_option] = _value
     if OPTIONS:
         STORAGES["default"]["OPTIONS"] = OPTIONS
 
@@ -480,12 +492,29 @@ AWS_SECRET_ACCESS_KEY = get_string("AWS_SECRET_ACCESS_KEY", False)  # noqa: FBT0
 AWS_STORAGE_BUCKET_NAME = get_string("AWS_STORAGE_BUCKET_NAME", False)  # noqa: FBT003
 AWS_QUERYSTRING_AUTH = get_string("AWS_QUERYSTRING_AUTH", False)  # noqa: FBT003
 # Provide nice validation of the configuration
-if MITOL_USE_S3 and (
-    not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY or not AWS_STORAGE_BUCKET_NAME
-):
-    msg = "You have enabled S3 support, but are missing one of AWS_ACCESS_KEY_ID, \
-    AWS_SECRET_ACCESS_KEY, or AWS_STORAGE_BUCKET_NAME"
-    raise ImproperlyConfigured(msg)
+if MITOL_USE_S3:
+    # The default storage may point at an S3-compatible endpoint with its own
+    # credentials (local development runs RustFS). Those override the legacy AWS
+    # pair, so one complete pair is enough -- but half an override would pair one
+    # endpoint's key id with the other's secret, which is never what was meant.
+    _storage_options = STORAGES["default"].get("OPTIONS", {})
+    _storage_key_id = _storage_options.get("access_key")
+    _storage_secret = _storage_options.get("secret_key")
+    if (
+        not AWS_STORAGE_BUCKET_NAME
+        or bool(_storage_key_id) != bool(_storage_secret)
+        or not (
+            (_storage_key_id and _storage_secret)
+            or (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY)
+        )
+    ):
+        msg = (
+            "You have enabled S3 support, but are missing AWS_STORAGE_BUCKET_NAME or "
+            "a complete pair of credentials: either AWS_S3_ACCESS_KEY_ID and "
+            "AWS_S3_SECRET_ACCESS_KEY for an S3-compatible endpoint, or "
+            "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY"
+        )
+        raise ImproperlyConfigured(msg)
 
 
 IMAGEKIT_SPEC_CACHEFILE_NAMER = "imagekit.cachefiles.namers.source_name_dot_hash"
@@ -987,9 +1016,6 @@ EMBEDDING_HEDGE_REQUEST_TIMEOUT_SECONDS = get_float(
 # the SDK would otherwise send to Comet's hosted Opik.
 OL_LLM_ENVIRONMENT = get_string(name="OL_LLM_ENVIRONMENT", default=ENVIRONMENT)
 OPIK_URL_OVERRIDE = get_string(name="OPIK_URL_OVERRIDE", default=None)
-# Profile notes go to the learner's shared memory only where a backend is set
-# (profiles/memory.py). ol-llm reads the rest of OL_LLM_MEMORY_* itself.
-OL_LLM_MEMORY_BACKEND = get_string(name="OL_LLM_MEMORY_BACKEND", default=None)
 
 CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE = get_int(
     name="CONTENT_FILE_EMBEDDING_CHUNK_SIZE", default=512
@@ -1061,6 +1087,11 @@ CREDENTIAL_METADATA_LLM_TIMEOUT = get_int(
 # Resource profile LLM calls read up to ~100k tokens of course material and
 # return tens of claims with evidence, so they take minutes, not seconds.
 RESOURCE_PROFILE_LLM_TIMEOUT = get_int(name="RESOURCE_PROFILE_LLM_TIMEOUT", default=600)
+
+# The tiktoken encoding resource profile token budgets are counted in.
+RESOURCE_PROFILE_TOKEN_ENCODING = get_string(
+    name="RESOURCE_PROFILE_TOKEN_ENCODING", default="o200k_base"
+)
 
 # OpenTelemetry configuration (consumed by mitol-django-observability).
 # Telemetry turns on when any of OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,

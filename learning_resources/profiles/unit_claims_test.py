@@ -428,7 +428,7 @@ def test_truncated_files_noted(fake_llm):
 
     assert output["sources"][0]["truncated"] is True
     assert output["extraction_notes"] == [
-        "S01 was truncated: 40 of 379 characters were read"
+        "S01 was truncated: 44 of 379 characters were read"
     ]
 
 

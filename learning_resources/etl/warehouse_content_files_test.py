@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from django.db import DataError
 
-from learning_resources.etl import warehouse_content_files
+from learning_resources.etl import canvas, warehouse_content_files
 from learning_resources.etl.constants import ETLSource
 from learning_resources.etl.exceptions import ExtractException
 from learning_resources.etl.ownership import CONTENT_FILE, Pipeline, writing_as
@@ -1264,3 +1264,42 @@ def test_load_canvas_course_reads_a_missing_or_bad_date_as_none(
     )
 
     assert run.start_date is None
+
+
+@pytest.mark.parametrize(
+    "start_date",
+    [
+        datetime(2025, 9, 2, 4, tzinfo=UTC),
+        datetime(2025, 9, 2, 4),  # noqa: DTZ001
+        "2025-09-02T04:00:00Z",
+    ],
+)
+def test_load_canvas_course_reads_a_typed_date(canvas_platform, start_date):
+    """A date column the driver returns as a datetime is kept, not dropped"""
+    run = warehouse_content_files.load_canvas_course(
+        _canvas_course_row(start_date=start_date)
+    )
+
+    assert run.start_date == datetime(2025, 9, 2, 4, tzinfo=UTC)
+
+
+def test_load_canvas_course_reads_a_date_as_midnight_utc(canvas_platform):
+    """A DATE column comes back as a date, which starts the run at midnight UTC"""
+    run = warehouse_content_files.load_canvas_course(
+        _canvas_course_row(start_date=datetime(2025, 9, 2, tzinfo=UTC).date())
+    )
+
+    assert run.start_date == datetime(2025, 9, 2, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        datetime(2025, 9, 2, 4),  # noqa: DTZ001
+        "2025-09-02T04:00:00",
+    ],
+)
+def test_parse_canvas_date_reads_a_zoneless_value_as_utc(value):
+    """A date with no zone is UTC, whether the driver typed it or not"""
+    assert canvas.parse_canvas_date(value) == datetime(2025, 9, 2, 4, tzinfo=UTC)
+    assert canvas.parse_canvas_date(value).tzinfo is UTC
