@@ -7,7 +7,7 @@ the figure prompts and parsing their OCR output, and where graphics are saved.
 import ctypes
 import re
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import cv2
@@ -34,10 +34,19 @@ MAX_LABEL_WORDS = 6
 LABEL_DISTANCE = 12
 # ...unless this share of one lies inside a longer text block
 LABEL_IN_PARAGRAPH = 0.5
+# a run of the page's text with this share inside a label block is part of it
+LABEL_RUN_INSIDE = 0.5
+# a run starting this close (points) to a paragraph's left edge, right below
+# its last line, is the paragraph's next line
+PARAGRAPH_EDGE = 3
 # Candidates side by side (sharing this fraction of the shorter one's height)
 # and at most this far apart (fraction of the page width) are one layout
 SIDE_BY_SIDE_OVERLAP = 0.5
 SIDE_BY_SIDE_GAP = 0.15
+# A graphic the OCR placed inside a side-by-side candidate takes the box of the
+# part it overlaps this much both ways (grown by PART_GAP points for the check)
+PART_MATCH = 0.6
+PART_GAP = 4
 # a bounding box is (x1, y1, x2, y2)
 BOX_LENGTH = 4
 
@@ -68,8 +77,14 @@ class Figure:
     kind: str = UNDECIDED
     source: str = FROM_PDF
     description: str = ""
-    # several items printed side by side (merge_side_by_side)
-    side_by_side: bool = False
+    # several items printed side by side (merge_side_by_side): the box of
+    # each, with its labels
+    parts: list[list[float]] = field(default_factory=list)
+
+    @property
+    def side_by_side(self) -> bool:
+        """Return whether the candidate is several items side by side."""
+        return len(self.parts) > 1
 
     @property
     def bbox(self) -> list[float]:
@@ -299,16 +314,17 @@ def _find(parent: list[int], i: int) -> int:
 
 def merge_side_by_side(
     boxes: list[list[float]], gap: float
-) -> list[tuple[list[float], bool]]:
+) -> list[tuple[list[float], list[list[float]]]]:
     """
     Union candidates side by side on the same rows (e.g. two plots), so they
-    are cropped and decided as one. Returns (box, merged) pairs.
+    are cropped and decided as one. Returns (box, parts) pairs: the boxes each
+    one was made of, more than one when it was merged.
     """
-    items = [(list(b), False) for b in boxes]
+    items = [(list(b), [list(b)]) for b in boxes]
     merged = True
     while merged:
         merged = False
-        for i, (a, _) in enumerate(items):
+        for i, (a, parts) in enumerate(items):
             for j in range(i + 1, len(items)):
                 b = items[j][0]
                 shared = min(a[3], b[3]) - max(a[1], b[1])
@@ -317,7 +333,7 @@ def merge_side_by_side(
                     shared >= SIDE_BY_SIDE_OVERLAP * min(a[3] - a[1], b[3] - b[1])
                     and apart <= gap
                 ):
-                    items[i] = (union(a, b), True)
+                    items[i] = (union(a, b), parts + items[j][1])
                     del items[j]
                     merged = True
                     break
@@ -392,12 +408,13 @@ def _line_pieces(obj) -> list[list[float]] | None:
 
 def find_figure_boxes(
     page: pdfium.PdfPage, text_blocks: list[tuple[list[float], str]]
-) -> list[tuple[list[float], bool]]:
+) -> list[tuple[list[float], list[list[float]]]]:
     """
     Candidate figure boxes on one page (display_box coordinates), top to bottom,
-    each with whether it is several items side by side. Candidates are images,
-    form XObjects and vector-path clusters too big to be rules; short text
-    blocks touching one (its labels) are folded in.
+    each with its parts: more than one when it is several items side by side
+    (merge_side_by_side). Candidates are images, form XObjects and vector-path
+    clusters too big to be rules; short text blocks touching one (its labels)
+    are folded in.
     """
     width, height = page.get_width(), page.get_height()
     area = width * height
@@ -456,13 +473,88 @@ def find_figure_boxes(
         and len(text.split()) <= MAX_LABEL_WORDS
         and not any(share_inside(bbox, p) >= LABEL_IN_PARAGRAPH for p in paragraphs)
     ]
+    labels = _without_paragraph_runs(page, shown_box, labels, paragraphs)
     for _ in range(3):
         boxes = merge_boxes([_with_labels(box, labels) for box in boxes])
 
     items = merge_side_by_side(boxes, SIDE_BY_SIDE_GAP * width)
-    items = [(b, s) for b, s in items if box_area(b) <= MAX_FIGURE_PAGE_FRACTION * area]
+    items = [(b, p) for b, p in items if box_area(b) <= MAX_FIGURE_PAGE_FRACTION * area]
     # PDF y grows upwards, so the highest y2 is the top of the page
     return sorted(items, key=lambda item: (-item[0][3], item[0][0]))
+
+
+def _continues(run: list[float], paragraph: list[float]) -> bool:
+    """
+    Whether a run of text is a line of the paragraph: inside it, or the next
+    line below it, starting at its left edge.
+    """
+    if share_inside(run, paragraph) >= LABEL_IN_PARAGRAPH:
+        return True
+    line = run[3] - run[1]
+    return (
+        abs(run[0] - paragraph[0]) <= PARAGRAPH_EDGE
+        and run[2] <= paragraph[2] + PARAGRAPH_EDGE
+        and -PARAGRAPH_EDGE <= paragraph[1] - run[3] <= line
+    )
+
+
+def _without_paragraph_runs(
+    page: pdfium.PdfPage,
+    shown_box: Callable[[list[float]], list[float] | None],
+    labels: list[list[float]],
+    paragraphs: list[list[float]],
+) -> list[list[float]]:
+    """
+    Shrink each label block to the runs of text the page draws inside it that
+    aren't lines of a paragraph. The parser can join a figure's label with the
+    last word of the paragraph beside it in one short block (e.g. "10 in" and
+    "beam."), which would fold the paragraph's edge into the figure. What is
+    left of a block still spans all the runs it keeps, since one block can be
+    what joins two parts of a drawing (e.g. "1.5 in  2 in  4 in" over three
+    sections); a block with no text in the page's text layer stays as it is,
+    and one that is all paragraph lines is dropped.
+    """
+    if not paragraphs:
+        return labels
+    textpage = page.get_textpage()
+    try:
+        runs = [
+            shown
+            for i in range(textpage.count_rects())
+            if (shown := shown_box(list(textpage.get_rect(i)))) is not None
+        ]
+    finally:
+        textpage.close()
+    kept = []
+    for label in labels:
+        inside = [run for run in runs if share_inside(run, label) >= LABEL_RUN_INSIDE]
+        if not inside:
+            kept.append(label)
+            continue
+        own = [r for r in inside if not any(_continues(r, p) for p in paragraphs)]
+        if own:
+            box = own[0]
+            for run in own[1:]:
+                box = union(box, run)
+            kept.append(box)
+    return kept
+
+
+def matching_part(box: list[float], parts: list[list[float]]) -> list[float] | None:
+    """
+    Return the part of a side-by-side candidate that an approximate box (one the OCR
+    placed, snapped to the ink) stands for: most of the part inside the box and
+    most of the box inside the part. The part is the PDF's own drawing with its
+    labels, so it is exact where the approximate box can cut a label off.
+    """
+    best, best_share = None, 0.0
+    for part in parts:
+        share = min(
+            share_inside(part, box, PART_GAP), share_inside(box, part, PART_GAP)
+        )
+        if share >= PART_MATCH and share > best_share:
+            best, best_share = part, share
+    return list(best) if best else None
 
 
 def _with_labels(box: list[float], labels: list[list[float]]) -> list[float]:

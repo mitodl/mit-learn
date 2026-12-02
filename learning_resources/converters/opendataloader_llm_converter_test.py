@@ -14,6 +14,7 @@ from learning_resources.converters.figures import (
     FigureOutput,
     display_box,
     find_figure_boxes,
+    matching_part,
     parse_figure_mark,
 )
 from learning_resources.converters.opendataloader_llm_converter import (
@@ -557,16 +558,18 @@ def test_display_box(rotation, expected):
     assert display_box([10, 20, 30, 40], rotation, 100, 100) == expected
 
 
-def _cropped_pdf(tmp_path):
+def _cropped_pdf(tmp_path, words=()):
     """
     Write a page whose media box is 792 wide, cropped to 90-702 (612 wide), with a
     filled rectangle at x 400-500, y 300-400 of the media box (as pdfium sees
-    it, bottom-left origin).
+    it, bottom-left origin), and each (x, y, text) of words at that baseline.
     """
     doc = pymupdf.open()
     page = doc.new_page(width=792, height=792)
     # pymupdf draws with a top-left origin: y 300-400 from the bottom
     page.draw_rect(pymupdf.Rect(400, 392, 500, 492), color=(0, 0, 0), fill=(0, 0, 0))
+    for x, y, text in words:
+        page.insert_text((x, 792 - y), text, fontname="helv", fontsize=8)
     page.set_cropbox(pymupdf.Rect(90, 0, 702, 792))
     path = tmp_path / "cropped.pdf"
     doc.save(path)
@@ -601,6 +604,61 @@ def test_short_blocks_inside_a_paragraph_are_not_labels(tmp_path):
         pdf.close()
     # grown up and left over the label, not down over the fragment
     assert box == pytest.approx([300, 300, 410, 415], abs=1)
+
+
+def test_a_paragraphs_last_word_in_a_label_block_is_not_folded_in(tmp_path):
+    """
+    The parser can join a figure's label with the last word of the paragraph
+    beside it in one block: the figure grows over the label, not the word
+    """
+    # (media box x; the crop box starts at 90) the label 4 pt right of the
+    # figure, and a paragraph whose last line, "beam.", is level with it
+    words = [
+        (504, 350, "10 in"),
+        (555, 360, "Compare the stress in a standard wood"),
+        (555, 350, "beam."),
+    ]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        paragraph = ([465, 358, 620, 368], "Compare the stress in a standard wood")
+        block = ([413, 347, 490, 357], "10 in beam.")
+        [(box, _)] = find_figure_boxes(page, [paragraph, block])
+    finally:
+        pdf.close()
+    assert 425 < box[2] < 440  # the end of "10 in", not of "beam." (~487)
+    assert box[:2] == pytest.approx([310, 300], abs=1)
+
+
+def test_a_label_block_without_paragraph_lines_is_folded_in_whole(tmp_path):
+    """A label block can be what joins a drawing's parts, so it is kept whole"""
+    words = [(504, 350, "10 in"), (555, 350, "20 in")]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        paragraph = ([100, 600, 400, 640], "a sentence " * 10)
+        block = ([413, 347, 490, 357], "10 in 20 in")
+        [(box, _)] = find_figure_boxes(page, [paragraph, block])
+    finally:
+        pdf.close()
+    assert box[2] > 475  # out to the end of "20 in"
+
+
+@pytest.mark.parametrize(
+    ("box", "expected"),
+    [
+        # the OCR's box cuts the left part's label off: the part, whole
+        ([96, 100, 190, 370], [80, 100, 191, 370]),
+        # over both parts: neither
+        ([80, 100, 500, 370], None),
+        # beside both
+        ([520, 100, 600, 200], None),
+    ],
+)
+def test_matching_part(box, expected):
+    """A box the OCR placed takes the side-by-side part it stands for"""
+    parts = [[80, 100, 191, 370], [231, 240, 495, 330]]
+    assert matching_part(box, parts) == expected
 
 
 def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):

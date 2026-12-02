@@ -58,6 +58,7 @@ from learning_resources.converters.figures import (
     fraction_box,
     is_blank,
     is_box,
+    matching_part,
     page_prompt,
     parse_figure_mark,
     parse_region_ocr,
@@ -317,9 +318,9 @@ class OpenDataLoaderLLMConverter:
                             box,
                             page_width=width,
                             page_height=height,
-                            side_by_side=side_by_side,
+                            parts=parts if len(parts) > 1 else [],
                         )
-                        for index, (box, side_by_side) in enumerate(boxes, start=1)
+                        for index, (box, parts) in enumerate(boxes, start=1)
                     ]
             finally:
                 pdf.close()
@@ -502,18 +503,22 @@ class OpenDataLoaderLLMConverter:
         page_image.close()
         scale = self._page_renderer.scale
         page_width, page_height = w / scale, h / scale
-        existing = [
-            int(f.figure_id.split("_")[1]) for f in self._page_figures(page_num)
+        page_figures = self._page_figures(page_num)
+        existing = [int(f.figure_id.split("_")[1]) for f in page_figures]
+        bounding_box = [
+            left / scale,
+            page_height - bottom / scale,
+            right / scale,
+            page_height - top / scale,
         ]
+        # one of several items side by side that the PDF found: its own box,
+        # with its labels, is exact where the OCR's position is approximate
+        parts = [part for f in page_figures for part in f.parts]
+        bounding_box = matching_part(bounding_box, parts) or bounding_box
         figure = Figure(
             f"p{page_num}_{max(existing, default=0) + 1}",
             page_num,
-            [
-                left / scale,
-                page_height - bottom / scale,
-                right / scale,
-                page_height - top / scale,
-            ],
+            bounding_box,
             page_width=page_width,
             page_height=page_height,
             kind=kind,
