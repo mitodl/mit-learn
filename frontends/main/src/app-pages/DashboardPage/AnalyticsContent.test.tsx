@@ -459,7 +459,7 @@ describe("AnalyticsContent", () => {
       expect(screen.queryByText(/Completion rate/)).not.toBeInTheDocument()
     })
 
-    test("says an uncapped contract has no cap instead of marking it withheld", async () => {
+    test("says an uncapped contract has no cap, without a seat count or a withheld mark", async () => {
       const org = orgWithUuid()
       setManagerOrgs([org])
       setAnalyticsResponses({
@@ -483,7 +483,8 @@ describe("AnalyticsContent", () => {
         name: "Seat utilization",
       })
       expect(within(seats).getByText("No cap")).toBeInTheDocument()
-      expect(within(seats).getByText("978 seats used")).toBeInTheDocument()
+      expect(within(seats).getByText("Seat utilization")).toBeInTheDocument()
+      expect(within(seats).queryByText(/978/)).not.toBeInTheDocument()
       expect(within(seats).queryByLabelText(/Withheld/)).not.toBeInTheDocument()
     })
 
