@@ -32,6 +32,8 @@ MIN_DRAWING_SIZE = 36
 # Text blocks of at most this many words near a figure are its labels
 MAX_LABEL_WORDS = 6
 LABEL_DISTANCE = 12
+# ...unless this share of one lies inside a longer text block
+LABEL_IN_PARAGRAPH = 0.5
 # Candidates side by side (sharing this fraction of the shorter one's height)
 # and at most this far apart (fraction of the page width) are one layout
 SIDE_BY_SIDE_OVERLAP = 0.5
@@ -439,10 +441,21 @@ def find_figure_boxes(
         if b[2] - b[0] >= MIN_FIGURE_SIDE and b[3] - b[1] >= MIN_FIGURE_SIDE
     ]
 
+    paragraphs = [
+        bbox
+        for bbox, text in text_blocks
+        if is_box(bbox) and text and len(text.split()) > MAX_LABEL_WORDS
+    ]
+    # a short block lying in a paragraph is a piece of it (the parser splits a
+    # formula in a sentence into fragments), not a label: folding those in
+    # walks a figure's box over the text beside it
     labels = [
         bbox
         for bbox, text in text_blocks
-        if is_box(bbox) and text and len(text.split()) <= MAX_LABEL_WORDS
+        if is_box(bbox)
+        and text
+        and len(text.split()) <= MAX_LABEL_WORDS
+        and not any(share_inside(bbox, p) >= LABEL_IN_PARAGRAPH for p in paragraphs)
     ]
     for _ in range(3):
         boxes = merge_boxes([_with_labels(box, labels) for box in boxes])

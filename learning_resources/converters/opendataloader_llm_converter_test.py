@@ -587,6 +587,24 @@ def test_figure_boxes_are_relative_to_the_crop_box(tmp_path):
     assert box == pytest.approx([310, 300, 410, 400], abs=1)
 
 
+def test_short_blocks_inside_a_paragraph_are_not_labels(tmp_path):
+    """
+    A short block touching a figure is a label and folded in, but not one lying
+    in a paragraph (a formula fragment the parser split out of a sentence)
+    """
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path))
+    try:
+        page = pdf[0]
+        label = ([300, 405, 330, 415], "F = ma")
+        paragraph = ([100, 260, 400, 296], "a sentence " * 10)
+        fragment = ([330, 285, 360, 295], "T = k")
+        [(box, _)] = find_figure_boxes(page, [label, paragraph, fragment])
+    finally:
+        pdf.close()
+    # grown up and left over the label, not down over the fragment
+    assert box == pytest.approx([300, 300, 410, 415], abs=1)
+
+
 def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):
     """The render is the crop box, so a figure's box crops the figure itself"""
     path = _cropped_pdf(tmp_path)
