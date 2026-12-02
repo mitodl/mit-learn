@@ -16,33 +16,66 @@ import SectionError from "./SectionError"
  * The tiles count learners, from the same `/learners` request each tile's link
  * opens, so a tile always matches the learner directory it leads to. A
  * learner with modules in several statuses counts under each, as the note
- * under the tiles says. `/learners` isn't k-anonymity-floored like every other
+ * under the tiles says. Not enrolled in any course sits in its own card: it
+ * counts members with no course at all, while every other tile counts members
+ * with at least one course in that state. `/learners` isn't k-anonymity-floored like every other
  * section on this page (waived per mitodl/ol-analytics-api#58), so nothing
  * here uses `SuppressibleValue`. It leaves out learners who haven't consented
  * to share their progress, except under Not enrolled in any course, which
  * counts members with no enrollment at all and so has no outcome to withhold.
  */
 
+/** A tile's count; `inactive` is In progress narrowed to modules with no activity for 30+ days. */
+type LearnerCountKey = ContractLearnersStatus | "all" | "inactive"
+
+type Bucket = { label: string; key: LearnerCountKey }
+
+const NOT_ENROLLED: Bucket = {
+  label: "Not enrolled in any course",
+  key: "not_enrolled_in_any",
+}
+
 /** "Completed" links to `passed`, which the learner directory's Status filter
  * folds together with `certified` (`STATUS_FILTER_COMPLETION_STATUS` in
  * `common/urls.ts`). */
-const BUCKETS = [
-  { label: "Not enrolled in any course", status: "not_enrolled_in_any" },
-  { label: "Not started", status: "not_started" },
-  { label: "In progress", status: "in_progress" },
-  { label: "Completed", status: "passed" },
-] as const satisfies readonly {
-  label: string
-  status: ContractLearnersStatus
-}[]
+const ENROLLED_BUCKETS: Bucket[] = [
+  { label: "Not started", key: "not_started" },
+  { label: "In progress", key: "in_progress" },
+  { label: "Completed", key: "passed" },
+  { label: "Inactive 30+ days", key: "inactive" },
+]
 
-const Root = styled.div({
-  display: "flex",
-  flexDirection: "column",
-  gap: "16px",
-})
+const ENROLLED_LABEL = "Enrolled in at least one course"
 
-const TileRow = styled.div(({ theme }) => ({
+/**
+ * A grid so the two cards share a top edge and height while the group's label
+ * and note sit outside its card. The column ratio keeps the solo tile about as
+ * wide as each of the four beside it.
+ */
+const Layout = styled.div(({ theme }) => ({
+  display: "grid",
+  gridTemplateColumns: `1fr ${ENROLLED_BUCKETS.length}fr`,
+  gridTemplateAreas: "'. label' 'solo group' '. note'",
+  gap: "8px 16px",
+  [theme.breakpoints.down("md")]: {
+    gridTemplateColumns: "1fr",
+    gridTemplateAreas: "'solo' 'label' 'group' 'note'",
+  },
+}))
+
+const GroupLabel = styled(Typography)(({ theme }) => ({
+  ...theme.typography.subtitle4,
+  gridArea: "label",
+  color: theme.custom.colors.silverGrayDark,
+  textTransform: "uppercase",
+  letterSpacing: "0.06em",
+  [theme.breakpoints.down("md")]: {
+    marginTop: "8px",
+  },
+})) as typeof Typography
+
+const TileRow = styled.div<{ $area: "solo" | "group" }>(({ theme, $area }) => ({
+  gridArea: $area,
   display: "flex",
   border: `1px solid ${theme.custom.colors.lightGray2}`,
   borderRadius: "8px",
@@ -112,6 +145,8 @@ const TileValue = styled(Typography)(({ theme }) => ({
 })) as typeof Typography
 
 const NoteRow = styled.div({
+  gridArea: "note",
+  marginTop: "8px",
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
@@ -143,15 +178,44 @@ const Tile: React.FC<{
   </TileBox>
 )
 
+/** Shared by the loaded and loading states so the layout doesn't shift. */
+const TileLayout: React.FC<{
+  renderTile: (bucket: Bucket) => React.ReactNode
+  allLearnersHref?: string
+}> = ({ renderTile, allLearnersHref }) => {
+  const labelId = React.useId()
+  const noteId = React.useId()
+  return (
+    <Layout>
+      <TileRow $area="solo">{renderTile(NOT_ENROLLED)}</TileRow>
+      <GroupLabel id={labelId}>{ENROLLED_LABEL}</GroupLabel>
+      <TileRow
+        $area="group"
+        role="group"
+        aria-labelledby={labelId}
+        aria-describedby={allLearnersHref ? noteId : undefined}
+      >
+        {ENROLLED_BUCKETS.map(renderTile)}
+      </TileRow>
+      {allLearnersHref ? (
+        <NoteRow>
+          <Note id={noteId}>A learner can appear in more than one tile.</Note>
+          <ArrowLink href={allLearnersHref} color="red" size="small">
+            View all learners <RiArrowRightLine aria-hidden="true" />
+          </ArrowLink>
+        </NoteRow>
+      ) : null}
+    </Layout>
+  )
+}
+
 const LearnerProgressCard: React.FC<{
   /** Learners who shared their progress with at least one enrollment (`all`), or with one in each status; `not_enrolled_in_any` counts members with none. */
-  learnerCounts: Record<ContractLearnersStatus | "all", number>
+  learnerCounts: Record<LearnerCountKey, number>
   isLoading: boolean
   isError?: boolean
-  learnersHref: (status?: ContractLearnersStatus) => string
-  /** Rendered full width below the tiles. */
-  aside?: React.ReactNode
-}> = ({ learnerCounts, isLoading, isError, learnersHref, aside }) => {
+  learnersHref: (key: LearnerCountKey) => string
+}> = ({ learnerCounts, isLoading, isError, learnersHref }) => {
   if (isError) {
     return (
       <TableCard>
@@ -162,14 +226,14 @@ const LearnerProgressCard: React.FC<{
 
   if (isLoading) {
     return (
-      <TileRow>
-        {BUCKETS.map((bucket) => (
-          <TileBox key={bucket.status}>
+      <TileLayout
+        renderTile={(bucket) => (
+          <TileBox key={bucket.key}>
             <Skeleton width="80px" height="20px" />
             <Skeleton width="48px" height="36px" />
           </TileBox>
-        ))}
-      </TileRow>
+        )}
+      />
     )
   }
 
@@ -182,26 +246,19 @@ const LearnerProgressCard: React.FC<{
   }
 
   return (
-    <Root>
-      <TileRow>
-        {BUCKETS.map((bucket) => (
-          <Tile
-            key={bucket.status}
-            label={bucket.label}
-            value={learnerCounts[bucket.status]}
-            learnersHref={learnersHref(bucket.status)}
-          />
-        ))}
-      </TileRow>
-      <NoteRow>
-        <Note>A learner can appear in more than one status.</Note>
-        <ArrowLink href={learnersHref()} color="red" size="small">
-          View all learners <RiArrowRightLine aria-hidden="true" />
-        </ArrowLink>
-      </NoteRow>
-      {aside}
-    </Root>
+    <TileLayout
+      renderTile={(bucket) => (
+        <Tile
+          key={bucket.key}
+          label={bucket.label}
+          value={learnerCounts[bucket.key]}
+          learnersHref={learnersHref(bucket.key)}
+        />
+      )}
+      allLearnersHref={learnersHref("all")}
+    />
   )
 }
 
 export default LearnerProgressCard
+export type { LearnerCountKey }

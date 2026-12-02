@@ -24,6 +24,7 @@ import { formatDate, initials } from "ol-utilities"
 import {
   analyticsContractQueries,
   type Course,
+  type LearnerEnrollment,
   type LearnersParams,
   type LearnersResponse,
   type LearnerWithEnrollments,
@@ -89,8 +90,11 @@ const STATUS_SYMBOL: Record<
   unknown: { Icon: RiQuestionLine, tone: "gray" },
 }
 
-const attentionReason = (status: DisplayStatus) =>
-  status === "not-started" ? "Not started" : "Inactive 30+ days"
+const INACTIVE_LABEL = "Inactive 30+ days"
+
+/** The API also flags every Not started module; only inactivity gets a mark. */
+const isInactive = (enrollment: LearnerEnrollment, status: DisplayStatus) =>
+  !!enrollment.needs_attention && status !== "not-started"
 
 const LEGEND_STATUSES: DisplayStatus[] = [
   "completed",
@@ -259,7 +263,7 @@ const buildGridCsv = (
         const label = DISPLAY_STATUS_LABEL[status]
         const progress = contentProgressPercent(enrollment, status)
         return [
-          enrollment.needs_attention && status !== "not-started"
+          isInactive(enrollment, status)
             ? `${label} (inactive 30+ days)`
             : label,
           progress === null ? "" : `${progress}%`,
@@ -644,7 +648,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
                 <AttentionMark style={{ margin: 0 }}>
                   <RiErrorWarningLine aria-hidden="true" size={18} />
                 </AttentionMark>
-                Not started or inactive 30+ days
+                {INACTIVE_LABEL}
               </li>
               <li>Percent shows content completed, not grade</li>
             </Legend>
@@ -731,8 +735,8 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
                                 <CellContent>
                                   <StatusLine>
                                     <StatusSymbol status={status} />
-                                    {enrollment.needs_attention ? (
-                                      <Tooltip title={attentionReason(status)}>
+                                    {isInactive(enrollment, status) ? (
+                                      <Tooltip title={INACTIVE_LABEL}>
                                         <AttentionMark
                                           // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
                                           tabIndex={0}
@@ -742,7 +746,7 @@ const ProgressGrid: React.FC<ProgressGridProps> = ({
                                             size={16}
                                           />
                                           <VisuallyHidden>
-                                            , {attentionReason(status)}
+                                            , {INACTIVE_LABEL}
                                           </VisuallyHidden>
                                         </AttentionMark>
                                       </Tooltip>

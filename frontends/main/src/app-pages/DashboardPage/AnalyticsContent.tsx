@@ -14,9 +14,9 @@ import { isAnalyticsNotLoaded } from "@/common/errors"
 import { FeatureFlags } from "@/common/feature_flags"
 import {
   completionStatusFilter,
-  CONTRACT_LEARNERS_STATUSES,
   contractAnalyticsView,
   contractLearnersView,
+  type ContractLearnersFilters,
 } from "@/common/urls"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { ErrorContent } from "../ErrorPage/ErrorPageTemplate"
@@ -27,8 +27,9 @@ import ContractKpiCards from "./Analytics/ContractKpiCards"
 import CoursePerformanceTable from "./Analytics/CoursePerformanceTable"
 import EngagementTrendChart from "./Analytics/EngagementTrendChart"
 import { SUPPRESSED_LEGEND } from "./Analytics/format"
-import LearnerProgressCard from "./Analytics/LearnerProgressCard"
-import NeedsAttentionCard from "./Analytics/NeedsAttentionCard"
+import LearnerProgressCard, {
+  type LearnerCountKey,
+} from "./Analytics/LearnerProgressCard"
 import SectionHeader from "./Analytics/SectionHeader"
 import SectionTruncation from "./Analytics/SectionTruncation"
 
@@ -158,7 +159,22 @@ const PAGE_SIZE = 200
  */
 const MAX_PAGE_SIZE = 1000
 
-const LEARNER_COUNTS = ["all", ...CONTRACT_LEARNERS_STATUSES] as const
+/**
+ * The Learners page filters behind each Learner progress count. Each count
+ * requests what its tile's link opens, so the two always agree. `inactive`
+ * relies on the API flagging an In progress module only after 30 days without
+ * activity.
+ */
+const LEARNER_COUNT_FILTERS: Record<LearnerCountKey, ContractLearnersFilters> =
+  {
+    all: {},
+    not_enrolled_in_any: { status: "not_enrolled_in_any" },
+    not_started: { status: "not_started" },
+    in_progress: { status: "in_progress" },
+    passed: { status: "passed" },
+    inactive: { status: "in_progress", needsAttention: true },
+  }
+const LEARNER_COUNTS = Object.keys(LEARNER_COUNT_FILTERS) as LearnerCountKey[]
 
 type SectionKey = "utilization" | "trend" | "courses" | "content"
 
@@ -292,8 +308,7 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
    * A learner counts under each status they have in any module, which is what
    * a tile's link shows by selecting every module. `completion_status` leaves
    * out learners who haven't consented to share their progress. The `all`
-   * query also supplies the section's freshness and decides whether Needs
-   * attention is shown.
+   * query also supplies the section's freshness.
    */
   const learnerCounts = useQueries({
     queries: LEARNER_COUNTS.map((key) => ({
@@ -301,8 +316,11 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
         limit: 1,
         offset: 0,
         completion_status: completionStatusFilter(
-          key === "all" ? undefined : key,
+          LEARNER_COUNT_FILTERS[key].status,
         ),
+        ...(LEARNER_COUNT_FILTERS[key].needsAttention
+          ? { needs_attention: true }
+          : {}),
       }),
       enabled: analyticsAvailable && !!contractId && !!learnerAnalyticsFlag,
       placeholderData: keepPreviousData,
@@ -313,27 +331,12 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
           key,
           results[index].data?.total_count ?? 0,
         ]),
-      ) as Record<(typeof LEARNER_COUNTS)[number], number>,
+      ) as Record<LearnerCountKey, number>,
       asOf: results[LEARNER_COUNTS.indexOf("all")].data?.as_of,
       isPending: results.some((result) => result.isPending),
       isError: results.some((result) => result.isError),
       error: results.find((result) => result.error)?.error ?? null,
     }),
-  })
-
-  /**
-   * The same request the card's link makes on the Learners page, so the count
-   * matches the list it opens. Requested and shown only when a learner who
-   * shared their progress is counted: members with no enrollment can't match it,
-   * and a disabled query would leave the card loading.
-   */
-  const needsAttention = useQuery({
-    ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
-      limit: 1,
-      offset: 0,
-      needs_attention: true,
-    }),
-    enabled: learnerCounts.counts.all > 0,
   })
 
   /**
@@ -523,20 +526,12 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
             learnerCounts={learnerCounts.counts}
             isLoading={learnerCounts.isPending}
             isError={learnerCounts.isError}
-            learnersHref={(status) =>
-              contractLearnersView(orgSlug, contract.slug, { status })
-            }
-            aside={
-              learnerCounts.counts.all > 0 ? (
-                <NeedsAttentionCard
-                  count={needsAttention.data?.total_count}
-                  isLoading={needsAttention.isPending}
-                  isError={needsAttention.isError}
-                  learnersHref={contractLearnersView(orgSlug, contract.slug, {
-                    needsAttention: true,
-                  })}
-                />
-              ) : null
+            learnersHref={(key) =>
+              contractLearnersView(
+                orgSlug,
+                contract.slug,
+                LEARNER_COUNT_FILTERS[key],
+              )
             }
           />
         </Section>

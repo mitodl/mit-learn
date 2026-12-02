@@ -33,7 +33,8 @@ const GRID_PAGE_SIZE = 25
 const EXPORT_PAGE_SIZE = 100
 const M5 = "course-v1:MITx+M5"
 const M6 = "course-v1:MITx+M6"
-const NEEDS_ATTENTION = "Not started or inactive 30+ days"
+const NEEDS_ATTENTION = "Inactive 30+ days"
+const REASON = "Select In progress under Status to use this filter."
 
 /** managerOrganizationsList reads `res.data.results`, so a bare array is not enough. */
 const paginate = (orgs: unknown[]) => ({
@@ -463,7 +464,7 @@ describe("ContractLearnersPage", () => {
       }
     })
 
-    test("marks inactive modules and shows the learner's latest activity", async () => {
+    test("marks inactive modules, not Not started ones, and shows the learner's latest activity", async () => {
       const { contractId } = renderGrid()
       mockGridPage(contractId, 0, [
         analyticsFactories.learnerRow({
@@ -491,7 +492,7 @@ describe("ContractLearnersPage", () => {
         within(ada).getByText("Last active Sep 30, 2026"),
       ).toBeInTheDocument()
       expect(within(ada).getByText(/, Inactive 30\+ days/)).toBeInTheDocument()
-      expect(within(ada).getByText(/, Not started/)).toBeInTheDocument()
+      expect(within(ada).queryByText(/, Not started/)).not.toBeInTheDocument()
     })
 
     test("shows content progress under started modules only", async () => {
@@ -1293,27 +1294,31 @@ describe("ContractLearnersPage", () => {
 
     test("sends the page back to 1 when a module change narrows the learners", async () => {
       const { contractId, location } = renderGrid(
-        "/?page=2&needs_attention=true",
+        `/?page=2&modules=${ALL_MODULES}&status=in_progress&needs_attention=true`,
       )
+      const stale = {
+        completion_status: ["in_progress"],
+        needs_attention: true,
+      }
       mockGridPage(
         contractId,
         GRID_PAGE_SIZE,
         [learnerNamed("Second Page")],
         { total_count: 30 },
-        { needs_attention: true },
+        stale,
       )
       mockGridPage(
         contractId,
         0,
-        [learnerNamed("Stale In Module 6")],
+        [learnerNamed("Stale In Module 5")],
         {},
-        { needs_attention: true, course_readable_id: [M6] },
+        { ...stale, course_readable_id: [M5] },
       )
 
       await screen.findByText("Second Page")
       await toggleModule("Module 6")
 
-      await screen.findByText("Stale In Module 6")
+      await screen.findByText("Stale In Module 5")
       expect(location.current.searchParams.get("page")).toBeNull()
     })
 
@@ -1597,7 +1602,7 @@ describe("ContractLearnersPage", () => {
     })
   })
 
-  describe("the not started or inactive filter", () => {
+  describe("the inactive filter", () => {
     const checkbox = () =>
       screen.findByRole("checkbox", { name: NEEDS_ATTENTION })
 
@@ -1606,34 +1611,11 @@ describe("ContractLearnersPage", () => {
      * not the unfiltered view. An unmocked `needs_attention=false` request
      * would throw, so reaching the unfiltered rows again is the assertion.
      */
-    test("sends needs_attention=true when checked, and drops the param when unchecked", async () => {
-      const { contractId, location } = renderGrid()
-      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
-      mockGridPage(
-        contractId,
-        0,
-        [learnerNamed("Only Stale")],
-        {},
-        { needs_attention: true },
+    test("narrows In progress to inactive learners, and drops the param when unchecked", async () => {
+      const { contractId, location } = renderGrid(
+        "/?status=in_progress",
+        oneModule(),
       )
-
-      await screen.findByText("Everyone")
-      await user.click(await checkbox())
-      await screen.findByText("Only Stale")
-      expect(location.current.search).toBe("?needs_attention=true")
-
-      await user.click(await checkbox())
-      await screen.findByText("Everyone")
-      expect(location.current.search).toBe("")
-    })
-
-    /**
-     * Needing attention overlaps the completion statuses instead of
-     * partitioning them, so "in progress AND stale" has to be expressible.
-     */
-    test("combines with the status filter instead of replacing it", async () => {
-      const { contractId } = renderGrid("/", oneModule())
-      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
       mockGridPage(
         contractId,
         0,
@@ -1649,39 +1631,54 @@ describe("ContractLearnersPage", () => {
         { completion_status: ["in_progress"], needs_attention: true },
       )
 
-      await screen.findByText("Everyone")
-      await pickStatus("In progress")
       await screen.findByText("In Progress Only")
-
       await user.click(await checkbox())
       await screen.findByText("Stale And In Progress")
+      expect(location.current.search).toBe(
+        "?status=in_progress&needs_attention=true",
+      )
+
+      await user.click(await checkbox())
+      await screen.findByText("In Progress Only")
+      expect(location.current.search).toBe("?status=in_progress")
     })
 
-    /** The API never matches the two together, so the pair would always list nobody. */
+    /** Every other status is either always flagged (Not started) or never flagged, so the pair adds nothing. */
     test.each([
-      { label: "Not enrolled", status: "not_enrolled" },
+      { label: "All learners", extraParams: {} },
+      {
+        label: "Not started",
+        extraParams: { completion_status: ["not_started"] },
+      },
+      {
+        label: "Completed",
+        extraParams: { completion_status: ["passed", "certified"] },
+      },
+      {
+        label: "Not enrolled",
+        extraParams: { completion_status: ["not_enrolled"] },
+      },
       {
         label: "Not enrolled in any course",
-        status: "not_enrolled_in_any",
+        extraParams: { completion_status: ["not_enrolled_in_any"] },
       },
-    ] as const)(
-      "is cleared, and unavailable but still reachable, while Status is $label",
-      async ({ label, status }) => {
-        const { contractId, location } = renderGrid(`/?modules=${ALL_MODULES}`)
-        mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+    ])(
+      "is cleared, and unavailable but still reachable, when Status changes to $label",
+      async ({ label, extraParams }) => {
+        const { contractId, location } = renderGrid(
+          `/?modules=${ALL_MODULES}&status=in_progress&needs_attention=true`,
+        )
         mockGridPage(
           contractId,
           0,
           [learnerNamed("Stale")],
           {},
-          { needs_attention: true },
+          { completion_status: ["in_progress"], needs_attention: true },
         )
-        mockGridPage(contractId, 0, [], {}, { completion_status: [status] }, [
+        mockGridPage(contractId, 0, [], {}, extraParams, [
           memberNamed("Bob Barker"),
         ])
 
-        await screen.findByText("Everyone")
-        await user.click(await checkbox())
         await screen.findByText("Stale")
         await pickStatus(label)
 
@@ -1690,10 +1687,7 @@ describe("ContractLearnersPage", () => {
         expect(box).not.toBeChecked()
         expect(box).toHaveAttribute("aria-disabled", "true")
         expect(box).not.toBeDisabled()
-        expect(box).toHaveAccessibleDescription(
-          "Learners who haven't enrolled have no activity to flag.",
-        )
-        expect(location.current.searchParams.get("status")).toBe(status)
+        expect(box).toHaveAccessibleDescription(REASON)
         expect(location.current.searchParams.has("needs_attention")).toBe(false)
         expect(
           screen.getByText(`${NEEDS_ATTENTION} filter cleared.`),
@@ -1701,16 +1695,56 @@ describe("ContractLearnersPage", () => {
 
         await user.click(box)
         expect(box).not.toBeChecked()
-        expect(location.current.searchParams.get("status")).toBe(status)
         expect(location.current.searchParams.has("needs_attention")).toBe(false)
 
         await user.hover(box)
-        expect(await screen.findByRole("tooltip")).toHaveTextContent(
-          "Learners who haven't enrolled have no activity to flag.",
-        )
+        expect(await screen.findByRole("tooltip")).toHaveTextContent(REASON)
         expect(box).toHaveAccessibleName(NEEDS_ATTENTION)
       },
     )
+
+    /** A bookmark from when the filter worked without a status. */
+    test("drops needs_attention from a link without In progress", async () => {
+      const { contractId, location } = renderGrid("/?needs_attention=true")
+      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+
+      await screen.findByText("Everyone")
+      await waitFor(() => expect(location.current.search).toBe(""))
+      expect(await checkbox()).toHaveAttribute("aria-disabled", "true")
+    })
+
+    test("announces both filters cleared when deselecting every module clears In progress", async () => {
+      const { contractId, location } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=in_progress&needs_attention=true`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Stale")],
+        {},
+        {
+          completion_status: ["in_progress"],
+          needs_attention: true,
+          course_readable_id: [M6],
+        },
+      )
+      mockGridPage(contractId, 0, [learnerNamed("Everyone")])
+
+      await screen.findByText("Stale")
+      await toggleModule("Module 6")
+
+      await screen.findByText("Everyone")
+      expect(
+        screen.getByText(
+          `Status and ${NEEDS_ATTENTION} filters cleared. Showing 2 of 2 courses.`,
+        ),
+      ).toHaveAttribute("role", "status")
+      await waitFor(() =>
+        expect(location.current.searchParams.has("needs_attention")).toBe(
+          false,
+        ),
+      )
+    })
   })
 
   describe("URL state", () => {
@@ -1913,29 +1947,29 @@ describe("ContractLearnersPage", () => {
       mockGridPage(
         contractId,
         0,
-        [learnerNamed("Not Started")],
+        [learnerNamed("In Progress")],
         {},
-        { completion_status: ["not_started"] },
+        { completion_status: ["in_progress"] },
       )
       mockGridPage(
         contractId,
         0,
         [learnerNamed("Stale")],
         {},
-        { completion_status: ["not_started"], needs_attention: true },
+        { completion_status: ["in_progress"], needs_attention: true },
       )
 
       await screen.findByText("Second Page")
       expect(screen.getByText("Page 2 of 2")).toBeInTheDocument()
 
-      await pickStatus("Not started")
-      await screen.findByText("Not Started")
-      expect(location.current.search).toBe("?status=not_started")
+      await pickStatus("In progress")
+      await screen.findByText("In Progress")
+      expect(location.current.search).toBe("?status=in_progress")
 
       await user.click(screen.getByRole("checkbox", { name: NEEDS_ATTENTION }))
       await screen.findByText("Stale")
       expect(location.current.search).toBe(
-        "?status=not_started&needs_attention=true",
+        "?status=in_progress&needs_attention=true",
       )
     })
 
@@ -1956,7 +1990,7 @@ describe("ContractLearnersPage", () => {
 
     test("Clear filters resets every filter and only shows while one is active", async () => {
       const { contractId, location } = renderGrid(
-        `/?status=not_started&needs_attention=true&modules=${encodeURIComponent(M6)}`,
+        `/?status=in_progress&needs_attention=true&modules=${encodeURIComponent(M6)}`,
       )
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
       mockGridPage(
@@ -1965,7 +1999,7 @@ describe("ContractLearnersPage", () => {
         [learnerNamed("Filtered")],
         {},
         {
-          completion_status: ["not_started"],
+          completion_status: ["in_progress"],
           needs_attention: true,
           course_readable_id: [M6],
         },

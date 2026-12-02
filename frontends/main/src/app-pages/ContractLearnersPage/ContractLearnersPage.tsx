@@ -204,7 +204,6 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "in_progress", label: "In progress" },
   { value: "passed", label: "Completed" },
 ]
-const NOT_ENROLLED_STATUSES = ["not_enrolled", "not_enrolled_in_any"]
 const STATUS_HINT_ID = "learner-status-hint"
 /** The keys MUI's select opens on. */
 const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
@@ -460,10 +459,10 @@ const CheckboxLabel = styled("label", {
   },
 }))
 
-const NEEDS_ATTENTION_LABEL = "Not started or inactive 30+ days"
+const NEEDS_ATTENTION_LABEL = "Inactive 30+ days"
 const NEEDS_ATTENTION_HINT_ID = "learner-needs-attention-hint"
 const NEEDS_ATTENTION_REASON =
-  "Learners who haven't enrolled have no activity to flag."
+  "Select In progress under Status to use this filter."
 
 /**
  * Unavailable is `aria-disabled` rather than `disabled`, as in `StatusSelect`,
@@ -642,19 +641,33 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     }
   }, [coursesQuery.isSuccess, statusFilter, activeStatus, setStatusFilter])
 
-  /** The API never matches either Not enrolled status with needs attention: there's no enrollment to judge. */
-  const needsAttentionAvailable = !NOT_ENROLLED_STATUSES.includes(activeStatus)
+  /**
+   * Needs attention is any Not started module, or an In progress one with no
+   * activity for 30+ days; Completed and Not enrolled are never flagged. So only
+   * In progress narrows to inactivity alone. Cleared once modules load, as
+   * Status is: until then a status in the URL reads as All learners.
+   */
+  const needsAttentionAvailable = activeStatus === "in_progress"
   const activeNeedsAttention = needsAttentionAvailable && needsAttentionOnly
 
   useEffect(() => {
-    if (!needsAttentionAvailable && needsAttentionOnly) {
+    if (
+      coursesQuery.isSuccess &&
+      !needsAttentionAvailable &&
+      needsAttentionOnly
+    ) {
       setNeedsAttentionOnly(false)
     }
-  }, [needsAttentionAvailable, needsAttentionOnly, setNeedsAttentionOnly])
+  }, [
+    coursesQuery.isSuccess,
+    needsAttentionAvailable,
+    needsAttentionOnly,
+    setNeedsAttentionOnly,
+  ])
 
   const handleStatusChange = (value: string) => {
     setStatusAnnouncement(
-      NOT_ENROLLED_STATUSES.includes(value) && needsAttentionOnly
+      value !== "in_progress" && needsAttentionOnly
         ? `${NEEDS_ATTENTION_LABEL} filter cleared.`
         : "",
     )
@@ -684,8 +697,11 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
       (!values.length ||
         (activeStatus === "not_enrolled_in_any" &&
           values.length < courseOptions.length))
+    const cleared = activeNeedsAttention
+      ? `Status and ${NEEDS_ATTENTION_LABEL} filters cleared. `
+      : "Status filter cleared. "
     setStatusAnnouncement(
-      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
+      `${statusCleared ? cleared : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
     )
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
