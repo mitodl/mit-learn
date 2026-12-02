@@ -1225,11 +1225,15 @@ class PDFPageRenderer:
         if page_number in self._page_cache:
             self._page_cache.move_to_end(page_number)
             return self._page_cache[page_number]
+        # the crop box, as a viewer shows the page: the parser's boxes, the
+        # figure boxes (figures.page_space) and pdfium's page size are all
+        # relative to it, and a page can be cropped well inside its media box
         images = pdf2image.convert_from_path(
             self.document_path,
             dpi=self.dpi,
             first_page=page_number,
             last_page=page_number,
+            use_cropbox=True,
         )
         self._page_cache[page_number] = images[0]
         while len(self._page_cache) > PAGE_CACHE_SIZE:

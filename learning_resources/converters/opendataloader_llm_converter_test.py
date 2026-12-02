@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pymupdf
+import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
@@ -12,6 +13,7 @@ from learning_resources.converters.figures import (
     Figure,
     FigureOutput,
     display_box,
+    find_figure_boxes,
     parse_figure_mark,
 )
 from learning_resources.converters.opendataloader_llm_converter import (
@@ -440,7 +442,8 @@ def test_page_cache_is_bounded(mocker):
     """The renderer keeps only the most recently used pages"""
     pages = {}
 
-    def render(_path, dpi, first_page, last_page):
+    def render(_path, dpi, first_page, last_page, use_cropbox):
+        assert use_cropbox
         pages[first_page] = mocker.MagicMock(name=f"page{first_page}")
         return [pages[first_page]]
 
@@ -552,6 +555,47 @@ def test_running_headers_and_footers_are_removed():
 def test_display_box(rotation, expected):
     """Boxes in a rotated page's own space are put on the page as shown"""
     assert display_box([10, 20, 30, 40], rotation, 100, 100) == expected
+
+
+def _cropped_pdf(tmp_path):
+    """
+    Write a page whose media box is 792 wide, cropped to 90-702 (612 wide), with a
+    filled rectangle at x 400-500, y 300-400 of the media box (as pdfium sees
+    it, bottom-left origin).
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=792, height=792)
+    # pymupdf draws with a top-left origin: y 300-400 from the bottom
+    page.draw_rect(pymupdf.Rect(400, 392, 500, 492), color=(0, 0, 0), fill=(0, 0, 0))
+    page.set_cropbox(pymupdf.Rect(90, 0, 702, 792))
+    path = tmp_path / "cropped.pdf"
+    doc.save(path)
+    return path
+
+
+def test_figure_boxes_are_relative_to_the_crop_box(tmp_path):
+    """A figure on a page cropped inside its media box is found where it is shown"""
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path))
+    try:
+        page = pdf[0]
+        assert page.get_size() == (612, 792)
+        [(box, _)] = find_figure_boxes(page, [])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([310, 300, 410, 400], abs=1)
+
+
+def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):
+    """The render is the crop box, so a figure's box crops the figure itself"""
+    path = _cropped_pdf(tmp_path)
+    renderer = PDFPageRenderer(path, dpi=72)
+    try:
+        assert renderer.get_page_image(1).size == (612, 792)
+        crop = renderer.extract_region(1, [310, 300, 410, 400]).convert("L")
+    finally:
+        renderer.cleanup()
+    # all of it is the black rectangle
+    assert crop.getextrema()[1] < 64
 
 
 @pytest.mark.parametrize(
