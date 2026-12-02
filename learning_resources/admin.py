@@ -482,7 +482,10 @@ class LearningResourceAdmin(admin.ModelAdmin):
             _metadata_serializer_context,
         )
 
-        obj = self.get_object(request, object_id)
+        # Not self.get_object(): this admin's queryset carries the whole
+        # for_serialization() prefetch chain, which the serializer below
+        # repeats with its own -- the check only needs the row to exist.
+        obj = self.model.objects.only("id").filter(pk=object_id).first()
         if obj is None:
             raise Http404
         if not self.has_view_permission(request, obj):
