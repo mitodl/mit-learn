@@ -6,7 +6,7 @@ import type { VideoResource } from "api/v1"
 import { videoDetailPath } from "@/common/urls"
 import { stripAnchorTags } from "@/common/utils"
 import * as Styled from "./VideoDetailPage.styled"
-import { ShortCards } from "./ShortsGrid"
+import { ListingShortCards } from "./ShortsGrid"
 import { RiArrowRightLine } from "@remixicon/react"
 
 type MoreFromPlaylistProps = {
@@ -128,7 +128,7 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
         <Styled.ShortsMoreFromTitle component="h2">
           More from {playlistLabel}
         </Styled.ShortsMoreFromTitle>
-        <ShortCards
+        <ListingShortCards
           videos={videos}
           getHref={(video) =>
             videoDetailPath(video.id, playlistId, video.url_slug)

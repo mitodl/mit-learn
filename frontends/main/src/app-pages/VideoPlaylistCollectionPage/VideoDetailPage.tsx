@@ -112,6 +112,10 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
   // See: https://developers.google.com/search/docs/appearance/structured-data/video
   const structuredData = !isLoading ? buildVideoStructuredData(video) : null
 
+  const MoreSection = isShortsPlaylist
+    ? Styled.ShortsMoreFromSection
+    : "section"
+
   // A short's player sits beside its description; other videos' sit above it.
   const Player = isShort ? Styled.ShortPlayer : Styled.StyledVideoResourcePlayer
   const player = (
@@ -192,7 +196,11 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
         </VideoContainer>
       </Styled.BreadcrumbBar>
 
-      <Styled.ContentArea id="video-detail-main" tabIndex={-1}>
+      <Styled.ContentArea
+        id="video-detail-main"
+        tabIndex={-1}
+        $short={isShortsPlaylist}
+      >
         <VideoContainer>
           {isLoading ? (
             <Skeleton width={120} height={18} style={{ marginBottom: 8 }} />
@@ -220,7 +228,7 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
             </Styled.VideoTitle>
           )}
 
-          <Styled.VideoShareSection>
+          <Styled.VideoShareSection $short={isShort}>
             {!isLoading &&
               (duration || topicNames) &&
               (isShort ? (
@@ -293,7 +301,7 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
           )}
 
           {playlistId && (
-            <section id="more-from-playlist" tabIndex={-1}>
+            <MoreSection id="more-from-playlist" tabIndex={-1}>
               <MoreFromPlaylist
                 playlistId={playlistId}
                 playlistLabel={playlistLabel}
@@ -307,7 +315,7 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
                 totalVideos={totalPlaylistVideos}
                 isLoading={itemsLoading}
               />
-            </section>
+            </MoreSection>
           )}
         </VideoContainer>
       </Styled.ContentArea>
