@@ -281,7 +281,7 @@ describe("VideoPage", () => {
       const hrefOf = (short: (typeof shorts)[number]) =>
         videoDetailPath(short.id, playlist.id, short.url_slug)
       const featured = await screen.findByRole("region", { name: pick.title })
-      expect(within(featured).getByText("Editor’s pick")).toBeInTheDocument()
+      expect(within(featured).queryByText("Editor’s pick")).toBeNull()
       expect(
         within(featured).getByRole("heading", { level: 2, name: pick.title }),
       ).toBeInTheDocument()

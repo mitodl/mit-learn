@@ -1,6 +1,6 @@
 import React from "react"
 import Link from "next/link"
-import { styled, type Theme } from "ol-components"
+import { styled } from "ol-components"
 import { ButtonLink, VisuallyHidden } from "@mitodl/smoot-design"
 import { RiPlayFill } from "@remixicon/react"
 import { formatDurationClockTime } from "ol-utilities"
@@ -92,42 +92,6 @@ const PickText = styled.div(({ theme }) => ({
   },
 }))
 
-const Heading = styled.div({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-})
-
-/** The small uppercase labels: above the pick's title, and the list's. */
-const labelStyle = (theme: Theme) => ({
-  ...theme.typography.body3,
-  fontWeight: theme.typography.fontWeightBold,
-  lineHeight: "150%",
-  letterSpacing: "1.92px",
-  textTransform: "uppercase" as const,
-  margin: 0,
-})
-
-/** Kept for screen readers where the design has no visible label. */
-const visuallyHidden = {
-  position: "absolute" as const,
-  width: "1px",
-  height: "1px",
-  margin: "-1px",
-  padding: 0,
-  border: 0,
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap" as const,
-}
-
-/** Shown below desktop width; the desktop panel has no visible label. */
-const Eyebrow = styled.p(({ theme }) => ({
-  ...labelStyle(theme),
-  color: theme.custom.colors.darkRed,
-  [theme.breakpoints.up("lg")]: visuallyHidden,
-}))
-
 const PickTitle = styled.h2(({ theme }) => ({
   ...theme.typography.h3,
   color: theme.custom.colors.black,
@@ -208,21 +172,26 @@ const More = styled.div(({ theme }) => ({
     borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
   [theme.breakpoints.down("sm")]: {
-    padding: "24px 16px 0",
+    padding: "32px 16px 0",
     borderTop: "none",
   },
 }))
 
-const MoreHeading = styled.h2(({ theme }) => ({
-  ...labelStyle(theme),
-  color: theme.custom.colors.silverGrayDark,
-  paddingLeft: "16px",
-  // The desktop column has no visible heading.
-  [theme.breakpoints.up("lg")]: visuallyHidden,
-  [theme.breakpoints.down("sm")]: {
-    paddingLeft: 0,
-  },
-}))
+/**
+ * The designs show the list without a heading; this one is for screen
+ * readers, so the list isn't read as part of the pick.
+ */
+const MoreHeading = styled.h2({
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  margin: "-1px",
+  padding: 0,
+  border: 0,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap",
+})
 
 const MoreList = styled.ul(({ theme }) => ({
   listStyle: "none",
@@ -310,12 +279,9 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
           </PhoneOnly>
         </PickThumbnail>
         <PickText>
-          <Heading>
-            <Eyebrow>Editor’s pick</Eyebrow>
-            <PickTitle id="featured-short-title">
-              <Link href={href}>{pick.title}</Link>
-            </PickTitle>
-          </Heading>
+          <PickTitle id="featured-short-title">
+            <Link href={href}>{pick.title}</Link>
+          </PickTitle>
           <PickDetails>
             {pick.description && (
               <PickDescription
