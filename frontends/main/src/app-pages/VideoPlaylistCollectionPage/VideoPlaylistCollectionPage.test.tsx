@@ -289,13 +289,8 @@ describe("VideoPage", () => {
         within(featured).getByRole("link", { name: `Play ${pick.title}` }),
       ).toHaveAttribute("href", hrefOf(pick))
 
-      const alsoNew = within(featured).getByRole("heading", {
-        name: "Also new this month",
-      })
       // Listed twice, as rows and (on phones, which hide the rows) as cards.
-      const [rows, phoneCards] = within(alsoNew.parentElement!).getAllByRole(
-        "list",
-      )
+      const [rows, phoneCards] = within(featured).getAllByRole("list")
       for (const list of [rows, phoneCards]) {
         const listed = within(list).getAllByRole("link")
         expect(listed.map((link) => link.getAttribute("href"))).toEqual(

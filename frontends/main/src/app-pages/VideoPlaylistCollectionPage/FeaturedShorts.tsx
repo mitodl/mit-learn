@@ -177,22 +177,6 @@ const More = styled.div(({ theme }) => ({
   },
 }))
 
-/**
- * The designs show the list without a heading; this one is for screen
- * readers, so the list isn't read as part of the pick.
- */
-const MoreHeading = styled.h2({
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  margin: "-1px",
-  padding: 0,
-  border: 0,
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap",
-})
-
 const MoreList = styled.ul(({ theme }) => ({
   listStyle: "none",
   margin: 0,
@@ -303,7 +287,6 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
         </PickText>
         {others.length > 0 && (
           <More>
-            <MoreHeading>Also new this month</MoreHeading>
             <MoreList>
               {others.map((video) => (
                 <li key={video.id}>
