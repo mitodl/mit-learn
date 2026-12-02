@@ -531,7 +531,10 @@ def test_load_run_keeps_a_unit_whose_only_new_file_failed(warehouse_owns_content
 def test_load_run_bad_unit_rows_keep_the_units_and_the_files(
     warehouse_owns_content_files, bad_row
 ):
-    """A unit row that can't be read or saved keeps the run's units, not its files"""
+    """
+    A unit row that can't be read or saved keeps the run's units, not its files,
+    and marks the run's units pending so the next sync retries only them
+    """
     run = _run()
     old_unit = UnitFactory.create(run=run, external_id="old")
     unit_rows = [
@@ -545,9 +548,11 @@ def test_load_run_bad_unit_rows_keep_the_units_and_the_files(
 
     assert loaded == 1
     assert list(run.units.values_list("id", flat=True)) == [old_unit.id]
-    run.refresh_from_db()
-    # so the next sync reads the units again
-    assert run.checksum is None
+    stats = _run_stats(row_count=1, last_modified_count=1)
+    assert warehouse_content_files.runs_to_load(MITXONLINE, [stats]) == []
+    assert warehouse_content_files.runs_with_units_pending(MITXONLINE, [stats]) == [
+        run.run_id
+    ]
 
 
 def test_load_run_unread_units_keep_the_outline_and_retry(
@@ -1064,3 +1069,247 @@ def test_runs_to_load_refuses_a_partly_built_view(allow):
     else:
         with pytest.raises(ExtractException, match="3 of 4 published"):
             warehouse_content_files.runs_to_load(MITXONLINE, stats)
+
+
+def _version_stats(version="v1", **overrides):
+    """Build a row of iter_group_stats over one run's rows, by course_xml_version"""
+    return {
+        "course_xml_version": version,
+        "row_count": 1,
+        "last_modified_count": 1,
+        "last_modified_max": "2026-10-20T10:00:00.000Z",
+        "release_date_count": 0,
+        "release_date_max": None,
+        **overrides,
+    }
+
+
+def _units_pending_run(mocker):
+    """
+    Load a run whose one file lands and whose units don't, returning the run and
+    spies on the file loader and the indexing hook
+    """
+    load_files = mocker.spy(warehouse_content_files.loaders, "load_content_files")
+    indexing = mocker.patch(
+        "learning_resources.etl.loaders.content_files_loaded_actions"
+    )
+    run = _run()
+    warehouse_content_files.load_run(
+        run,
+        [_open_edx_row("a")],
+        expected_count=1,
+        unit_rows=[_unit_row(0, "seq1", [["a", "core"]], title=None)],
+    )
+    assert load_files.call_count == indexing.call_count == 1
+    assert not run.units.exists()
+    return run, load_files, indexing
+
+
+def test_retry_run_units_loads_fixed_units_without_the_files(
+    mocker, warehouse_owns_content_files
+):
+    """
+    Fixed unit rows load on the retry, which stores the plain fingerprint and
+    neither reloads the files nor calls the indexing hook
+    """
+    run, load_files, indexing = _units_pending_run(mocker)
+
+    assert warehouse_content_files.retry_run_units(
+        run,
+        [_version_stats()],
+        [
+            _unit_row(0, "seq1", [["a", "core"]]),
+            _unit_row(1, "ctx", [], kind="context"),
+        ],
+        [],
+    )
+
+    assert load_files.call_count == indexing.call_count == 1
+    assert set(run.units.values_list("external_id", flat=True)) == {"seq1", "ctx"}
+    stats = _run_stats(row_count=1, last_modified_count=1)
+    assert warehouse_content_files.runs_to_load(MITXONLINE, [stats]) == []
+    assert warehouse_content_files.runs_with_units_pending(MITXONLINE, [stats]) == []
+
+
+def test_retry_run_units_keeps_the_marker_while_the_rows_stay_bad(
+    mocker, warehouse_owns_content_files
+):
+    """Unit rows that still don't load leave the run's units pending"""
+    run, _, _ = _units_pending_run(mocker)
+
+    assert not warehouse_content_files.retry_run_units(
+        run, [_version_stats()], [_unit_row(0, "seq1", [["a", "core"]], title=None)], []
+    )
+
+    stats = _run_stats(row_count=1, last_modified_count=1)
+    assert warehouse_content_files.runs_with_units_pending(MITXONLINE, [stats]) == [
+        run.run_id
+    ]
+
+
+def test_retry_run_units_leaves_a_run_whose_files_changed(
+    mocker, warehouse_owns_content_files
+):
+    """
+    Once the files' aggregates move, the units aren't retried alone: the next
+    sync reloads the whole run
+    """
+    run, _, _ = _units_pending_run(mocker)
+    moved = "2026-10-21T10:00:00.000Z"
+
+    assert not warehouse_content_files.retry_run_units(
+        run,
+        [_version_stats(last_modified_max=moved)],
+        [_unit_row(0, "seq1", [["a", "core"]])],
+        [],
+    )
+
+    assert not run.units.exists()
+    stats = _run_stats(row_count=1, last_modified_count=1, last_modified_max=moved)
+    assert warehouse_content_files.runs_with_units_pending(MITXONLINE, [stats]) == []
+    assert warehouse_content_files.runs_to_load(MITXONLINE, [stats]) == [
+        (run.run_id, 1)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("unit_rows", "units_unread"),
+    [
+        (None, True),
+        ([], False),
+        (
+            [{**_unit_row(0, "seq1", [["a", "core"]]), "course_xml_version": "v2"}],
+            False,
+        ),
+    ],
+    ids=["unread", "not built", "another export"],
+)
+def test_retry_run_units_rereads_the_run_when_the_units_cant_be_trusted(
+    mocker, warehouse_owns_content_files, unit_rows, units_unread
+):
+    """Units that a load would retry with the files clear the marker, as it does"""
+    run, _, _ = _units_pending_run(mocker)
+
+    assert not warehouse_content_files.retry_run_units(
+        run, [_version_stats()], unit_rows, [], units_unread=units_unread
+    )
+
+    stats = _run_stats(row_count=1, last_modified_count=1)
+    assert warehouse_content_files.runs_with_units_pending(MITXONLINE, [stats]) == []
+    assert warehouse_content_files.runs_to_load(MITXONLINE, [stats]) == [
+        (run.run_id, 1)
+    ]
+
+
+def test_retry_run_units_keeps_a_unit_whose_only_file_failed(
+    mocker, warehouse_owns_content_files
+):
+    """The view's failed keys keep a unit whose only file failed, as in a load"""
+    run, _, _ = _units_pending_run(mocker)
+    UnitFactory.create(run=run, external_id="seq2")
+
+    assert warehouse_content_files.retry_run_units(
+        run,
+        [_version_stats()],
+        [_unit_row(0, "seq1", [["a", "core"]]), _unit_row(1, "seq2", [["b", "core"]])],
+        ["b"],
+    )
+
+    assert set(run.units.values_list("external_id", flat=True)) == {"seq1", "seq2"}
+
+
+def test_sync_retries_pending_units_alone(
+    mocker, settings, warehouse_owns_content_files
+):
+    """
+    A sync over a run whose units are pending queues a units-only load, which
+    loads the fixed units without reloading the files or calling the indexing hook
+    """
+    from learning_resources import tasks
+
+    settings.WAREHOUSE_CATALOG = "catalog"
+    settings.WAREHOUSE_SCHEMA = "schema"
+    run, load_files, indexing = _units_pending_run(mocker)
+    fixed_units = [_unit_row(0, "seq1", [["a", "core"]])]
+    group_stats = {
+        warehouse_content_files.RUN_COLUMN: [
+            _run_stats(row_count=1, last_modified_count=1)
+        ],
+        "course_xml_version": [_version_stats()],
+    }
+
+    def rows(_conn, view, where):
+        if view.endswith(warehouse_content_files.OPEN_EDX_UNITS_VIEW):
+            return iter(fixed_units)
+        if "extraction_status" in where:
+            return iter([])
+        return iter([_open_edx_row("a")])
+
+    mocker.patch("learning_resources.lib.warehouse.connect_to_warehouse")
+    mocker.patch("learning_resources.tasks.connect_to_warehouse")
+    # grouping by any other column (e.g. key, reserved in StarRocks) raises
+    mocker.patch(
+        "learning_resources.tasks.iter_group_stats",
+        side_effect=lambda _conn, _view, group_by, **_kwargs: iter(
+            group_stats[group_by]
+        ),
+    )
+    read_rows = mocker.patch("learning_resources.tasks.iter_rows", side_effect=rows)
+    mocker.patch("learning_resources.tasks.caches")
+    mocker.patch.object(
+        tasks.load_warehouse_content_files,
+        "delay",
+        side_effect=tasks.load_warehouse_content_files,
+    )
+    mocker.patch.object(
+        tasks.load_warehouse_units, "delay", side_effect=tasks.load_warehouse_units
+    )
+
+    assert tasks.SyncMITxOnlineContentFilesTask.run() == 1
+
+    assert load_files.call_count == indexing.call_count == 1
+    assert list(run.units.values_list("external_id", flat=True)) == ["seq1"]
+    assert (
+        warehouse_content_files.runs_with_units_pending(
+            MITXONLINE, group_stats[warehouse_content_files.RUN_COLUMN]
+        )
+        == []
+    )
+    assert any(
+        "extraction_status" in call.kwargs["where"] for call in read_rows.call_args_list
+    )
+
+
+def test_stats_of_groups_matches_the_run_level_stats():
+    """
+    A run's aggregates combined from its course_xml_version groups, a null
+    version among them, equal the run-level aggregates runs_to_load fingerprints
+    """
+    groups = [
+        _version_stats(
+            "v1",
+            row_count=3,
+            last_modified_count=2,
+            release_date_count=1,
+            release_date_max="2026-09-01T00:00:00.000Z",
+        ),
+        _version_stats(
+            None,
+            row_count=2,
+            last_modified_count=0,
+            last_modified_max=None,
+        ),
+        _version_stats(
+            "v2",
+            row_count=1,
+            last_modified_max="2026-10-22T10:00:00.000Z",
+        ),
+    ]
+
+    assert warehouse_content_files._stats_of_groups(MITXONLINE, groups) == {  # noqa: SLF001
+        "row_count": 6,
+        "last_modified_count": 3,
+        "last_modified_max": "2026-10-22T10:00:00.000Z",
+        "release_date_count": 1,
+        "release_date_max": "2026-09-01T00:00:00.000Z",
+    }
