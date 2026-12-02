@@ -1,6 +1,6 @@
 # 0007: Security Headers for learn.mit.edu and the Learn API
 
-Status: **spec** — D1–D9, D11 and D12 decided, D10 open. Nothing here is implemented yet.
+Status: **spec** — D1–D9 and D11–D13 decided, D10 open. Nothing here is implemented yet.
 Project: `wp-worknest-assessment-remediation-security-headers-ef7183`
 Basis: [mitodl/hq#14080](https://github.com/mitodl/hq/issues/14080), its [scoping comment](https://github.com/mitodl/hq/issues/14080#issuecomment-6372991750) and [plan comment](https://github.com/mitodl/hq/issues/14080#issuecomment-6373957431)
 
@@ -13,6 +13,8 @@ The Worknest web application assessment of learn.mit.edu and api.learn.mit.edu (
 Two of those are a few lines of configuration. The CSP is not, and the reason is worth stating up front because it drives most of this document: **learn.mit.edu cannot have a strict `script-src`.** Next.js App Router emits a per-page inline `<script>` carrying the React Server Components flight payload, so hashing is infeasible; the only alternative is a per-request nonce, and learn.mit.edu serves one Fastly-cached HTML body to every viewer, so a nonce would be shared by all of them and protect nothing. Closing that gap means changing the caching strategy, which is a larger piece of work than this one.
 
 So this RFC ships the CSP directives that can be enforced without touching the caching strategy — `frame-ancestors`, `object-src`, `base-uri`, `form-action`, `frame-src`, `img-src`, `style-src`, `connect-src`, and the `default-src`/`media-src`/`font-src`/`worker-src` set D10 adds — and leaves `script-src` permissive as an explicit, tracked gap ([mitodl/hq#14083](https://github.com/mitodl/hq/issues/14083)). That is a real limitation, not a technicality: an attacker who achieves HTML injection on learn.mit.edu can still execute script after this work lands.
+
+api.learn.mit.edu is different. It serves HTML too (Swagger UI, Redoc, DRF's browsable API and the Django admin), and none of the reasons above apply to it, so it gets a strict `script-src 'self'` everywhere except the admin (D13).
 
 Gateway TLS and HSTS are out of scope. They are separate findings from the same report, and HSTS is already set on both hostnames: learn.mit.edu sends `max-age=31536000` from Fastly, and api.learn.mit.edu sends `max-age=86400` from the APISIX `security-response-headers` global rule. [mitodl/hq#14079](https://github.com/mitodl/hq/issues/14079) hardened the gateway's TLS ciphers and is closed; [mitodl/hq#14230](https://github.com/mitodl/hq/issues/14230) raises the gateway's HSTS `max-age` to a year and is open. Neither touches the headers this RFC owns.
 
@@ -256,7 +258,7 @@ The header is strictly redundant — where both are present, `frame-ancestors` w
 
 The hazard this decision exists to prevent is specific and worth stating plainly. `X-Frame-Options` has no portable value meaning "any origin" — `DENY` and `SAMEORIGIN` are the only two values browsers agree on, `ALLOWALL` is not in the specification, and `ALLOW-FROM` was never widely implemented and is gone. So **adding `X-Frame-Options: SAMEORIGIN` to the existing `/:path*` rule in `next.config.js` would silently break every third-party embed of a Learn video or podcast.** That is the obvious place to put it, since the `nosniff` and `Referrer-Policy` rule is already there and already matches every path. `X-Frame-Options` has no reporting channel, so the report-only soak would not catch it: every externally embedded player would go blank, with no violation report, no console error and nobody paged. A test asserts that `next.config.js` emits no framing header for any source.
 
-This concerns the frontend only. `django.middleware.clickjacking.XFrameOptionsMiddleware` is active in `main/settings.py` and `X_FRAME_OPTIONS` is unset, so api.learn.mit.edu already sends `DENY` — correct for a JSON API, and left alone.
+This concerns the frontend only. `django.middleware.clickjacking.XFrameOptionsMiddleware` is active in `main/settings.py` and `X_FRAME_OPTIONS` is unset, so api.learn.mit.edu already sends `DENY`. Nothing on that origin is meant to be framed, so it is left alone, and D13's `frame-ancestors 'none'` says the same thing.
 
 #### D10. How far `default-src` reaches, and what `media-src` and `connect-src` allow (open)
 
@@ -406,9 +408,40 @@ D1 puts headers in the applications. That covers every learn.mit.edu document Ne
 
 **Decided by:** @rhysyngsun, after @zawan-ila identified the route in review.
 
+#### D13. api.learn.mit.edu gets a CSP, because it serves HTML too, strict everywhere but the admin (decided)
+
+api.learn.mit.edu is mostly JSON, but not entirely. It also serves HTML documents on the origin that carries the session cookie: Swagger UI (`/api/v0/schema/swagger-ui/`, `/api/v1/schema/swagger-ui/`) and Redoc (`/api/v0/schema/redoc/`, `/api/v1/schema/redoc/`) from `openapi/urls.py`, DRF's browsable API on every endpoint (`REST_FRAMEWORK` sets no `DEFAULT_RENDERER_CLASSES`, so `BrowsableAPIRenderer` stays on), and Django admin. None of them sends a CSP.
+
+The Swagger and Redoc pages are the reason this cannot wait. On 2026-12-02, `curl -s https://api.learn.mit.edu/api/v1/schema/swagger-ui/` loads `https://cdn.jsdelivr.net/npm/swagger-ui-dist@latest/swagger-ui-bundle.js` and `swagger-ui-standalone-preset.js`, and the Redoc page loads `https://cdn.jsdelivr.net/npm/redoc@latest/bundles/redoc.standalone.js`. Those are drf-spectacular's default `SWAGGER_UI_DIST` and `REDOC_DIST`: unpinned, with no subresource integrity, so whatever jsdelivr serves as `latest` runs on the API origin. The Swagger page also carries one inline `<script>`, its initialiser.
+
+**Decision: remove the third-party script, then enforce a strict policy on every Django response outside `/admin/`, and a relaxed one on `/admin/`.**
+
+- Serve Swagger UI and Redoc from `drf-spectacular-sidecar`, which vendors pinned copies into Django's static files, so Renovate moves the version instead of jsdelivr. That takes `SWAGGER_UI_DIST`, `SWAGGER_UI_FAVICON_HREF` and `REDOC_DIST` all set to `'SIDECAR'`, and `drf_spectacular_sidecar` in `INSTALLED_APPS`. Switch the Swagger routes to `SpectacularSwaggerSplitView`, which serves the initialiser as a script file instead of inline.
+- After that, every script outside the admin is same-origin, and the reason learn.mit.edu cannot have a strict `script-src` does not apply here: Django's HTML is not one Fastly-cached body shared by every viewer, and it carries no RSC flight payload. The strict policy is:
+
+  ```text
+  default-src 'self'; script-src 'self'; worker-src 'self' blob:;
+  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+  font-src 'self' https://fonts.gstatic.com; img-src 'self' data:;
+  object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  ```
+
+  Each exception comes from a vendored page. `worker-src blob:` is Redoc's search worker, which it builds from a `Blob`. `img-src data:` is the `data:` icons in `swagger-ui.css`. The Google Fonts hosts are hardcoded in drf-spectacular's Redoc template, sidecar or not. `style-src 'unsafe-inline'` is unavoidable: both drf-spectacular templates carry `<style>` blocks, DRF's browsable-API templates carry `style` attributes, and Redoc injects styles at runtime. Inline style is not script execution. `frame-ancestors 'none'` matches the `X-Frame-Options: DENY` the API already sends (D9).
+
+- **Redoc has no split view.** Its template emits an inline `Redoc.init` script whenever `REDOC_UI_SETTINGS` is non-empty. It is empty today, so a test asserts it stays empty. Setting it would break Redoc under the enforced policy.
+- **`/admin/` gets the same policy with `'unsafe-inline'` added to `script-src`.** The admin runs two inline scripts: the context-document dialog in `learning_resources/templates/admin/learning_resources/learningresource/change_form.html`, and `django_json_widget`'s editor initialiser, which `widgets/admin.py` uses for `WidgetInstance.configuration`. Under `script-src 'self'` the context-document button does nothing and widget configuration cannot be saved. The admin keeps every other directive, including `frame-ancestors 'none'` and the bar on third-party script hosts, and the branch keys on the `/admin/` path prefix only.
+- A small response middleware emits both policies, the same shape as D5's. Django 5.2 has no built-in CSP support (that arrives in 6.0), and two constant policies do not justify a dependency. They go on every response rather than only `text/html`, because a policy on JSON costs nothing, and a content-type check would miss an HTML error page or a future HTML view.
+- D4's sequence applies: report-only first, then enforce. Reports use D6's `report-uri`, derived from the backend's `SENTRY_DSN` instead of `NEXT_PUBLIC_SENTRY_DSN`, and leave out `report-to` for the same reason. That DSN points at the backend's Sentry project, not `open-next`, so D6's volume control holds only once the same CSP inbound filters are turned on for that project.
+
+**The accepted tradeoff.** Giving up: inline-script protection on the admin, the most privileged surface on the origin. HTML injection into an admin page still executes script. To get: a strict policy everywhere else without rewriting two admin scripts, one of them in a third-party package's template. Revisit when: the context-document script moves to a static file and `django_json_widget`'s template is overridden to do the same, at which point `/admin/` takes the strict policy and the branch goes away.
+
+**Would have won if** the HTML surfaces were turned off in production. That removes the exposure without a policy, but it also takes away the API documentation that integrators use, and the admin cannot be turned off.
+
+**Decided by:** @rhysyngsun, after @zawan-ila identified the HTML surfaces in review.
+
 ### Security Considerations
 
-**What this closes.** After D1–D4 and D7 land: clickjacking via framing on every route except the two embed routes (`frame-ancestors`, D7), plugin-based content injection (`object-src 'none'`), base-tag hijacking that redirects relative script URLs (`base-uri 'none'`), form exfiltration to third-party origins (`form-action 'self'`), MIME-sniffing attacks (`X-Content-Type-Options: nosniff`), full-URL referrer leakage to third parties (`Referrer-Policy`), framework version disclosure (`X-Powered-By`), and shared-cache retention of user-specific API responses (D5).
+**What this closes.** After D1–D4, D7 and D13 land: clickjacking via framing on every route except the two embed routes (`frame-ancestors`, D7), plugin-based content injection (`object-src 'none'`), base-tag hijacking that redirects relative script URLs (`base-uri 'none'`), form exfiltration to third-party origins (`form-action 'self'`), MIME-sniffing attacks (`X-Content-Type-Options: nosniff`), full-URL referrer leakage to third parties (`Referrer-Policy`), framework version disclosure (`X-Powered-By`), shared-cache retention of user-specific API responses (D5), and, on api.learn.mit.edu, script execution from anywhere but its own origin, and inline script outside `/admin/` (D13).
 
 **What this does not close, and will not.** Cross-site scripting. With `'unsafe-inline'` in `script-src`, an attacker who achieves HTML injection executes script. The CSP constrains where script may be _loaded from_; it does not constrain inline execution. Anyone reading "learn.mit.edu now has a CSP" and inferring XSS protection has inferred wrongly, and a subsequent assessment could reasonably raise the same finding. This is the single most important caveat in this document and the reason hq#14083 exists.
 
@@ -435,7 +468,7 @@ The actual case for `strict-origin-when-cross-origin` is outbound disclosure, an
 
 ### Testing & Rollout
 
-Seven chunks. Chunk 1 is stacked on this RFC's own pull request, so it merges after this document does. Chunks 1b, 2, 3 and 3b are independent of it and of each other, and may land in any order or in parallel. Chunk 4a depends on chunk 3 being **deployed and soaked**, not merged; chunk 4b additionally depends on 4a being deployed and on 3b's data having been read. Sizes are estimates taken from the measured starting point and are re-measured during implementation. Epic: `tk-add-missing-security-headers-to-learn-mit-edu-an-4097f6`.
+Eight chunks. Chunk 1 is stacked on this RFC's own pull request, so it merges after this document does. Chunks 1b, 2, 2b, 3 and 3b are independent of it and of each other, and may land in any order or in parallel. Chunk 4a depends on chunk 3 being **deployed and soaked**, not merged; chunk 4b additionally depends on 4a being deployed and on 3b's data having been read. Sizes are estimates taken from the measured starting point and are re-measured during implementation. Epic: `tk-add-missing-security-headers-to-learn-mit-edu-an-4097f6`.
 
 The per-route-group branch lands in chunk 3 rather than at the enforce step, because the two policies differ in more than `frame-ancestors`: a single union policy would soak the wrong experiment for at least one group (D8). Chunk 3 carries `frame-ancestors` rather than omitting it, because report-only reports it (D7).
 
@@ -451,24 +484,28 @@ The per-route-group branch lands in chunk 3 rather than at the enforce step, bec
 3. **API cache scoping** — `tk-chunk-2-cache-control-no-store-on-user-specific--c0a90d`, ~80 lines estimated / ~430 actual, touches new `main/cache_policy.py` and `main/middleware/cache_policy.py` plus their tests, `main/utils.py` (the SHARED stamp), `main/utils_test.py` and `main/settings.py`. D5 decided; no open dependency.
    Done when an authenticated response carries `Cache-Control: no-store` and an anonymous search response still carries its existing caching headers, both asserted in tests rather than checked by hand.
 
-4. **CSP report-only, per route group** — `tk-chunk-3-csp-report-only-on-learn-mit-edu-emitted-f8001f`, ~200 lines, touches a new `frontends/main/src/common/csp.ts` and its test, plus `frontends/main/src/proxy.ts`, `frontends/main/src/proxy.test.ts` and `frontends/main/src/nextConfig.test.ts`. Requires D10 only; D6 is decided.
+4. **CSP on api.learn.mit.edu** — chunk 2b, ~80 lines: `drf-spectacular-sidecar` in `pyproject.toml`, the three `'SIDECAR'` settings in `openapi/settings_spectacular.py`, `SpectacularSwaggerSplitView` in `openapi/urls.py`, a new CSP middleware and its test, `INSTALLED_APPS` and `MIDDLEWARE` in `main/settings.py`. D13 decided; independent of every other chunk.
+   Ships both policies as `Content-Security-Policy-Report-Only`, then flips them to `Content-Security-Policy` in a one-line follow-up once the soak shows no unexplained reports.
+   Done when `curl -s https://api.learn.mit.edu/api/v1/schema/swagger-ui/` and the Redoc page load nothing from `cdn.jsdelivr.net`, Swagger UI (including its icons), Redoc (including search), the browsable API, the LearningResource context-document dialog and the Widget configuration editor all work under the enforced policies, and tests assert that `script-src` is exactly `'self'` off `/admin/`, that `/admin/` differs from it only by `'unsafe-inline'` in `script-src`, and that `REDOC_UI_SETTINGS` is empty.
+
+5. **CSP report-only, per route group** — `tk-chunk-3-csp-report-only-on-learn-mit-edu-emitted-f8001f`, ~200 lines, touches a new `frontends/main/src/common/csp.ts` and its test, plus `frontends/main/src/proxy.ts`, `frontends/main/src/proxy.test.ts` and `frontends/main/src/nextConfig.test.ts`. Requires D10 only; D6 is decided.
    Ships **both** policies as `Content-Security-Policy-Report-Only`, **including `frame-ancestors`** — report-only reports it without blocking (see D7), which is the pre-enforcement signal on who actually frames the site. Ship the intended values: `'self'` for `(site)`, `*` for `(embed)`.
    Done when both headers are live, violations are arriving at the chosen collector, a violation sample has been gathered **per route group** over a stated soak window, and `frame-ancestors` reporting has been confirmed to actually fire — load a framed page from an off-origin test page and check a report lands, so that later silence can be read as absence rather than as a broken pipeline.
 
-5. **Framing telemetry** — chunk 3b, ~20 lines in `frontends/main/src/app/(site)/SiteProviders.tsx`. Independent of chunk 3; lands alongside it.
-   **Supplementary to chunk 3's `frame-ancestors` reports, not a replacement for them.** It earns its ~20 lines because CSP reports identify the blocked frame rather than the framing origin, and `document.referrer` names the embedder directly.
-   A client-side probe inside the already-mounted `ConfiguredPostHogProvider`: when `window.self !== window.top`, capture the framing origin. It has to be client-side — learn.mit.edu HTML is Fastly-cached, so a `Sec-Fetch-Dest: iframe` check at the origin would observe only cache misses, and adding that header to the cache key would wreck the hit ratio D3 exists to protect.
-   **Do not capture `document.referrer` raw.** Same-origin it is the parent's full `href`, including path and query, and a third-party embedder running a permissive policy can send a full URL too — the referring page controls this, not us ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Document/referrer)). Normalise to an origin before it reaches PostHog. It can also be the empty string, and `location.ancestorOrigins` does not exist in every engine, so feature-detect it and record an explicit `unknown` bucket rather than dropping those visits — a framed visit we cannot attribute is a different finding from no framed visit, and only one of them is reassuring.
-   Done when the probe has run for the length of chunk 3's soak and the set of observed framing origins has been written down, reconciled against the `frame-ancestors` reports from chunk 3.
+6. **Framing telemetry from the Fastly logs** — chunk 3b, one field in `ol-infrastructure` `src/ol_infrastructure/lib/fastly.py`, plus a saved Loki query. Independent of chunk 3; lands alongside it.
+   **Supplementary to chunk 3's `frame-ancestors` reports, not a replacement for them.** It is worth having because CSP reports identify the blocked frame rather than the framing origin, and the `Referer` on the iframe's own request names the embedder directly.
+   The MIT Learn Fastly service already logs every request at the edge, cache hit or miss, to Loki and to the S3 archive (`fastly_logging_args`), with `request_referer`, `url` and `response_state`. The edge is the right place to look. A check at the origin would see only cache misses, and the logs see every request without adding anything to the cache key, so the hit ratio D3 protects does not move. The shared log format is missing `Sec-Fetch-Dest`, and without it a cross-origin `Referer` on a document request cannot be told apart from an ordinary link click. The change adds `"request_sec_fetch_dest":"%{json.escape(req.http.Sec-Fetch-Dest)}V"` to `__base_fastly_log_format_string`. The field is additive and appears on every service that uses the shared format.
+   The query selects learn.mit.edu requests with `request_sec_fetch_dest` of `iframe` and groups them by the origin of `request_referer`. It excludes `/video/embed/` and `/podcast/embed/`, which third parties frame on purpose (D7) and which would otherwise bury the `(site)` embedders chunk 4b needs, and it excludes a `request_referer` on learn.mit.edu itself, which is a navigation inside a frame rather than a new embedder. Rows with an empty `Referer` are counted as an explicit `unknown` bucket rather than dropped: a framed visit we cannot attribute is a different finding from no framed visit, and only one of them is reassuring. Report origins, not raw values, because `request_referer` holds whatever the embedding page chose to send, which can be its full URL ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referer)). Browsers that do not send `Sec-Fetch-Dest` ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Dest)) are invisible to this query, and chunk 3's reports cover them.
+   Done when the field has been live for the length of chunk 3's soak and the set of observed framing origins has been written down, reconciled against the `frame-ancestors` reports from chunk 3. If the soak runs longer than Loki's retention, read the S3 archive.
 
-6. **Enforce the embed policy** — chunk 4a, `frontends/main/src/common/csp.ts` and its test. Requires chunk 3 deployed and soaked.
+7. **Enforce the embed policy** — chunk 4a, `frontends/main/src/common/csp.ts` and its test. Requires chunk 3 deployed and soaked.
    Flips the `(embed)` group to enforcing. `frame-ancestors *` is already live from chunk 3; this makes it binding.
    Done when `/video/embed/<an ovs id>` and `/podcast/embed/<id>` play in **both** Chrome (MSE, so `connect-src`) and Safari (native HLS, so `media-src`), and both load correctly from an off-origin test page.
 
-7. **Enforce the site policy** — chunk 4b, `tk-chunk-4-enforce-the-csp-and-add-frame-ancestors-57a453`, ~20 lines. Requires chunk 4a deployed, and both chunk 3's `frame-ancestors` reports and chunk 3b's probe data read.
+8. **Enforce the site policy** — chunk 4b, `tk-chunk-4-enforce-the-csp-and-add-frame-ancestors-57a453`, ~20 lines. Requires chunk 4a deployed, and both chunk 3's `frame-ancestors` reports and chunk 3b's log data read.
    Flips the `(site)` group to enforcing and adds `X-Frame-Options: SAMEORIGIN` (D9). `frame-ancestors 'self'` is already live from chunk 3; this is the point at which it starts blocking.
    Done when the header is `Content-Security-Policy` rather than `-Report-Only` and the Fastly HTML hit ratio is unchanged.
-   **This is the chunk that can break a third party.** Any origin that showed up in chunk 3's `frame-ancestors` reports or 3b's probe and has not been accounted for must be resolved before the flip, not after — that evidence is the whole reason both exist.
+   **This is the chunk that can break a third party.** Any origin that showed up in chunk 3's `frame-ancestors` reports or 3b's logs and has not been accounted for must be resolved before the flip, not after — that evidence is the whole reason both exist.
 
 **Why 4 is split.** The two policies have disjoint violation surfaces, and flipping both at once throws away the ability to attribute a regression to one of them. The embed policy goes first because its surface is small and fully derivable from this repo, whereas the site policy's depends on the GTM container's contents. The counter-argument is real and should not be glossed: an embed breakage is _harder_ to notice than a site breakage, because it happens on a page nobody here is watching. That is why 4a's done-condition is a manual two-browser, two-origin check rather than "no reports arrived".
 
@@ -494,7 +531,7 @@ Assert per directive against a parsed policy, not against the whole header strin
 
 #### Rollback
 
-Chunks 1, 2, 4a and 4b revert cleanly — headers appear and disappear with the deploy, and no data or external contract moves. Chunk 3 is report-only and carries no user-visible behaviour to roll back, though a misconfigured collector can generate significant report volume; D6 settles that with Sentry's CSP inbound filters, which drop noise at ingest without consuming quota. Chunk 3b writes only telemetry.
+Chunks 1, 2, 2b, 4a and 4b revert cleanly — headers appear and disappear with the deploy, and no data or external contract moves. Chunk 3 is report-only and carries no user-visible behaviour to roll back, though a misconfigured collector can generate significant report volume; D6 settles that with Sentry's CSP inbound filters, which drop noise at ingest without consuming quota. Chunk 3b adds one field to the Fastly logs and changes no response.
 
 One asymmetry to plan for: a 4a regression surfaces on **other people's sites**, not ours. Nobody here is watching an embedded player on a third-party page, and an enforced-CSP breakage there looks like a blank frame to that site's visitors. Reverting is trivial; noticing is the hard part, which is why 4a's done-condition is an explicit manual check rather than an absence of alerts.
 
@@ -505,7 +542,6 @@ One asymmetry to plan for: a 4a regression surfaces on **other people's sites**,
 - **Changing the HTML caching strategy.** The entire shape of D3 follows from leaving it alone.
 - **The shared APISIX CORS configuration.** Already addressed by `ol-infrastructure` [#5755](https://github.com/mitodl/ol-infrastructure/pull/5755), which replaced the wildcard default with required per-app origin lists.
 - **A full `Content-Security-Policy` for the OCW-on-Learn documents.** D12 gives that route its static headers and a report-only `frame-ancestors`, and stops there. The rest needs an inventory from `ocw-hugo-themes` and a soak of its own, and ocw.mit.edu has the same gap, so it belongs to a piece of work owned with the OCW team: [mitodl/hq#14287](https://github.com/mitodl/hq/issues/14287).
-- **`Content-Security-Policy` on api.learn.mit.edu.** The assessment lists it, but a CSP on a JSON API has no document context to constrain and buys nothing. If a reader disagrees, that is a decision to open as a new D-number rather than an omission.
 - **Enumerating OVS and podcast media hosts in the policy.** `media-src` and `connect-src` stay broad. See D10 for why mirroring `OVS_ALLOWED_MEDIA_HOSTS` into the frontend is a worse trade than it looks, and why podcast audio has no allowlist to mirror in the first place.
 - **Removing the embed routes' `frame-ancestors *`.** That is the feature, not a finding. Narrowing it is a product decision about `ShareDialog`, not a security fix, and would be a different RFC.
 
@@ -521,13 +557,13 @@ D5 is closed. It was "which mechanism scopes `no-store` to user-specific respons
 
 D11 is closed. It was "may `script-src` keep a host allowlist", asked of the GTM container's owners [here](https://github.com/mitodl/hq/issues/14080#issuecomment-6426627862). They answered that the container holds Google Analytics, Google Ads and a Meta pixel; that answer was then verified against the production container directly, which turned the question from a negotiation into a measurement. Six script sources, all enumerable. Two follow-ups stay with that team and gate nothing here: how often a genuinely new vendor is added, and whether the GTM environments are usable as a staging path. See D11.
 
-D7 is closed. It was "which origins legitimately embed learn.mit.edu", asked of the OCW and MITx Online teams [here](https://github.com/mitodl/hq/issues/14080#issuecomment-6373425561). OCW answered no; MITx Online never answered, and rather than waiting, chunk 3 ships `frame-ancestors` report-only and chunk 3b probes from the client. Both must be read before chunk 4b enforces. See D7.
+D7 is closed. It was "which origins legitimately embed learn.mit.edu", asked of the OCW and MITx Online teams [here](https://github.com/mitodl/hq/issues/14080#issuecomment-6373425561). OCW answered no; MITx Online never answered, and rather than waiting, chunk 3 ships `frame-ancestors` report-only and chunk 3b reads framing origins out of the Fastly logs. Both must be read before chunk 4b enforces. See D7.
 
 ### Risks
 
 **The violation inventory is incomplete.** The third-party host list was assembled by reading source, and runtime behaviour differs — GTM loads tags configured outside this repo, and those tags load whatever they like. Mitigated by D4's soak, which is the only way to find them. Residual risk: a low-frequency tag that fires for a small audience may not appear in the sample and will break at enforce. Accepted; the reporting stays on after the flip so it surfaces as a report rather than a silent failure.
 
-**D7 still ships on a judgement, but the soak now checks it.** `frame-ancestors` is the directive the assessment most directly motivates, and whether anything other than Learn frames `(site)` is the one part of D7 that remains inference. Chunk 3 ships the directive report-only and chunk 3b probes from the client, so there are two independent instruments. Residual risk: a low-traffic embedder whose users simply do not visit during the soak window. If either instrument returns an unexpected origin, `frame-ancestors 'self'` on `(site)` has to be reconsidered before chunk 4b, not after.
+**D7 still ships on a judgement, but the soak now checks it.** `frame-ancestors` is the directive the assessment most directly motivates, and whether anything other than Learn frames `(site)` is the one part of D7 that remains inference. Chunk 3 ships the directive report-only and chunk 3b reads the Fastly logs, so there are two independent instruments. Residual risk: a low-traffic embedder whose users simply do not visit during the soak window. If either instrument returns an unexpected origin, `frame-ancestors 'self'` on `(site)` has to be reconsidered before chunk 4b, not after.
 
 **Uncited browser-behaviour claims are the ones to distrust.** Several decisions here turn on what a browser does with a directive, and the cited ones carry a link to a specification or to MDN for that reason. Any claim in this document without one deserves the same treatment before chunk 4 enforces anything.
 
