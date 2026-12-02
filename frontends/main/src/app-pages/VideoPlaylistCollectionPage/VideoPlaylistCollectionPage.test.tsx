@@ -270,9 +270,9 @@ describe("VideoPage", () => {
     const makeShorts = (count: number) =>
       Array.from({ length: count }, (_, i) => makeShort(`Short ${i + 1}`))
 
-    test("features the newest short, lists the next three, and grids the rest", async () => {
+    test("features the newest short, lists the next four, and grids the rest", async () => {
       const playlist = makePlaylist()
-      const shorts = makeShorts(6)
+      const shorts = makeShorts(7)
       const [pick, ...others] = shorts
       setupApis({ playlistId: playlist.id, videos: shorts, playlist })
 
@@ -299,14 +299,14 @@ describe("VideoPage", () => {
       for (const list of [rows, phoneCards]) {
         const listed = within(list).getAllByRole("link")
         expect(listed.map((link) => link.getAttribute("href"))).toEqual(
-          others.slice(0, 3).map(hrefOf),
+          others.slice(0, 4).map(hrefOf),
         )
       }
 
       const grid = screen.getByRole("region", { name: "Videos" })
       const cards = within(grid).getAllByRole("listitem")
       expect(cards).toHaveLength(2)
-      others.slice(3).forEach((short, i) => {
+      others.slice(4).forEach((short, i) => {
         // Named by its title, then its duration.
         expect(
           within(cards[i]).getByRole("link", {
@@ -333,7 +333,7 @@ describe("VideoPage", () => {
       const playlist = makePlaylist()
       setupApis({
         playlistId: playlist.id,
-        videos: makeShorts(5),
+        videos: makeShorts(6),
         playlist,
         similarCollections: [
           factories.learningResources.videoPlaylist({
@@ -358,7 +358,7 @@ describe("VideoPage", () => {
 
     test("loads the featured thumbnails eagerly, the pick's first, and the grid's lazily", async () => {
       const playlist = makePlaylist()
-      const shorts = makeShorts(6)
+      const shorts = makeShorts(7)
       setupApis({ playlistId: playlist.id, videos: shorts, playlist })
 
       renderWithProviders(<VideoPage playlistId={playlist.id} />)
@@ -371,22 +371,15 @@ describe("VideoPage", () => {
         ...featured.querySelectorAll("img"),
         ...grid.querySelectorAll("img"),
       ]
-      // The pick, the three rows, then the rows' phone cards (below the first
-      // screen there) and the grid.
+      // The pick, the four rows, then the rows' phone cards (below the first
+      // screen there) and the grid's two.
       expect(images.map((img) => img.getAttribute("loading"))).toEqual([
-        "eager",
-        "eager",
-        "eager",
-        "eager",
-        "lazy",
-        "lazy",
-        "lazy",
-        "lazy",
-        "lazy",
+        ...Array(5).fill("eager"),
+        ...Array(6).fill("lazy"),
       ])
       expect(images.map((img) => img.getAttribute("fetchpriority"))).toEqual([
         "high",
-        ...Array(8).fill(null),
+        ...Array(10).fill(null),
       ])
     })
 
@@ -446,9 +439,9 @@ describe("VideoPage", () => {
       const grid = await screen.findByRole("region", { name: "Videos" })
       await user.click(screen.getByRole("button", { name: /Load more videos/ }))
       await within(grid).findByText(regular.title)
-      // All but the four featured above it.
+      // All but the five featured above it.
       expect(within(grid).getAllByRole("listitem")).toHaveLength(
-        VIDEOS_PAGE_SIZE + 1 - 4,
+        VIDEOS_PAGE_SIZE + 1 - 5,
       )
     })
   })

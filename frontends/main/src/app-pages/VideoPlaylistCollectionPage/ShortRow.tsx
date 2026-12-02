@@ -24,12 +24,12 @@ const RowLink = styled(Link, {
   }),
 }))
 
-/** 72×128: 9:16, rounded. */
+/** 64×114: 9:16, rounded. */
 const Thumbnail = styled.span(({ theme }) => ({
   position: "relative",
   flexShrink: 0,
-  width: "72px",
-  height: "128px",
+  width: "64px",
+  height: "114px",
   overflow: "hidden",
   borderRadius: "8px",
   backgroundColor: theme.custom.colors.black,
@@ -87,7 +87,7 @@ const ShortRow: React.FC<ShortRowProps> = ({
       aria-current={current ? "page" : undefined}
     >
       <Thumbnail aria-hidden>
-        <ShortImage video={video} sizes="72px" eager />
+        <ShortImage video={video} sizes="64px" eager />
       </Thumbnail>
       <Text>
         <Title className="short-row-title">{video.title}</Title>

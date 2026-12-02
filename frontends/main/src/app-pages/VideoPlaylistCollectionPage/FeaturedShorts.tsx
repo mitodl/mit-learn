@@ -11,8 +11,8 @@ import { ListingShortCards, ShortDurationBadge, ShortImage } from "./ShortsGrid"
 import ShortRow from "./ShortRow"
 import { richTextDescription } from "./shared.styled"
 
-/** The newest short, then how many more are listed beside it. */
-export const FEATURED_SHORTS_COUNT = 4
+/** The newest short and the four listed beside it. */
+export const FEATURED_SHORTS_COUNT = 5
 
 const duration = (video: VideoResource) =>
   video.video?.duration ? formatDurationClockTime(video.video.duration) : null
@@ -108,9 +108,24 @@ const labelStyle = (theme: Theme) => ({
   margin: 0,
 })
 
+/** Kept for screen readers where the design has no visible label. */
+const visuallyHidden = {
+  position: "absolute" as const,
+  width: "1px",
+  height: "1px",
+  margin: "-1px",
+  padding: 0,
+  border: 0,
+  overflow: "hidden",
+  clip: "rect(0 0 0 0)",
+  whiteSpace: "nowrap" as const,
+}
+
+/** Shown below desktop width; the desktop panel has no visible label. */
 const Eyebrow = styled.p(({ theme }) => ({
   ...labelStyle(theme),
   color: theme.custom.colors.darkRed,
+  [theme.breakpoints.up("lg")]: visuallyHidden,
 }))
 
 const PickTitle = styled.h2(({ theme }) => ({
@@ -124,6 +139,9 @@ const PickTitle = styled.h2(({ theme }) => ({
   },
   "a:hover, a:focus-visible": {
     color: theme.custom.colors.red,
+  },
+  [theme.breakpoints.up("lg")]: {
+    ...theme.typography.h2,
   },
   [theme.breakpoints.down("sm")]: {
     ...theme.typography.h4,
@@ -178,8 +196,9 @@ const More = styled.div(({ theme }) => ({
   width: "290px",
   display: "flex",
   flexDirection: "column",
+  justifyContent: "center",
   gap: "24px",
-  padding: "32px 16px 0",
+  padding: "16px 12px",
   borderLeft: `1px solid ${theme.custom.colors.lightGray2}`,
   // Under the pick, full width, the list's items side by side.
   [theme.breakpoints.down("lg")]: {
@@ -198,6 +217,8 @@ const MoreHeading = styled.h2(({ theme }) => ({
   ...labelStyle(theme),
   color: theme.custom.colors.silverGrayDark,
   paddingLeft: "16px",
+  // The desktop column has no visible heading.
+  [theme.breakpoints.up("lg")]: visuallyHidden,
   [theme.breakpoints.down("sm")]: {
     paddingLeft: 0,
   },
@@ -210,17 +231,26 @@ const MoreList = styled.ul(({ theme }) => ({
   "li + li": {
     borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
-  // In the column: flush with the heading's gap, 8px above the panel's end.
+  // In the desktop column: rows 8px apart from their rules, the first
+  // flush with the column's top padding.
   [theme.breakpoints.up("lg")]: {
+    "li a": { padding: "8px 12px" },
     "li:first-of-type a": { paddingTop: 0 },
-    "li:last-of-type a": { paddingBottom: "8px" },
   },
   [theme.breakpoints.down("lg")]: {
     display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
     "li + li": {
       borderTop: "none",
       borderLeft: `1px solid ${theme.custom.colors.lightGray2}`,
+    },
+  },
+  // Two by two on small tablets.
+  [theme.breakpoints.between("sm", "md")]: {
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    "li:nth-of-type(odd)": { borderLeft: "none" },
+    "li:nth-of-type(n + 3)": {
+      borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
     },
   },
   // Phones show the list as cards instead.

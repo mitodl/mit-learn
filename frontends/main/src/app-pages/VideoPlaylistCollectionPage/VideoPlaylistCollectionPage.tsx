@@ -68,6 +68,8 @@ const ShowMoreButton = styled(Button, {
   margin: "40px 0 0px 0",
   // Shorts playlists: the "bordered" button, 48px tall with dark red text.
   ...($shorts && {
+    // 64px below the grid.
+    marginTop: "64px",
     height: "48px",
     padding: "0 32px",
     borderWidth: "1px",
@@ -78,6 +80,7 @@ const ShowMoreButton = styled(Button, {
   }),
   [theme.breakpoints.down("sm")]: {
     width: "100%",
+    ...($shorts && { marginTop: "40px" }),
   },
 }))
 
