@@ -243,12 +243,16 @@ describe("installRuntimeMetrics", () => {
     delete process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
     delete process.env.NEXT_PHASE
     process.env.OTEL_METRICS_EXPORTER = "console"
+    // shutdown() flushes once through ConsoleMetricExporter, which
+    // console.dir()s every metric into the test output.
+    jest.spyOn(console, "dir").mockImplementation(() => {})
   })
 
   afterEach(async () => {
     await globalThis.__NEXT_RUNTIME_METRICS_PROVIDER__?.shutdown()
     globalThis.__NEXT_RUNTIME_METRICS_PROVIDER__ = undefined
     metrics.disable()
+    jest.restoreAllMocks()
     process.env = originalEnv
   })
 
