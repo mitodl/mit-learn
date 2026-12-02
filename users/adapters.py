@@ -4,6 +4,24 @@ from authentication.hooks import get_plugin_manager
 from profiles.models import Profile
 
 
+def full_name_from_scim(d):
+    """
+    Return the full name in a SCIM user dict.
+
+    `fullName` is a non-standard top-level attribute (Keycloak's fullName user
+    attribute) and isn't always sent. `name` is the SCIM complex attribute
+    (formatted/givenName/familyName), so it can't be used as-is.
+    """
+    name = d.get("name") or {}
+    for full_name in (d.get("fullName"), name.get("formatted")):
+        if isinstance(full_name, str) and full_name.strip():
+            return full_name.strip()
+    parts = (name.get("givenName"), name.get("familyName"))
+    return " ".join(
+        part.strip() for part in parts if isinstance(part, str) and part.strip()
+    )
+
+
 class LearnUserAdapter(UserAdapter):
     """
     Custom adapter to extend django_scim library.  This is required in order
@@ -34,10 +52,13 @@ class LearnUserAdapter(UserAdapter):
             scim_user.from_dict(d)
             scim_user.save()
         """
+        if d.get("name") is None:
+            # SCIM allows an explicit null; the base adapter calls .get() on it
+            d = {**d, "name": {}}
         super().from_dict(d)
 
         self.obj.profile = getattr(self.obj, "profile", Profile())
-        self.obj.profile.name = d.get("fullName", d.get("name", ""))
+        self.obj.profile.name = full_name_from_scim(d)
         self.obj.profile.email_optin = d.get("emailOptIn", 1) == 1
 
     def save(self):
@@ -61,7 +82,15 @@ class LearnUserAdapter(UserAdapter):
     def _handle_replace_nested_path(self, nested_path, nested_value):
         """Per-path replacement handling"""
         if nested_path.first_path == ("fullName", None, None):
-            self.obj.profile.name = nested_value
+            self.obj.profile.name = full_name_from_scim(
+                {
+                    "fullName": nested_value,
+                    "name": {
+                        "givenName": self.obj.first_name,
+                        "familyName": self.obj.last_name,
+                    },
+                }
+            )
         elif nested_path.first_path == ("emailOptIn", None, None):
             self.obj.profile.email_optin = nested_value == 1
         else:

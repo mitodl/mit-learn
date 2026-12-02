@@ -2,13 +2,15 @@
 Render a unit's content files as the source text sent to the model.
 """
 
+import functools
 import re
 from dataclasses import dataclass, replace
 
-from learning_resources.models import ContentFile, Unit, UnitContentFile
+import tiktoken
+from django.conf import settings
 
-# Token counts are estimated from length, so the ETL needs no tokenizer.
-CHARS_PER_TOKEN = 4
+from learning_resources.models import ContentFile, Unit, UnitContentFile
+from main.utils import checksum_for_content
 
 # Places a long file can be cut cleanly: a page marker, a transcript block or
 # a heading. A cut before the second half of the allowed text is worse than a
@@ -18,9 +20,33 @@ _BREAK = re.compile(
 )
 
 
+@functools.cache
+def _load_encoding(name: str) -> tiktoken.Encoding:
+    # importing litellm points tiktoken at the encodings litellm bundles, so
+    # loading one doesn't download it
+    import litellm  # noqa: F401
+
+    return tiktoken.get_encoding(name)
+
+
+def _encoding() -> tiktoken.Encoding:
+    """
+    Return the encoding token counts are made with.
+
+    It is one fixed encoding, settings.RESOURCE_PROFILE_TOKEN_ENCODING, rather
+    than each stage's model's: where a long file is cut and how a unit is
+    split depend on it, and the text sent keys the stored extractions, so a
+    change to it calls the model again for truncated and split units.
+    """
+    return _load_encoding(settings.RESOURCE_PROFILE_TOKEN_ENCODING)
+
+
 def estimate_tokens(text: str) -> int:
-    """Estimate the number of tokens in text"""
-    return -(-len(text) // CHARS_PER_TOKEN)
+    """
+    Count the tokens in text with the profile encoding, an estimate for
+    models that tokenize differently
+    """
+    return len(_encoding().encode_ordinary(text))
 
 
 @dataclass(frozen=True)
@@ -39,6 +65,8 @@ class Source:
     # how much of the file's text was kept, and how long it is
     included_chars: int
     total_chars: int
+    # checksum of the part of the file's text that was read, see read_text_checksum()
+    text_checksum: str = ""
 
     @property
     def truncated(self) -> bool:
@@ -50,7 +78,7 @@ class Source:
         """The source as it appears in the prompt"""
         return f"{self.header}\n{self.text}\n=== END {self.source_id} ===\n"
 
-    @property
+    @functools.cached_property
     def tokens(self) -> int:
         """Estimated tokens for the source's block"""
         return estimate_tokens(self.block)
@@ -64,16 +92,36 @@ class Source:
         Describe the source in a stored extraction.
 
         The content file id is left out: the extraction is reused by any unit
-        with the same files, so its sources are found by position and checksum
-        in whichever unit reads it.
+        with the same files, so its sources are found by position in whichever
+        unit reads it, and checked against text_checksum, the checksum of the
+        text it was read from. The file's own checksum is of its raw content,
+        which can change while the text read stays the same.
         """
         return {
             "source_id": self.source_id,
             "checksum": self.checksum,
+            "text_checksum": self.text_checksum,
             "included_chars": self.included_chars,
             "total_chars": self.total_chars,
             "truncated": self.truncated,
         }
+
+
+def read_text_checksum(text: str, included_chars: int) -> str:
+    """
+    Return the checksum of the part of a file's text a source was read from.
+
+    Args:
+        text (str): the file's text, stripped, as unit_source_files returns it
+        included_chars (int): how many characters of it were kept
+
+    Returns:
+        str: the checksum of the kept text as truncate() sends it, so it
+            stays the same across file versions that send the same text
+    """
+    # truncate() strips the end of the kept text, and an untruncated text is
+    # already stripped
+    return checksum_for_content(text[:included_chars].rstrip()) or ""
 
 
 def truncate(text: str, max_tokens: int) -> tuple[str, int]:
@@ -90,9 +138,17 @@ def truncate(text: str, max_tokens: int) -> tuple[str, int]:
             or paragraph before the limit, followed by a marker saying how
             much was kept. And how many characters of the text were kept.
     """
-    limit = max_tokens * CHARS_PER_TOKEN
-    if len(text) <= limit:
+    raw = text.encode("utf-8")
+    # a token is at least one byte, so a text of no more bytes fits
+    if len(raw) <= max_tokens:
         return text, len(text)
+    encoding = _encoding()
+    tokens = encoding.encode_ordinary(text)
+    if len(tokens) <= max_tokens:
+        return text, len(text)
+    kept_bytes = len(encoding.decode_bytes(tokens[:max_tokens]))
+    # the characters in those bytes, less one the cut splits
+    limit = len(raw[:kept_bytes].decode("utf-8", errors="ignore"))
     breaks = [match.start() for match in _BREAK.finditer(text, 0, limit)]
     cut = next((pos for pos in reversed(breaks) if pos >= limit // 2), limit)
     return text[:cut].rstrip() + _truncation_marker(cut, len(text)), cut
@@ -105,9 +161,6 @@ def _truncation_marker(included_chars: int, total_chars: int) -> str:
     )
 
 
-# the most tokens truncate() adds after the kept text, for files up to a
-# trillion characters
-_MAX_TRUNCATION_MARKER_TOKENS = estimate_tokens(_truncation_marker(10**12, 10**12))
 # share of the input budget one file may fill, leaving room for the course
 # outline, the unit header and the estimate's error
 FILE_BUDGET_SHARE = 0.9
@@ -126,11 +179,12 @@ def _fit_to_budget(
     max_block_tokens = int(input_token_budget * FILE_BUDGET_SHARE)
     if source.tokens <= max_block_tokens:
         return source
-    # the block's tokens are at most its text's plus the rest's
-    overhead = estimate_tokens(f"{source.header}\n\n=== END {source.source_id} ===\n")
-    included, included_chars = truncate(
-        full_text, max(1, max_block_tokens - overhead - _MAX_TRUNCATION_MARKER_TOKENS)
-    )
+    # the block's tokens are about its text's plus the rest's. The marker
+    # truncate() adds is no longer than one saying all of the file was kept.
+    overhead = estimate_tokens(
+        f"{source.header}\n\n=== END {source.source_id} ===\n"
+    ) + estimate_tokens(_truncation_marker(len(full_text), len(full_text)))
+    included, included_chars = truncate(full_text, max(1, max_block_tokens - overhead))
     return replace(source, text=included, included_chars=included_chars)
 
 
@@ -171,6 +225,31 @@ def pack_parts(sources: list[Source], input_token_budget: int) -> list[list[Sour
     return parts
 
 
+def unit_source_files(unit: Unit) -> list[tuple[str, UnitContentFile, str]]:
+    """
+    Return a unit's published files with text, in unit order, with the source
+    id each is sent to the model under.
+
+    Args:
+        unit (Unit): the unit, bin or context unit
+
+    Returns:
+        list of (str, UnitContentFile, str): the source id, the file's link to
+            the unit, with its content file, and the file's text
+    """
+    links = (
+        UnitContentFile.objects.filter(unit=unit, content_file__published=True)
+        .select_related("content_file")
+        .order_by("position", "id")
+    )
+    files = []
+    for link in links:
+        text = (link.content_file.content or "").strip()
+        if text:
+            files.append((f"S{len(files) + 1:02d}", link, text))
+    return files
+
+
 def unit_sources(
     unit: Unit, max_file_tokens: int, input_token_budget: int | None = None
 ) -> list[Source]:
@@ -187,18 +266,9 @@ def unit_sources(
     Returns:
         list of Source: one per file with text
     """
-    links = (
-        UnitContentFile.objects.filter(unit=unit, content_file__published=True)
-        .select_related("content_file")
-        .order_by("position", "id")
-    )
     sources = []
-    for link in links:
+    for source_id, link, text in unit_source_files(unit):
         content_file = link.content_file
-        text = (content_file.content or "").strip()
-        if not text:
-            continue
-        source_id = f"S{len(sources) + 1:02d}"
         header = _header(source_id, content_file, link.relation)
         included, included_chars = truncate(text, max_file_tokens)
         source = Source(
@@ -210,5 +280,11 @@ def unit_sources(
             included_chars=included_chars,
             total_chars=len(text),
         )
-        sources.append(_fit_to_budget(source, text, input_token_budget))
+        source = _fit_to_budget(source, text, input_token_budget)
+        sources.append(
+            replace(
+                source,
+                text_checksum=read_text_checksum(text, source.included_chars),
+            )
+        )
     return sources

@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import Image from "next/image"
+import { RiInformationLine } from "@remixicon/react"
 import {
   Container,
   MuiCheckbox,
@@ -25,7 +26,10 @@ import {
 } from "api/analytics-hooks/organizations"
 import { managerOrganizationQueries } from "api/mitxonline-hooks/organizations"
 import { isAnalyticsConfigured } from "api/runtime"
-import { AriaDisabledButtonWrapper } from "@/components/B2BTable/B2BTable"
+import {
+  AriaDisabledButtonWrapper,
+  InfoTrigger,
+} from "@/components/B2BTable/B2BTable"
 import { matchOrganizationBySlug } from "@/common/utils"
 import {
   ForbiddenError,
@@ -33,7 +37,7 @@ import {
   isForbiddenResponse,
 } from "@/common/errors"
 import { FeatureFlags } from "@/common/feature_flags"
-import { useFeatureFlagsLoaded } from "@/common/useFeatureFlagsLoaded"
+import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import graduateLogo from "@/public/images/dashboard/graduate.png"
 import ContractManagerNav from "@/components/ContractManagerNav/ContractManagerNav"
@@ -194,11 +198,13 @@ const SelectedValue = styled.span({
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
+  { value: "not_enrolled_in_any", label: "Not enrolled in any course" },
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
   { value: "passed", label: "Completed" },
 ]
+const NOT_ENROLLED_STATUSES = ["not_enrolled", "not_enrolled_in_any"]
 const STATUS_HINT_ID = "learner-status-hint"
 /** The keys MUI's select opens on. */
 const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
@@ -206,15 +212,15 @@ const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
 const STATUS_UNAVAILABLE = {
   loading: {
     value: "Loading…",
-    hint: "Status needs this contract's modules, which are loading.",
+    hint: "Status needs this contract's courses, which are loading.",
   },
   noModule: {
-    value: "Select a module first",
-    hint: "Select a module to filter by status.",
+    value: "Select a course first",
+    hint: "Select a course to filter by status.",
   },
   modulesFailed: {
     value: "Unavailable",
-    hint: "Status needs this contract's modules, which couldn't load.",
+    hint: "Status needs this contract's courses, which couldn't load.",
   },
 }
 
@@ -227,15 +233,16 @@ const STATUS_UNAVAILABLE = {
  */
 const StatusSelect: React.FC<{
   value: string
+  options: { value: string; label: string }[]
   onChange: (value: string) => void
   unavailable?: keyof typeof STATUS_UNAVAILABLE
-}> = ({ value, onChange, unavailable }) => (
+}> = ({ value, options, onChange, unavailable }) => (
   <>
     <FilterField
       label="Status"
       size="medium"
       value={value}
-      options={STATUS_OPTIONS}
+      options={options}
       readOnly={!!unavailable}
       SelectDisplayProps={
         unavailable
@@ -253,7 +260,7 @@ const StatusSelect: React.FC<{
         <SelectedValue>
           {unavailable
             ? STATUS_UNAVAILABLE[unavailable].value
-            : STATUS_OPTIONS.find((option) => option.value === selected)?.label}
+            : options.find((option) => option.value === selected)?.label}
         </SelectedValue>
       )}
       onChange={(event) => onChange(String(event.target.value))}
@@ -280,60 +287,148 @@ const MODULES_MENU_PROPS = {
       maxWidth: "calc(100vw - 32px)",
     },
   },
+  /** Courses past the limit stay reachable by keyboard, so a screen reader user still hears them. */
+  MenuListProps: { disabledItemsFocusable: true },
 }
+
+const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
+const modulesLimitText = (total: number) =>
+  `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
+
+const ModulesFilter = styled.div({ position: "relative" })
+
+/** In the label's row but outside the label, whose text names the combobox. */
+const LimitInfo = styled.span(({ theme }) => ({
+  position: "absolute",
+  top: 0,
+  right: 0,
+  display: "inline-flex",
+  alignItems: "center",
+  height: theme.typography.subtitle2.lineHeight,
+}))
+
+const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
+  color: theme.custom.colors.darkGray2,
+}))
 
 /**
  * The count is said in the field's label, which is what names the combobox,
- * so the badge drawn inside it stays hidden.
+ * so the badge drawn inside it stays hidden. The limit is explained in a
+ * tooltip rather than help text, which would make this field taller than the
+ * others in the row; the icon's hidden text is also the field's description,
+ * so a screen reader hears it on the field. A refused change opens the
+ * tooltip too, since the click otherwise leaves the menu unchanged.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
   value: string[]
   onChange: (value: string[]) => void
   error: boolean
-}> = ({ options, value, onChange, error }) => (
-  <FilterField
-    label={
-      <>
-        Modules
-        {value.length > 0 ? (
-          <VisuallyHidden>, {value.length} selected</VisuallyHidden>
-        ) : null}
-      </>
-    }
-    size="medium"
-    multiple
-    value={value}
-    error={error}
-    errorText="Couldn't load modules. Reload to try again."
-    MenuProps={MODULES_MENU_PROPS}
-    options={options.map((option) => ({
-      value: option.value,
-      label: (
-        <MenuRow>
-          <MenuBox checked={value.includes(option.value)} aria-hidden />
-          {option.label}
-        </MenuRow>
-      ),
-    }))}
-    renderValue={(selected) => {
-      const ids = selected as string[]
-      if (ids.length === 0) return <SelectedValue>All modules</SelectedValue>
-      if (ids.length === 1) {
-        return (
-          <SelectedValue>
-            {options.find((option) => option.value === ids[0])?.label}
-          </SelectedValue>
-        )
-      }
-      return facetLabel("Selected", ids)
-    }}
-    onChange={(event) => {
-      const next = event.target.value
-      onChange(typeof next === "string" ? next.split(",") : (next as string[]))
-    }}
-  />
-)
+  limitRefused: boolean
+  onMenuClose: () => void
+}> = ({ options, value, onChange, error, limitRefused, onMenuClose }) => {
+  const [limitHovered, setLimitHovered] = useState(false)
+  const everySelected = options.length > 0 && value.length === options.length
+  const overLimit = options.length > MAX_GRID_MODULES
+  /** One more course is over the cap, unless it's the last one, which makes every course. */
+  const atLimit =
+    value.length >= MAX_GRID_MODULES && value.length + 1 < options.length
+  return (
+    <ModulesFilter>
+      <FilterField
+        label={
+          <>
+            Courses
+            {value.length > 0 ? (
+              <VisuallyHidden>, {value.length} selected</VisuallyHidden>
+            ) : null}
+          </>
+        }
+        size="medium"
+        multiple
+        value={everySelected ? [ALL_MODULES, ...value] : value}
+        error={error}
+        errorText="Couldn't load courses. Reload to try again."
+        SelectDisplayProps={
+          overLimit ? { "aria-describedby": MODULES_LIMIT_HINT_ID } : undefined
+        }
+        MenuProps={MODULES_MENU_PROPS}
+        onClose={onMenuClose}
+        options={[
+          ...(options.length > 0
+            ? [
+                {
+                  value: ALL_MODULES,
+                  label: (
+                    <MenuRow>
+                      <MenuBox checked={everySelected} aria-hidden />
+                      Select all
+                    </MenuRow>
+                  ),
+                },
+              ]
+            : []),
+          ...options.map((option) => ({
+            value: option.value,
+            disabled: atLimit && !value.includes(option.value),
+            label: (
+              <MenuRow>
+                <MenuBox checked={value.includes(option.value)} aria-hidden />
+                {option.label}
+              </MenuRow>
+            ),
+          })),
+        ]}
+        renderValue={(selected) => {
+          const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
+          if (ids.length === 0)
+            return <SelectedValue>All courses</SelectedValue>
+          if (ids.length === 1) {
+            return (
+              <SelectedValue>
+                {options.find((option) => option.value === ids[0])?.label}
+              </SelectedValue>
+            )
+          }
+          return facetLabel("Selected", ids)
+        }}
+        onChange={(event) => {
+          const raw = event.target.value
+          const next =
+            typeof raw === "string" ? raw.split(",") : (raw as string[])
+          const wantsAll = next.includes(ALL_MODULES)
+          if (wantsAll && !everySelected) {
+            onChange(options.map((option) => option.value))
+          } else if (!wantsAll && everySelected) {
+            onChange([])
+          } else {
+            onChange(next.filter((id) => id !== ALL_MODULES))
+          }
+        }}
+      />
+      {overLimit ? (
+        <LimitInfo>
+          <Tooltip
+            title={modulesLimitText(options.length)}
+            open={limitHovered || limitRefused}
+            onOpen={() => setLimitHovered(true)}
+            onClose={() => setLimitHovered(false)}
+          >
+            <LimitInfoTrigger
+              // eslint-disable-next-line styled-components-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+            >
+              <RiInformationLine aria-hidden="true" />
+              <VisuallyHidden id={MODULES_LIMIT_HINT_ID}>
+                {modulesLimitText(options.length)}
+              </VisuallyHidden>
+            </LimitInfoTrigger>
+          </Tooltip>
+        </LimitInfo>
+      ) : null}
+    </ModulesFilter>
+  )
+}
 
 const CheckboxField = styled.div(({ theme }) => ({
   display: "flex",
@@ -456,6 +551,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   } = useLearnerFilters()
   const [isExporting, setIsExporting] = useState(false)
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
+  const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
     severity: "success" | "error"
@@ -519,20 +615,35 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
   /** Status is per module, so it needs one selected, unless the contract has only one. */
   const statusAvailable = !showModuleFilter || activeGridModules.length > 0
-  const activeStatus = statusAvailable ? statusFilter : ALL
+  /** Not enrolled in any needs every module: with one it matches Not enrolled, and the dashboard tile it opens from counts every module. */
+  const everyModuleSelected =
+    courseOptions.length > 1 &&
+    activeGridModules.length === courseOptions.length
+  const statusOptions = everyModuleSelected
+    ? STATUS_OPTIONS
+    : STATUS_OPTIONS.filter((option) => option.value !== "not_enrolled_in_any")
+  /** On a one-module contract the two match the same learners, so the dashboard tile's link lands on Not enrolled. */
+  const requestedStatus =
+    statusFilter === "not_enrolled_in_any" && courseOptions.length === 1
+      ? "not_enrolled"
+      : statusFilter
+  const statusApplies =
+    statusAvailable &&
+    (requestedStatus !== "not_enrolled_in_any" || everyModuleSelected)
+  const activeStatus = statusApplies ? requestedStatus : ALL
   const completionStatus =
     activeStatus === ALL
       ? undefined
       : STATUS_FILTER_COMPLETION_STATUS[activeStatus]
 
   useEffect(() => {
-    if (coursesQuery.isSuccess && !statusAvailable && statusFilter !== ALL) {
-      setStatusFilter(ALL)
+    if (coursesQuery.isSuccess && statusFilter !== activeStatus) {
+      setStatusFilter(activeStatus)
     }
-  }, [coursesQuery.isSuccess, statusAvailable, statusFilter, setStatusFilter])
+  }, [coursesQuery.isSuccess, statusFilter, activeStatus, setStatusFilter])
 
-  /** The API never matches Not enrolled with needs attention: there's no enrollment to judge. */
-  const needsAttentionAvailable = activeStatus !== "not_enrolled"
+  /** The API never matches either Not enrolled status with needs attention: there's no enrollment to judge. */
+  const needsAttentionAvailable = !NOT_ENROLLED_STATUSES.includes(activeStatus)
   const activeNeedsAttention = needsAttentionAvailable && needsAttentionOnly
 
   useEffect(() => {
@@ -543,7 +654,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
   const handleStatusChange = (value: string) => {
     setStatusAnnouncement(
-      value === "not_enrolled" && needsAttentionOnly
+      NOT_ENROLLED_STATUSES.includes(value) && needsAttentionOnly
         ? `${NEEDS_ATTENTION_LABEL} filter cleared.`
         : "",
     )
@@ -552,15 +663,29 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 
   /**
    * Every module is stored as `ALL_MODULES`, so the URL's 50-module cap can't
-   * drop one. The announcement is emptied on every other change, so a later
-   * reset is announced again. With no status or needs attention, the change
-   * only picks columns, so the grid has no new results to announce and the
-   * page stays.
+   * drop one; a partial selection past the cap is refused instead, such as
+   * unchecking one course after Select all. The announcement is emptied on
+   * every other change, so a later reset is announced again. With no status
+   * or needs attention, the change only picks columns, so the grid has no new
+   * results to announce and the page stays.
    */
   const handleModulesChange = (values: string[]) => {
-    const statusCleared = !values.length && activeStatus !== ALL
+    if (
+      values.length > MAX_GRID_MODULES &&
+      values.length < courseOptions.length
+    ) {
+      setStatusAnnouncement(modulesLimitText(courseOptions.length))
+      setLimitRefused(true)
+      return
+    }
+    setLimitRefused(false)
+    const statusCleared =
+      activeStatus !== ALL &&
+      (!values.length ||
+        (activeStatus === "not_enrolled_in_any" &&
+          values.length < courseOptions.length))
     setStatusAnnouncement(
-      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} modules.`,
+      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
     )
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
@@ -812,7 +937,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
             </Button>
             {coursesFailed ? (
               <VisuallyHidden id={MODULES_FAILED_MESSAGE_ID}>
-                Export needs this contract&apos;s modules, which couldn&apos;t
+                Export needs this contract&apos;s courses, which couldn&apos;t
                 load.
               </VisuallyHidden>
             ) : null}
@@ -897,10 +1022,13 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     value={activeGridModules}
                     onChange={handleModulesChange}
                     error={coursesFailed}
+                    limitRefused={limitRefused}
+                    onMenuClose={() => setLimitRefused(false)}
                   />
                 ) : null}
                 <StatusSelect
                   value={activeStatus}
+                  options={statusOptions}
                   onChange={handleStatusChange}
                   unavailable={
                     statusAvailable
@@ -965,10 +1093,10 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
 }
 
 const ContractLearnersPage: React.FC<ContractLearnersPageProps> = (props) => {
-  const flagsLoaded = useFeatureFlagsLoaded()
+  const flagsSettled = useFeatureFlagsSettled()
   const enabled = useFeatureFlag(FeatureFlags.B2BLearnerAnalytics)
 
-  if (!flagsLoaded) {
+  if (!flagsSettled) {
     return (
       <Page>
         <Stack gap="24px">

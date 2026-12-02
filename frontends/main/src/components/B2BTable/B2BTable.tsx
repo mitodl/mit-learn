@@ -181,6 +181,16 @@ const AriaDisabledButtonWrapper = styled.div(({ theme }) => ({
   },
 }))
 
+const InfoTrigger = styled.span(({ theme }) => ({
+  display: "inline-flex",
+  alignItems: "center",
+  verticalAlign: "middle",
+  marginLeft: "4px",
+  color: theme.custom.colors.silverGrayDark,
+  cursor: "help",
+  "& svg": { width: "16px", height: "16px", marginLeft: "4px" },
+}))
+
 const csvCell = (value: string | null | undefined): string => {
   const text = value ?? ""
   const safeText = /^[=+\-@\t\r\n]/.test(text) ? `'${text}` : text
@@ -198,6 +208,7 @@ export {
   CellText,
   csvCell,
   EmptyTableMessage,
+  InfoTrigger,
   MobileLabel,
   STUB,
   TableBody,

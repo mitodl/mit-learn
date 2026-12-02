@@ -23,7 +23,7 @@ import boto3
 import pypdfium2 as pdfium
 import rapidjson
 import requests
-from defusedxml import ElementTree
+from defusedxml import DefusedXmlException, ElementTree
 from django.conf import settings
 from django.core.files import File
 from django.core.files.storage import default_storage
@@ -727,7 +727,7 @@ def get_title_for_content(
         # Try to extract title from XML
         try:
             title = _title_from_xml(content)
-        except ElementTree.ParseError:
+        except (ElementTree.ParseError, DefusedXmlException):
             msg = f"Error parsing XML for title extraction for xml {olx_path}"
             log.debug(msg)
     elif source_path.endswith(".html"):
@@ -781,6 +781,16 @@ def _build_result(  # noqa: PLR0913, PLR0917
         "url": get_url_from_module_id(key, run, video_srt_metadata),
         **content_dict,
     }
+    # a transcript's language, as its video declares it; a code too long for
+    # the column would fail the row's save, so it is None like a missing one.
+    # Always set: the row is updated from these defaults, so a key left out
+    # would keep the language of an earlier load.
+    language = (video_srt_metadata or {}).get(key, {}).get("language")
+    data["content_language"] = (
+        language
+        if language and len(language) <= get_max_contentfile_length("content_language")
+        else None
+    )
 
     # resolve the title priority: metadata title > extracted title > derived title
     data["title"] = content_dict.get("content_title") or get_title_for_content(
