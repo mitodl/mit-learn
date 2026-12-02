@@ -1,3 +1,4 @@
+import { metrics } from "@opentelemetry/api"
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http"
 import {
   ConsoleMetricExporter,
@@ -6,6 +7,7 @@ import {
   MetricReader,
 } from "@opentelemetry/sdk-metrics"
 import type { MetricData } from "@opentelemetry/sdk-metrics"
+import { PHASE_PRODUCTION_BUILD } from "next/constants"
 import { hostname } from "node:os"
 import v8 from "node:v8"
 import { runInNewContext } from "node:vm"
@@ -14,6 +16,7 @@ import {
   buildMetricExporter,
   buildMetricsResource,
   exportTiming,
+  installRuntimeMetrics,
   registerRuntimeMetrics,
 } from "./runtime-metrics"
 
@@ -218,5 +221,53 @@ describe("exportTiming", () => {
         OTEL_METRIC_EXPORT_TIMEOUT: "-5",
       }),
     ).toEqual({ exportIntervalMillis: 60_000, exportTimeoutMillis: 30_000 })
+  })
+
+  it.each(["60s", "1e4", "10.5", "2147483648"])(
+    "falls back on %s rather than reading a prefix or overflowing setInterval",
+    (value) => {
+      expect(
+        exportTiming({ OTEL_METRIC_EXPORT_INTERVAL: value })
+          .exportIntervalMillis,
+      ).toBe(60_000)
+    },
+  )
+})
+
+describe("installRuntimeMetrics", () => {
+  const originalEnv = process.env
+
+  beforeEach(() => {
+    process.env = { ...originalEnv }
+    delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT
+    delete process.env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+    delete process.env.NEXT_PHASE
+    process.env.OTEL_METRICS_EXPORTER = "console"
+  })
+
+  afterEach(async () => {
+    await globalThis.__NEXT_RUNTIME_METRICS_PROVIDER__?.shutdown()
+    globalThis.__NEXT_RUNTIME_METRICS_PROVIDER__ = undefined
+    metrics.disable()
+    process.env = originalEnv
+  })
+
+  it("does nothing during next build", () => {
+    process.env.NEXT_PHASE = PHASE_PRODUCTION_BUILD
+
+    expect(installRuntimeMetrics()).toBeUndefined()
+  })
+
+  it("does nothing without an exporter", () => {
+    delete process.env.OTEL_METRICS_EXPORTER
+
+    expect(installRuntimeMetrics()).toBeUndefined()
+  })
+
+  it("installs one global provider, however often it is called", () => {
+    const first = installRuntimeMetrics()
+
+    expect(first).toBeInstanceOf(MeterProvider)
+    expect(installRuntimeMetrics()).toBe(first)
   })
 })

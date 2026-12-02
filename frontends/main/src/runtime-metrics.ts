@@ -266,9 +266,20 @@ export function buildMetricsResource(): Resource {
   }).merge(buildResource())
 }
 
+/** The largest delay setInterval honours; anything above it fires every 1ms. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
+/**
+ * A whole number of milliseconds, or `fallback`.
+ *
+ * Strict on purpose: parseInt would read "60s" as 60 and "1e4" as 1, and an
+ * export every few milliseconds from every pod is worse than the default.
+ */
 function parsePositiveInt(value: string | undefined, fallback: number): number {
-  const parsed = Number.parseInt(value ?? "", 10)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+  const trimmed = value?.trim() ?? ""
+  if (!/^\d+$/.test(trimmed)) return fallback
+  const parsed = Number(trimmed)
+  return parsed > 0 && parsed <= MAX_TIMER_MS ? parsed : fallback
 }
 
 /**
