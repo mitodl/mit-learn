@@ -55,11 +55,16 @@ const EpisodeListUl = styled.ul({
   padding: 0,
 })
 
-const ShowMoreContainer = styled("div")({
+const ShowMoreContainer = styled("div")(({ theme }) => ({
   width: "100%",
   display: "flex",
   justifyContent: "center",
-})
+  // The page's 16px gutter, which the full-width phone button would lack.
+  [theme.breakpoints.down("sm")]: {
+    boxSizing: "border-box",
+    padding: "0 16px",
+  },
+}))
 
 const ShowMoreButton = styled(Button, {
   shouldForwardProp: (prop) => prop !== "$shorts",
