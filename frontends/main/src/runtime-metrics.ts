@@ -21,7 +21,8 @@
  *   heap floor is usually response bodies or Buffers held past their request.
  *
  * - Native, invisible to V8. `process.memory.usage` (RSS) minus the heap's
- *   committed size minus `external` is memory that libraries malloc
+ *   committed size, `external` and `ol.v8js.memory.malloced` (V8's own
+ *   malloc, in neither of the others) is memory that libraries malloc
  *   themselves: sharp/libvips (Next's image optimizer), other native addons,
  *   or allocator fragmentation. A rising residual with a flat heap floor is a
  *   native leak, not a JS one.
