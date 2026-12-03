@@ -468,6 +468,58 @@ def test_generate_flashcards_uses_transcript_language_instruction(mocker, settin
     assert non_english_content in prompt_sent
 
 
+def test_generate_summary_language_and_token_limits(mocker, settings):
+    """
+    The summary prompt asks for the transcript's language, the output cap leaves
+    room for reasoning, and the input budget doesn't shrink with the cap.
+    """
+    settings.OPENAI_API_KEY = "test"
+    mock_chat_llm = mocker.patch(
+        "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
+    )
+    mock_chat_llm.return_value.invoke.return_value.content = "summary"
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens", return_value=16384
+    )
+    mock_truncate = mocker.patch(
+        "learning_resources.content_summarizer.truncate_to_tokens",
+        side_effect=lambda text, *_args, **_kwargs: text,
+    )
+
+    ContentSummarizer()._generate_summary(  # noqa: SLF001
+        content="Hola mundo.", llm_model="test-model"
+    )
+
+    prompt_sent, input_budget, _ = mock_truncate.call_args.args
+    assert "in the same language as the transcript" in prompt_sent
+    assert input_budget == 16384 - 1000
+    assert mock_chat_llm.call_args.kwargs["max_tokens"] == 4000
+
+
+def test_generate_flashcards_token_limits(mocker, settings):
+    """The flashcard output cap is raised without shrinking the input budget"""
+    settings.OPENAI_API_KEY = "test"
+    mock_chat_llm = mocker.patch(
+        "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
+    )
+    structured = mock_chat_llm.return_value.with_structured_output.return_value
+    structured.invoke.return_value = {"flashcards": []}
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens", return_value=16384
+    )
+    mock_truncate = mocker.patch(
+        "learning_resources.content_summarizer.truncate_to_tokens",
+        side_effect=lambda text, *_args, **_kwargs: text,
+    )
+
+    ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+        content="content", llm_model="test-model"
+    )
+
+    assert mock_truncate.call_args.args[1] == 16384 - 2048
+    assert mock_chat_llm.call_args.kwargs["max_tokens"] == 8192
+
+
 def test_summarize_single_content_file_with_exception(
     mocker, processable_content_files, settings
 ):

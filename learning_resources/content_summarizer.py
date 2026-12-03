@@ -25,6 +25,15 @@ logger = logging.getLogger(__name__)
 # drop unsupported model params
 litellm.drop_params = True
 
+# Output token caps. Reasoning models spend part of the cap on reasoning before
+# writing anything, so a cap near the visible length can leave nothing.
+SUMMARY_MAX_OUTPUT_TOKENS = 4000
+FLASHCARDS_MAX_OUTPUT_TOKENS = 8192
+# Tokens held back from the input budget for the answer. Kept apart from the
+# caps so raising a cap doesn't shorten the transcript a model is sent.
+SUMMARY_OUTPUT_RESERVE = 1000
+FLASHCARDS_OUTPUT_RESERVE = 2048
+
 
 class Flashcard(TypedDict):
     """Flashcard structure model"""
@@ -246,15 +255,17 @@ class ContentSummarizer:
             - str: Generated summary
         """
         try:
-            max_output_tokens = 1000
             max_input_tokens = get_max_tokens(llm_model)
             summarizer_message = truncate_to_tokens(
-                f"Summarize the key points from this video. Transcript:{content}",
-                max_input_tokens - max_output_tokens,
+                "Summarize the key points from this video, in the same language"
+                f" as the transcript. Transcript:{content}",
+                max_input_tokens - SUMMARY_OUTPUT_RESERVE,
                 llm_model,
             )
             llm = self._get_llm(
-                model=llm_model, temperature=0.3, max_tokens=max_output_tokens
+                model=llm_model,
+                temperature=0.3,
+                max_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
             )
             response = llm.invoke(summarizer_message)
             logger.debug("Generating Summary using model: %s", llm)
@@ -284,10 +295,11 @@ class ContentSummarizer:
             - list[dict[str, str]]: List of flashcards
         """
         try:
-            max_output_tokens = 2048
             max_input_tokens = get_max_tokens(llm_model)
             llm = self._get_llm(
-                model=llm_model, temperature=1, max_tokens=max_output_tokens
+                model=llm_model,
+                temperature=1,
+                max_tokens=FLASHCARDS_MAX_OUTPUT_TOKENS,
             )
             logger.debug("Generating flashcards using model: %s", llm)
             structured_llm = llm.with_structured_output(FlashcardsResponse)
@@ -297,7 +309,7 @@ class ContentSummarizer:
             )
             flashcard_prompt = truncate_to_tokens(
                 flashcard_prompt,
-                max_input_tokens - max_output_tokens,
+                max_input_tokens - FLASHCARDS_OUTPUT_RESERVE,
                 llm_model,
             )
             response = structured_llm.invoke(flashcard_prompt)
