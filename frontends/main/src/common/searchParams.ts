@@ -114,7 +114,7 @@ const SERVER_KEYED_PARAMS = [
   "is_new_user",
   "status",
   "modules",
-  "needs_attention",
+  "show",
 ] as const
 
 type ServerSearchParam = (typeof SERVER_KEYED_PARAMS)[number]
