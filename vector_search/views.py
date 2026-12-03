@@ -842,7 +842,9 @@ class ContentFilesVectorSearchView(QdrantView):
             offset = request_data.data.get("offset", 0)
             collection_name_override = request_data.data.get("collection_name")
             collection_name = CONTENT_FILES_COLLECTION_NAME
-            if collection_name_override:
+            # Syllabus chat names "content_files" explicitly: that means the
+            # configured content-file collection, wherever it is
+            if collection_name_override and collection_name_override != "content_files":
                 collection_name = (
                     f"{settings.QDRANT_BASE_COLLECTION_NAME}.{collection_name_override}"
                 )

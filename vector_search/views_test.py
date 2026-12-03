@@ -429,10 +429,14 @@ def test_content_file_vector_search_filters_custom_collection(
 
 
 @pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("extra_params", [{}, {"collection_name": "content_files"}])
 def test_content_file_vector_search_uses_the_configured_collection(
-    mocker, client, django_user_model
+    mocker, client, django_user_model, extra_params
 ):
-    """Content-file search reads the configured collection through its client"""
+    """
+    Content-file search reads the configured collection through its client,
+    also when the caller names content_files (as syllabus chat does)
+    """
     configured = "platform_content_files"
     mocker.patch("vector_search.views.CONTENT_FILES_COLLECTION_NAME", configured)
     mocker.patch.dict(
@@ -452,7 +456,7 @@ def test_content_file_vector_search_uses_the_configured_collection(
 
     response = client.get(
         reverse("vector_search:v0:vector_content_files_search"),
-        data={"q": "test", "offered_by": ["ocw"]},
+        data={"q": "test", "offered_by": ["ocw"], **extra_params},
     )
 
     assert response.status_code == 200
