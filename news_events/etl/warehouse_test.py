@@ -244,6 +244,28 @@ def test_sync_feed_skips_an_undated_news_item():
     assert list(FeedItem.objects.values_list("guid", flat=True)) == ["b"]
 
 
+def test_sync_feed_drops_undated_rows_before_loading():
+    """A feed of only undated posts is empty, and no item is half-written"""
+    _owned("mitpe_news", FeedType.news.name)
+
+    with pytest.raises(ExtractException, match="no rows in mitpe_news"):
+        _sync("mitpe_news", FeedType.news.name, [news_row("a", publish_date=None)])
+    assert not FeedItem.objects.exists()
+
+
+def test_sync_feed_skips_an_event_with_no_start():
+    """An event row with no start is skipped, as the MIT PE transform skips it"""
+    _owned("ol_events", FeedType.events.name)
+    start = now_in_utc() + timedelta(days=1)
+    rows = [
+        event_row("a", start, event_datetime=None),
+        event_row("b", start),
+    ]
+
+    assert _sync("ol_events", FeedType.events.name, rows) == 1
+    assert list(FeedItem.objects.values_list("guid", flat=True)) == ["b"]
+
+
 @pytest.mark.parametrize(
     ("stored", "kept", "refused"),
     [

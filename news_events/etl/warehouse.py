@@ -180,11 +180,24 @@ def sync_feed(
         return 0
 
     # The loader deletes an event whose start has passed right after loading it
+    # A row with no date fails in load_feed_item after its FeedItem is written,
+    # and the loader then prunes against what loaded, so drop it here, where
+    # the delete limit sees it as missing. The loader would also delete an
+    # event whose start has passed right after loading it.
+    date_column = (
+        "publish_date" if feed_type == FeedType.news.name else "event_datetime"
+    )
+    undated = [row["guid"] for row in rows if not row[date_column]]
+    if undated:
+        log.warning("Skipping %s rows with no %s: %s", feed_name, date_column, undated)
     rows = [
         row
         for row in rows
-        if feed_type == FeedType.news.name
-        or utc_timestamp(row["event_datetime"]) >= now_in_utc()
+        if row[date_column]
+        and (
+            feed_type == FeedType.news.name
+            or utc_timestamp(row["event_datetime"]) >= now_in_utc()
+        )
     ]
     if feed_type == FeedType.news.name:
         refuse_empty(**{feed_name: rows})
