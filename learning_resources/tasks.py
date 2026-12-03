@@ -111,6 +111,13 @@ from main.celery import app
 from main.constants import ISOFORMAT
 from main.decorators import cooldown_task
 from main.utils import chunks, now_in_utc, run_on_worker_loop
+from news_events.etl import warehouse as news_warehouse
+from news_events.tasks import (
+    SyncMediumMITNewsTask,
+    SyncMITPEEventsTask,
+    SyncMITPENewsTask,
+    SyncOLEventsTask,
+)
 
 log = logging.getLogger(__name__)
 
@@ -2101,7 +2108,7 @@ class SyncOCWCoursesTask(BaseWarehouseETLTask):
 SyncOCWCoursesTask = app.register_task(SyncOCWCoursesTask())
 
 
-# The catalog syncs, each with the views whose rebuild reruns it, in the order a
+# The warehouse syncs, each with the views whose rebuild reruns it, in the order a
 # batch naming several queues them: programs look their courses up, so a
 # source's programs follow its courses. A program's course view reruns it too:
 # the xPRO programs sync drops a course Learn doesn't have yet, so a course
@@ -2131,6 +2138,11 @@ WAREHOUSE_VIEW_SYNCS = (
             "integrations__learn__mitxonline_courses",
         },
     ),
+    # One sync per feed, each reading its own rows of the feed view
+    (SyncMediumMITNewsTask, {news_warehouse.NEWS_VIEW}),
+    (SyncMITPENewsTask, {news_warehouse.NEWS_VIEW}),
+    (SyncOLEventsTask, {news_warehouse.EVENTS_VIEW}),
+    (SyncMITPEEventsTask, {news_warehouse.EVENTS_VIEW}),
 )
 
 
