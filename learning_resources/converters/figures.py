@@ -137,6 +137,7 @@ class Figure:
     def to_dict(self) -> dict:
         data = asdict(self)
         data["path"] = str(self.path) if self.path else None
+        data["side_by_side"] = self.side_by_side
         return data
 
 
@@ -235,7 +236,8 @@ def page_space(page: pdfium.PdfPage) -> Callable[[list[float]], list[float] | No
     cropped to 90 0 702 792); without the shift every box would sit that far
     off the rendered page and the parser's text boxes.
     """
-    left, bottom, _, _ = page.get_cropbox()
+    # the visible page (crop box, inherited or not, within the media box)
+    left, bottom, _, _ = page.get_bbox()
     width, height = page.get_width(), page.get_height()
     rotation = page.get_rotation()
 

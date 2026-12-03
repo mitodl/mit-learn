@@ -661,6 +661,38 @@ def test_matching_part(box, expected):
     assert matching_part(box, parts) == expected
 
 
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        # a graphic takes the side-by-side part it stands for
+        (GRAPHIC, [80, 100, 191, 370]),
+        # a region keeps its whole layout crop
+        (REGION, [96, 100, 190, 370]),
+    ],
+)
+def test_new_figure_matches_parts_only_for_graphics(mocker, no_pdf, kind, expected):
+    """Only a new graphic, not a region, is replaced by a side-by-side part"""
+    converter = OpenDataLoaderLLMConverter(Path("test.pdf"))
+    converter.figures = [
+        Figure(
+            "p1_1",
+            1,
+            [80, 100, 495, 370],
+            None,
+            612,
+            792,
+            parts=[[80, 100, 191, 370], [231, 240, 495, 330]],
+        )
+    ]
+    converter._page_renderer = mocker.Mock(  # noqa: SLF001
+        scale=1,
+        **{"get_page_image.return_value": Image.new("RGB", (612, 792), "white")},
+    )
+    box = f"{96 / 612},{(792 - 370) / 792},{190 / 612},{(792 - 100) / 792}"
+    figure = converter._new_figure(1, "a drawing", box, kind=kind)  # noqa: SLF001
+    assert figure.bounding_box == pytest.approx(expected)
+
+
 def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):
     """The render is the crop box, so a figure's box crops the figure itself"""
     path = _cropped_pdf(tmp_path)

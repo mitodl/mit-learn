@@ -511,10 +511,12 @@ class OpenDataLoaderLLMConverter:
             right / scale,
             page_height - top / scale,
         ]
-        # one of several items side by side that the PDF found: its own box,
-        # with its labels, is exact where the OCR's position is approximate
-        parts = [part for f in page_figures for part in f.parts]
-        bounding_box = matching_part(bounding_box, parts) or bounding_box
+        if kind == GRAPHIC:
+            # one of several items side by side that the PDF found: its own box,
+            # with its labels, is exact where the OCR's position is approximate.
+            # A region keeps its whole layout crop.
+            parts = [part for f in page_figures for part in f.parts]
+            bounding_box = matching_part(bounding_box, parts) or bounding_box
         figure = Figure(
             f"p{page_num}_{max(existing, default=0) + 1}",
             page_num,
