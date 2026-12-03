@@ -10,20 +10,6 @@ import { constructSitemapIndex, type SitemapIndexEntry } from "../sitemaps/util"
 const PAGE_SIZE = 1_000
 
 /**
- * Sitemap index listing the sitemap of every published OCW course, served at
- * /sitemap-index-courses-o.xml.
- *
- * Hugo builds each course's sitemap.xml and Fastly serves /courses/o/ straight
- * from the OCW course bucket, so this route only lists them. It has to stay at
- * the site root: crawlers only accept sitemaps in the same directory as their
- * index or below it, so neither /sitemaps/ nor /courses/o/ (not served by
- * NextJS) can hold it.
- *
- * Built from Learn's OCW course data, which Studio's publish and unpublish
- * webhooks keep current, so it lists the courses that search shows. A course
- * missing here is missing from search too, which is an ETL problem.
- */
-/**
  * Every published OCW course. Throws if any page fails: a short index would
  * tell crawlers the missing courses' sitemaps are gone, while an error lets the
  * CDN keep serving its last good copy (stale-if-error).
@@ -66,6 +52,20 @@ const courseSlug = (url: string): string | null => {
   return COURSE_PATH.exec(pathname)?.[1] ?? null
 }
 
+/**
+ * Sitemap index listing the sitemap of every published OCW course, served at
+ * /sitemap-index-courses-o.xml.
+ *
+ * Hugo builds each course's sitemap.xml and Fastly serves /courses/o/ straight
+ * from the OCW course bucket, so this route only lists them. It has to stay at
+ * the site root: crawlers only accept sitemaps in the same directory as their
+ * index or below it, so neither /sitemaps/ nor /courses/o/ (not served by
+ * NextJS) can hold it.
+ *
+ * Built from Learn's OCW course data, which Studio's publish and unpublish
+ * webhooks keep current, so it lists the courses that search shows. A course
+ * missing here is missing from search too, which is an ETL problem.
+ */
 export const GET = constructSitemapIndex(async () => {
   // Read at request time so this works in the standalone Docker image where
   // NEXT_PUBLIC_ORIGIN is injected by Kubernetes, not baked at build time.
