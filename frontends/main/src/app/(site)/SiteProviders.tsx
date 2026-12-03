@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect } from "react"
+import React, { Suspense, useEffect } from "react"
 import ConfiguredPostHogProvider from "@/page-components/ConfiguredPostHogProvider/ConfiguredPostHogProvider"
 import { analytics } from "@/common/analytics"
 import HubspotIdentifier from "@/page-components/HubspotIdentifier/HubspotIdentifier"
@@ -50,7 +50,9 @@ export default function SiteProviders({
     <ConfiguredPostHogProvider>
       <AnalyticsTracker />
       <HubspotIdentifier />
-      <HubspotPageTracker />
+      <Suspense fallback={null}>
+        <HubspotPageTracker />
+      </Suspense>
       {children}
     </ConfiguredPostHogProvider>
   )

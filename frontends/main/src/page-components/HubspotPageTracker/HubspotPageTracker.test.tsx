@@ -3,8 +3,10 @@ import { act, render } from "@testing-library/react"
 import { HubspotPageTracker } from "./HubspotPageTracker"
 
 let mockPathname = "/a"
+let mockSearch = ""
 jest.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
+  useSearchParams: () => new URLSearchParams(mockSearch),
 }))
 
 describe("HubspotPageTracker", () => {
@@ -12,6 +14,7 @@ describe("HubspotPageTracker", () => {
     jest.useFakeTimers()
     window._hsq = []
     mockPathname = "/a"
+    mockSearch = ""
     process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID = "12345"
   })
 
@@ -33,6 +36,22 @@ describe("HubspotPageTracker", () => {
     rerender(<HubspotPageTracker />)
     act(() => jest.runAllTimers())
     expect(window._hsq).toEqual([["setPath", "/b"], ["trackPageView"]])
+  })
+
+  test("tracks a page param change on the same path", () => {
+    const { rerender } = render(<HubspotPageTracker />)
+    mockSearch = "page=2"
+    rerender(<HubspotPageTracker />)
+    act(() => jest.runAllTimers())
+    expect(window._hsq).toEqual([["setPath", "/a?page=2"], ["trackPageView"]])
+  })
+
+  test("ignores other query param changes", () => {
+    const { rerender } = render(<HubspotPageTracker />)
+    mockSearch = "q=physics"
+    rerender(<HubspotPageTracker />)
+    act(() => jest.runAllTimers())
+    expect(window._hsq).toEqual([])
   })
 
   test("does nothing without a portal id", () => {
