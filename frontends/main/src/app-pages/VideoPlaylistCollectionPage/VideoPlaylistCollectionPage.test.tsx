@@ -351,7 +351,7 @@ describe("VideoPage", () => {
       ).toBe(false)
     })
 
-    test("loads the featured thumbnails eagerly, the pick's first, and the grid's lazily", async () => {
+    test("loads the pick's thumbnail eagerly and first, and the rest lazily", async () => {
       const playlist = makePlaylist()
       const shorts = makeShorts(7)
       setupApis({ playlistId: playlist.id, videos: shorts, playlist })
@@ -366,11 +366,12 @@ describe("VideoPage", () => {
         ...featured.querySelectorAll("img"),
         ...grid.querySelectorAll("img"),
       ]
-      // The pick, the four rows, then the rows' phone cards (below the first
-      // screen there) and the grid's two.
+      // The pick, then the four rows and their phone cards (each hidden at
+      // the other sizes, so lazy keeps the hidden ones from loading) and the
+      // grid's two.
       expect(images.map((img) => img.getAttribute("loading"))).toEqual([
-        ...Array(5).fill("eager"),
-        ...Array(6).fill("lazy"),
+        "eager",
+        ...Array(10).fill("lazy"),
       ])
       expect(images.map((img) => img.getAttribute("fetchpriority"))).toEqual([
         "high",

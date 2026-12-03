@@ -91,7 +91,10 @@ const ShortRow: React.FC<ShortRowProps> = ({
       aria-current={current ? "page" : undefined}
     >
       <Thumbnail aria-hidden>
-        <ShortImage video={video} sizes="64px" eager />
+        {/* Lazy: on phones, the featured panel hides its rows (for cards),
+            and a hidden lazy image isn't fetched. On wider screens they're on
+            the first screen, so they still load straight away. */}
+        <ShortImage video={video} sizes="64px" />
         <ShortPlayIcon className="short-play-icon" />
       </Thumbnail>
       <Text>

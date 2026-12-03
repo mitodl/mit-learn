@@ -185,7 +185,7 @@ const ShortCards: React.FC<ShortCardsProps & { className?: string }> = ({
 /** On a playlist page's phone layout, cards get 12px titles. */
 const ListingShortCards = styled(ShortCards)(({ theme }) => ({
   [theme.breakpoints.down("sm")]: {
-    columnGap: "32px",
+    columnGap: "16px",
     ".short-title": { ...theme.typography.subtitle3 },
   },
 }))
