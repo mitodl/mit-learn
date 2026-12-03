@@ -754,6 +754,7 @@ describe("ContractLearnersPage", () => {
           completion_status: "in_progress",
           content_progress: 0.4,
           last_active_on: "2026-09-30",
+          is_inactive: true,
           days_active: 5,
           videos_watched: 7,
           problems_attempted: 0,
@@ -784,7 +785,10 @@ describe("ContractLearnersPage", () => {
         within(dialog).getByRole("region", { name: "Courses" }),
       ).getAllByRole("listitem")
       expect(modules[0]).toHaveTextContent("Completed 100%")
-      expect(modules[1]).toHaveTextContent("In progress 40%")
+      expect(modules[0]).not.toHaveTextContent("inactive")
+      expect(modules[1]).toHaveTextContent(
+        "In progress 40%, inactive 30+ days, last active Sep 30, 2026",
+      )
       expect(statValue(modules[1], "Days active")).toHaveTextContent("5")
       expect(statValue(modules[1], "Videos watched")).toHaveTextContent("7")
       expect(
