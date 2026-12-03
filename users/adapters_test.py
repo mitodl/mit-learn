@@ -133,10 +133,61 @@ def test_scim_patch_replace_full_name(scim_client, full_name, expected):
 
 
 @pytest.mark.django_db
+@pytest.mark.skip_nplusone_check  # django_scim's PATCH looks the user up repeatedly
+@pytest.mark.parametrize(
+    "operation",
+    [
+        {"op": "replace", "path": "userName", "value": None},
+        # Keycloak's shape: no path, and the value a JSON string
+        {"op": "replace", "value": json.dumps({"userName": None})},
+    ],
+    ids=["spec", "keycloak"],
+)
+def test_scim_patch_null_username_keeps_the_username(scim_client, operation):
+    """
+    A PATCH replacing userName with null keeps the stored username (NOT NULL)
+    instead of failing the save
+    """
+    user = UserFactory.create(username="kept")
+
+    response = scim_client.patch(
+        reverse("scim:root") + f"Users/{user.id}",
+        data=json.dumps(
+            {
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [operation],
+            }
+        ),
+        content_type="application/scim+json",
+    )
+
+    assert response.status_code == 200
+    user.refresh_from_db()
+    assert user.username == "kept"
+
+
+@pytest.mark.django_db
+@pytest.mark.skip_nplusone_check  # django_scim's PUT looks the user up repeatedly
+def test_scim_put_duplicate_username_conflicts_without_db_detail(scim_client):
+    """A PUT taking another user's userName is a 409 that leaves out the database error"""
+    taken = UserFactory.create(username="taken")
+    user = UserFactory.create()
+
+    response = scim_client.put(
+        reverse("scim:root") + f"Users/{user.id}",
+        data=json.dumps(_scim_user(userName=taken.username)),
+        content_type="application/scim+json",
+    )
+
+    assert response.status_code == 409
+    assert "DETAIL" not in response.content.decode()
+
+
+@pytest.mark.django_db
 def test_null_username_replace_keeps_the_username():
     """
-    scim-for-keycloak sends a removed userName as a replace with null; username
-    is NOT NULL, so the stored value stays instead of the save failing
+    The adapter's replace of userName with null keeps the stored username
+    (NOT NULL) instead of failing the save
     """
     user = UserFactory.create(username="kept")
     adapter = LearnUserAdapter(user)
