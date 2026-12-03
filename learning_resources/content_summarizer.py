@@ -14,6 +14,7 @@ from learning_resources.exceptions import (
     SummaryGenerationError,
 )
 from learning_resources.models import (
+    ASSESSMENT_Q,
     ContentFile,
     ContentSummarizerConfiguration,
 )
@@ -54,6 +55,10 @@ class ContentSummarizer:
 
         if not content_file.content:
             # Summarizer needs content to process, if there is no content then skip
+            return False
+
+        if content_file.is_assessment:
+            # Assessments are kept out of summaries
             return False
 
         platform = (
@@ -98,7 +103,7 @@ class ContentSummarizer:
         for summarizer_configuration in summarizer_configurations:
             unprocessed_content = ContentFile.objects.exclude(
                 Q(content__isnull=True) | Q(content="")
-            )
+            ).exclude(ASSESSMENT_Q)
             # The content file platform and configuration platform should match
             unprocessed_content = unprocessed_content.filter(
                 run__learning_resource__platform=summarizer_configuration.platform
