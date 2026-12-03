@@ -504,7 +504,7 @@ def test_generate_flashcards_token_limits(mocker, settings):
         "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
     )
     structured = mock_chat_llm.return_value.with_structured_output.return_value
-    structured.invoke.return_value = {"flashcards": []}
+    structured.invoke.return_value = {"flashcards": [{"question": "Q", "answer": "A"}]}
     mocker.patch(
         "learning_resources.content_summarizer.get_max_tokens", return_value=16384
     )
@@ -519,6 +519,101 @@ def test_generate_flashcards_token_limits(mocker, settings):
 
     assert mock_truncate.call_args.args[1] == 16384 - 2048
     assert mock_chat_llm.call_args.kwargs["max_tokens"] == 8192
+
+
+def test_output_caps_clamped_to_model_limit(mocker, settings):
+    """A model with a smaller output limit than a cap is asked for its limit"""
+    settings.OPENAI_API_KEY = "test"
+    mock_chat_llm = mocker.patch(
+        "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
+    )
+    mock_chat_llm.return_value.invoke.return_value.content = "summary"
+    structured = mock_chat_llm.return_value.with_structured_output.return_value
+    structured.invoke.return_value = {"flashcards": [{"question": "Q", "answer": "A"}]}
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens", return_value=3000
+    )
+    mocker.patch(
+        "learning_resources.content_summarizer.truncate_to_tokens",
+        side_effect=lambda text, *_args, **_kwargs: text,
+    )
+    summarizer = ContentSummarizer()
+
+    summarizer._generate_summary(content="content", llm_model="small")  # noqa: SLF001
+    assert mock_chat_llm.call_args.kwargs["max_tokens"] == 3000
+    summarizer._generate_flashcards(content="content", llm_model="small")  # noqa: SLF001
+    assert mock_chat_llm.call_args.kwargs["max_tokens"] == 3000
+
+
+@pytest.mark.parametrize("content", ["", "  \n "])
+def test_generate_summary_empty_response_raises(mocker, settings, content):
+    """A blank summary, e.g. a reasoning model that spent its cap, is an error"""
+    settings.OPENAI_API_KEY = "test"
+    mock_chat_llm = mocker.patch(
+        "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
+    )
+    mock_chat_llm.return_value.invoke.return_value.content = content
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens", return_value=16384
+    )
+    mocker.patch(
+        "learning_resources.content_summarizer.truncate_to_tokens",
+        side_effect=lambda text, *_args, **_kwargs: text,
+    )
+
+    with pytest.raises(SummaryGenerationError):
+        ContentSummarizer()._generate_summary(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+
+
+@pytest.mark.parametrize("response", [None, {}, {"flashcards": []}])
+def test_generate_flashcards_empty_response_raises(mocker, settings, response):
+    """A response with no flashcards is an error, not an empty list to save"""
+    settings.OPENAI_API_KEY = "test"
+    mock_chat_llm = mocker.patch(
+        "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
+    )
+    structured = mock_chat_llm.return_value.with_structured_output.return_value
+    structured.invoke.return_value = response
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens", return_value=16384
+    )
+    mocker.patch(
+        "learning_resources.content_summarizer.truncate_to_tokens",
+        side_effect=lambda text, *_args, **_kwargs: text,
+    )
+
+    with pytest.raises(FlashcardsGenerationError):
+        ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+
+
+def test_overwrite_with_empty_output_keeps_existing(
+    mocker, settings, processable_content_files
+):
+    """An overwrite run whose model returns nothing keeps the saved summary and cards"""
+    settings.OPENAI_API_KEY = "test"
+    mock_chat_llm = mocker.patch(
+        "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
+    )
+    mock_chat_llm.return_value.invoke.return_value.content = "new summary"
+    structured = mock_chat_llm.return_value.with_structured_output.return_value
+    structured.invoke.return_value = {"flashcards": []}
+    content_file = processable_content_files[0]
+    content_file.summary = "old summary"
+    content_file.flashcards = [{"question": "old Q", "answer": "old A"}]
+    content_file.save()
+
+    status = ContentSummarizer().summarize_single_content_file(
+        content_file.id, overwrite=True
+    )
+
+    content_file.refresh_from_db()
+    assert "failed" in status.lower()
+    assert content_file.summary == "old summary"
+    assert content_file.flashcards == [{"question": "old Q", "answer": "old A"}]
 
 
 def test_summarize_single_content_file_with_exception(

@@ -263,21 +263,26 @@ class ContentSummarizer:
             - str: Generated summary
         """
         try:
-            max_input_tokens = get_max_tokens(llm_model)
+            # litellm's get_max_tokens is the model's output limit
+            model_max_tokens = get_max_tokens(llm_model)
             summarizer_message = truncate_to_tokens(
                 SUMMARY_PROMPT.format(content=content),
-                max_input_tokens - SUMMARY_OUTPUT_RESERVE,
+                model_max_tokens - SUMMARY_OUTPUT_RESERVE,
                 llm_model,
             )
             llm = self._get_llm(
                 model=llm_model,
                 temperature=0.3,
-                max_tokens=SUMMARY_MAX_OUTPUT_TOKENS,
+                max_tokens=min(SUMMARY_MAX_OUTPUT_TOKENS, model_max_tokens),
             )
             response = llm.invoke(summarizer_message)
             logger.debug("Generating Summary using model: %s", llm)
             generated_summary = response.content
             logger.debug("Generated summary: %s", generated_summary)
+            if not (generated_summary or "").strip():
+                # e.g. a reasoning model that spent the whole cap reasoning
+                msg = "The model returned an empty summary"
+                raise ValueError(msg)  # noqa: TRY301
 
         except Exception as exc:
             # We do not want to raise the exception as is, we will log the exception and
@@ -302,11 +307,12 @@ class ContentSummarizer:
             - list[dict[str, str]]: List of flashcards
         """
         try:
-            max_input_tokens = get_max_tokens(llm_model)
+            # litellm's get_max_tokens is the model's output limit
+            model_max_tokens = get_max_tokens(llm_model)
             llm = self._get_llm(
                 model=llm_model,
                 temperature=1,
-                max_tokens=FLASHCARDS_MAX_OUTPUT_TOKENS,
+                max_tokens=min(FLASHCARDS_MAX_OUTPUT_TOKENS, model_max_tokens),
             )
             logger.debug("Generating flashcards using model: %s", llm)
             structured_llm = llm.with_structured_output(FlashcardsResponse)
@@ -316,15 +322,17 @@ class ContentSummarizer:
             )
             flashcard_prompt = truncate_to_tokens(
                 flashcard_prompt,
-                max_input_tokens - FLASHCARDS_OUTPUT_RESERVE,
+                model_max_tokens - FLASHCARDS_OUTPUT_RESERVE,
                 llm_model,
             )
             response = structured_llm.invoke(flashcard_prompt)
-            if response:
-                generated_flashcards = response.get("flashcards", [])
-                logger.debug("Generated flashcards: %s", generated_flashcards)
-            else:
-                return []
+            generated_flashcards = (response or {}).get("flashcards") or []
+            logger.debug("Generated flashcards: %s", generated_flashcards)
+            if not generated_flashcards:
+                # Raising rolls back the file's save, so an overwrite run keeps
+                # the flashcards it already has
+                msg = "The model returned no flashcards"
+                raise ValueError(msg)  # noqa: TRY301
         except Exception as exc:
             # We do not want to raise the exception as is, we will log the exception and
             # raise FlashcardsGenerationError that will be used to make further
