@@ -8,6 +8,7 @@ import {
   testimonials,
 } from "api/test-utils/factories"
 import {
+  fireEvent,
   renderWithProviders,
   screen,
   user,
@@ -448,6 +449,11 @@ describe("Home Page Carousel", () => {
         .filter((url) => url.pathname === featuredPath)
         .map((url) => url.searchParams)
 
+    await waitFor(() => expect(featuredParams()).toHaveLength(1))
+    const [featured] = await screen.findAllByRole("tablist")
+    for (const tab of within(featured).getAllByRole("tab").slice(1)) {
+      fireEvent.click(tab)
+    }
     await waitFor(() => expect(featuredParams()).toHaveLength(4))
     const params = featuredParams()
     for (const p of params) {
