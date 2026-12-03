@@ -17,8 +17,9 @@ from django.db.models import (
     OuterRef,
     Prefetch,
     Q,
+    Subquery,
 )
-from django.db.models.functions import Lower
+from django.db.models.functions import Coalesce, Lower
 from django.utils import timezone
 
 from learning_resources import constants
@@ -1389,12 +1390,36 @@ class ContentFile(TimestampedModel):
         ]
 
 
+class UnitQuerySet(TimestampedModelQuerySet):
+    """QuerySet for Unit"""
+
+    def with_content_file_count(self):
+        """
+        Annotate content_file_count with the number of content files in each
+        unit. A subquery, so a page of units counts only its own rows.
+        """
+        counts = (
+            UnitContentFile.objects.filter(unit=OuterRef("pk"))
+            .order_by()
+            .values("unit")
+            .annotate(count=Count("pk"))
+            .values("count")
+        )
+        return self.annotate(
+            content_file_count=Coalesce(
+                Subquery(counts, output_field=models.IntegerField()), 0
+            )
+        )
+
+
 class Unit(TimestampedModel):
     """
     A group of a run's content files: an ordered step from the course structure
     (edX sequential, OCW week or lecture), the course-wide context, or an
     unordered bin of leftover files.
     """
+
+    objects = UnitQuerySet.as_manager()
 
     class Kind(models.TextChoices):
         # an ordered step derived from the course structure
@@ -1424,6 +1449,10 @@ class Unit(TimestampedModel):
             models.UniqueConstraint(
                 fields=["run", "external_id"], name="unique_unit_per_run"
             )
+        ]
+        # the units API lists units in this order
+        indexes = [
+            models.Index(fields=["run", "position", "id"], name="unit_run_position_idx")
         ]
 
     def __str__(self):
@@ -1579,6 +1608,152 @@ class ClaimExtraction(TimestampedModel):
 
     def __str__(self):
         return f"{self.level} {self.extractor_version} {self.key[:12]}"
+
+
+class RunProfile(TimestampedModel):
+    """
+    The published profile of a resource's best run, loaded from its claim
+    extractions for querying.
+
+    It copies everything it shows, so it outlives the extractions it was
+    loaded from, which are replaced and deleted as claims are regenerated.
+    """
+
+    class Status(models.TextChoices):
+        BUILDING = "building", "Building"
+        READY = "ready", "Ready"
+        # a rebuild of an out-of-date profile failed: it keeps its last claims
+        # until a rebuild succeeds
+        STALE = "stale", "Stale"
+        FAILED = "failed", "Failed"
+
+    run = models.ForeignKey(
+        LearningResourceRun, related_name="profiles", on_delete=models.CASCADE
+    )
+    # the run-level extraction the profile was loaded from
+    run_extraction = models.ForeignKey(
+        ClaimExtraction,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="profiles",
+    )
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.BUILDING
+    )
+    # counts of the rows that deleting or unpublishing content files or units
+    # can invalidate, as of the build; a mismatch means it must be rebuilt
+    invalidation_counts = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["run"], name="unique_profile_per_run")
+        ]
+
+    def __str__(self):
+        return f"RunProfile for {self.run_id}: {self.status}"
+
+
+class ProfileClaim(models.Model):
+    """
+    One claim of a run profile: a unit's claim, a context claim, or an item of
+    the run extraction (its summary, an audience, main topic, learning outcome,
+    inferred preparation or coverage limitation), which cites the unit and
+    context claims it rests on
+    """
+
+    class Level(models.TextChoices):
+        UNIT = "unit", "Unit"
+        RUN = "run", "Run"
+
+    class Kind(models.TextChoices):
+        CONCEPT = "concept", "Concept"
+        SKILL = "skill", "Skill"
+        ASSUMED = "assumed", "Assumed knowledge"
+        ASSESSMENT = "assessment", "Assessment expectation"
+        # the context unit's claims
+        CONTEXT = "context", "Context"
+        # the run extraction's items
+        SUMMARY = "summary", "Summary"
+        AUDIENCE = "audience", "Audience"
+        TOPIC = "topic", "Main topic"
+        OUTCOME = "outcome", "Learning outcome"
+        PREPARATION = "preparation", "Inferred preparation"
+        LIMITATION = "limitation", "Coverage limitation"
+
+    profile = models.ForeignKey(
+        RunProfile, related_name="claims", on_delete=models.CASCADE
+    )
+    # stable across rebuilds while the extraction and unit are unchanged:
+    # "u:91be07aa13cd:4211:a4" (extraction key, unit id, claim id), or
+    # "r:91be07aa13cd:summary:0" for a run claim
+    uid = models.CharField(max_length=64)
+    # the id the run step cites it by: "U03:a4", "ctx:prereq:0"; run claims
+    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0"
+    display_id = models.CharField(max_length=32)
+    level = models.CharField(max_length=16, choices=Level.choices)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    label = models.CharField(max_length=512)
+    description = models.TextField()
+    unit = models.ForeignKey(
+        Unit,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="profile_claims",
+    )
+    # the extraction the claim was loaded from
+    extraction = models.ForeignKey(
+        ClaimExtraction,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="profile_claims",
+    )
+    # run claim -> the unit and context claims it rests on
+    cited_claims = models.ManyToManyField(
+        "self", symmetrical=False, blank=True, related_name="cited_by"
+    )
+    # run claim -> the units it names: a topic's units, where a preparation
+    # item is first needed and taught, a unit a limitation cites
+    cited_units = models.ManyToManyField(
+        Unit, related_name="citing_profile_claims", blank=True
+    )
+    # kind-specific fields (teaching_status, how_used, tests_concept_labels, ...)
+    data = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "uid"], name="unique_claim_uid_per_profile"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.display_id} [{self.kind}] {self.label}"
+
+
+class ClaimEvidence(models.Model):
+    """A passage of a content file quoted as evidence for a claim"""
+
+    claim = models.ForeignKey(
+        ProfileClaim, related_name="evidence", on_delete=models.CASCADE
+    )
+    content_file = models.ForeignKey(
+        ContentFile, related_name="claim_evidence", on_delete=models.CASCADE
+    )
+    # the content version the span refers to
+    content_checksum = models.CharField(max_length=32, blank=True)
+    passage = models.TextField()
+    # [hh:mm:ss], p.N, or section heading
+    locator = models.CharField(max_length=64, blank=True)
+    # exact | fuzzy | unverified | unknown_source, see profiles.verification
+    verified = models.CharField(max_length=16)
+    span_start = models.PositiveIntegerField(null=True, blank=True)
+    span_end = models.PositiveIntegerField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.claim_id} <- {self.content_file_id}: {self.passage[:40]}"
 
 
 class UserList(TimestampedModel):
@@ -1800,6 +1975,70 @@ class Video(LearningResourceDetailModel):
 
     def __str__(self):
         return f"Video: {self.id} - {self.learning_resource.readable_id}"
+
+
+class PracticeProblemQuerySet(LearningResourceDetailQuerySet):
+    """QuerySet for PracticeProblem"""
+
+    def for_serialization(self):
+        """Return queryset for serialization"""
+        return self.select_related("content_file__run__learning_resource")
+
+
+class PracticeProblem(LearningResourceDetailModel):
+    """
+    A problem read from a converted PDF (a problem set or exam), shown as its
+    own "Practice & Assignment" learning material
+    """
+
+    objects = PracticeProblemQuerySet.as_manager()
+
+    learning_resource = models.OneToOneField(
+        LearningResource,
+        related_name="practice_problem",
+        on_delete=models.CASCADE,
+    )
+    content_file = models.ForeignKey(
+        "ContentFile",
+        related_name="practice_problems",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        help_text="The PDF the problem was read from",
+    )
+    node_id = models.CharField(
+        max_length=64, help_text="The problem's node in the PDF's structure"
+    )
+    number = models.CharField(max_length=64, blank=True, default="")
+    document_title = models.CharField(
+        max_length=256,
+        blank=True,
+        default="",
+        help_text="The title of the PDF the problem is from",
+    )
+    statement = models.TextField(
+        blank=True, default="", help_text="The problem's stem as markdown"
+    )
+    context = models.TextField(
+        blank=True,
+        default="",
+        help_text=(
+            "Material outside the problem that it cites (shared setup, "
+            "constants, an earlier problem) as markdown"
+        ),
+    )
+    parts = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Its parts, as [{"label": "a", "body": markdown}]',
+    )
+    solution = models.TextField(blank=True, default="")
+    pages = ArrayField(models.PositiveIntegerField(), default=list, blank=True)
+    topics = ArrayField(models.CharField(max_length=256), default=list, blank=True)
+    points = models.CharField(max_length=64, blank=True, default="")
+
+    def __str__(self):
+        return f"Practice problem: {self.id} - {self.learning_resource.readable_id}"
 
 
 class VideoPlaylistQuerySet(LearningResourceDetailQuerySet):

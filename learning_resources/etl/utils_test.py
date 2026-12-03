@@ -29,6 +29,7 @@ from learning_resources.etl.olx_test import (
     _dated_olx,
     _reference_olx,
     _start,
+    _video_olx,
     _write_html,
     _write_olx,
 )
@@ -41,9 +42,11 @@ from learning_resources.etl.utils import (
 from learning_resources.factories import (
     ContentFileFactory,
     LearningResourceFactory,
+    LearningResourceImageFactory,
     LearningResourceOfferorFactory,
     LearningResourceRunFactory,
     LearningResourceTopicFactory,
+    PracticeProblemFactory,
     TutorProblemFileFactory,
 )
 
@@ -290,6 +293,7 @@ def test_transform_content_files(  # noqa: PLR0913
                 "source_path": f"root/{folder}/uuid{file_extension}",
                 "edx_module_id": edx_module_id,
                 "url": test_url,
+                "content_language": None,
             }
         ]
     else:
@@ -950,6 +954,14 @@ def test_process_olx_path_encrypted_pdf(mocker, settings, tmp_path):
             "XML Title",
         ),
         (
+            '<!DOCTYPE video [<!ENTITY e "x">]><video display_name="T">&e;</video>',
+            "video/my-video.xml",
+            "block-v1:mit+course+type@video+block@my-video",
+            None,
+            None,
+            "My Video",
+        ),
+        (
             "<html><body>Content</body></html>",
             "html/doc.html",
             "block-v1:mit+course+type@html+block@doc",
@@ -1239,7 +1251,19 @@ def test_delete_unlinked_figure_versions(figure_storage):
     """Only other versions no saved row links to are deleted"""
     folders = {
         name: figure_storage / f"figures/file/{name}"
-        for name in ("new", "linked", "tutor", "unlinked")
+        for name in (
+            "new",
+            "linked",
+            "tutor",
+            "statement",
+            "context",
+            "solution",
+            "parts",
+            "image",
+            "unpublished",
+            "unpublished_image",
+            "unlinked",
+        )
     }
     for folder in folders.values():
         folder.mkdir(parents=True)
@@ -1251,11 +1275,51 @@ def test_delete_unlinked_figure_versions(figure_storage):
         run=LearningResourceRunFactory.create(),
         content="![a](https://cdn.test/figures/file/tutor/p1_1.png)",
     )
+    # promoted problems still on an older version keep its figures
+    PracticeProblemFactory.create(
+        statement="![a](https://cdn.test/figures/file/statement/p1_1.png)"
+    )
+    PracticeProblemFactory.create(
+        context="![a](https://cdn.test/figures/file/context/p1_1.png)"
+    )
+    PracticeProblemFactory.create(
+        solution="![a](https://cdn.test/figures/file/solution/p1_1.png)"
+    )
+    PracticeProblemFactory.create(
+        parts=[
+            {"label": "a", "body": "![a](https://cdn.test/figures/file/parts/p1_1.png)"}
+        ]
+    )
+    LearningResourceFactory.create(
+        image=LearningResourceImageFactory.create(
+            url="https://cdn.test/figures/file/image/p1_1.png"
+        )
+    )
+    # an unpublished problem doesn't keep its version, by its text or its image
+    PracticeProblemFactory.create(
+        learning_resource__published=False,
+        statement="![a](https://cdn.test/figures/file/unpublished/p1_1.png)",
+    )
+    LearningResourceFactory.create(
+        published=False,
+        image=LearningResourceImageFactory.create(
+            url="https://cdn.test/figures/file/unpublished_image/p1_1.png"
+        ),
+    )
     utils._delete_unlinked_figure_versions("figures/file/new")  # noqa: SLF001
-    assert (folders["new"] / "p1_1.png").exists()
-    assert (folders["linked"] / "p1_1.png").exists()
-    assert (folders["tutor"] / "p1_1.png").exists()
-    assert not (folders["unlinked"] / "p1_1.png").exists()
+    for name in (
+        "new",
+        "linked",
+        "tutor",
+        "statement",
+        "context",
+        "solution",
+        "parts",
+        "image",
+    ):
+        assert (folders[name] / "p1_1.png").exists(), name
+    for name in ("unpublished", "unpublished_image", "unlinked"):
+        assert not (folders[name] / "p1_1.png").exists(), name
 
 
 def test_extract_content_ocr_failure_falls_back_to_tika(
@@ -1383,6 +1447,43 @@ def test_process_olx_path_filters_by_the_runs_platform(
         for result in utils.process_olx_path(str(olx), run, overwrite=True)
     ]
     assert any(path.endswith("about/overview.html") for path in paths) is ingested
+
+
+@pytest.mark.parametrize(
+    ("language", "content_language"),
+    [
+        ("en", "en"),
+        # normalized as the archive compares codes
+        ("zh_HANS", "zh-hans"),
+        # unset, or too long for the column, is None, so a load clears the
+        # language an earlier one set
+        (None, None),
+        ("x" * 25, None),
+    ],
+)
+def test_process_olx_path_records_the_transcript_language(
+    mocker, tmp_path, language, content_language
+):
+    """A transcript is yielded with its video's title and its own language"""
+    run = LearningResourceRunFactory.create(run_id="course-v1:test_run")
+    olx = _video_olx(
+        tmp_path, [(language, "vid.srt")], video_attrs='display_name="Lecture 1"'
+    )
+    mocker.patch(
+        "learning_resources.etl.utils._extract_content",
+        return_value={"content": "text", "content_title": ""},
+    )
+
+    results = {
+        pathlib.Path(result["source_path"]).name: result
+        for result in utils.process_olx_path(str(olx), run, overwrite=True)
+    }
+
+    transcript = results["vid.srt"]
+    assert transcript["title"] == "Lecture 1"
+    assert transcript["url"].endswith("/jump_to_id/vid")
+    assert transcript["content_language"] == content_language
+    assert results["h.html"]["content_language"] is None
 
 
 def test_extract_content_invalid_pdf_raises(mocker, settings, tmp_path):
@@ -1877,6 +1978,44 @@ def test_extract_pdf_bytes_with_ocr(  # noqa: PLR0913
     )
 
     assert utils.extract_pdf_bytes_with_ocr(pdf_bytes) == expected
+
+
+@pytest.mark.parametrize("converted", [True, False])
+def test_extract_pdf_bytes_with_ocr_saves_figures(mocker, settings, converted):
+    """With its key, an in-memory PDF's figures are saved for its version"""
+    settings.OCR_MODEL = "model"
+    settings.OCR_SAVE_FIGURES = True
+    settings.OCR_PDF_MAX_PAGE_THRESHOLD = 0
+    to_markdown = mocker.patch(
+        "learning_resources.etl.utils._pdf_to_markdown",
+        return_value="# OCR" if converted else "",
+    )
+    cleanup = mocker.patch(
+        "learning_resources.etl.utils._delete_unlinked_figure_versions"
+    )
+    utils.extract_pdf_bytes_with_ocr(_blank_pdf(), key="key", version="etag")
+    folder = utils._figure_folder("key", {"archive_checksum": "etag"})  # noqa: SLF001
+    assert folder.endswith("/etag")
+    assert to_markdown.call_args.args[1] == folder
+    if converted:
+        cleanup.assert_called_once_with(folder)
+    else:
+        cleanup.assert_not_called()
+
+
+def test_extract_pdf_bytes_with_ocr_without_key(mocker, settings):
+    """Without a key, an in-memory PDF's figures are placeholders"""
+    settings.OCR_MODEL = "model"
+    settings.OCR_SAVE_FIGURES = True
+    to_markdown = mocker.patch(
+        "learning_resources.etl.utils._pdf_to_markdown", return_value="# OCR"
+    )
+    cleanup = mocker.patch(
+        "learning_resources.etl.utils._delete_unlinked_figure_versions"
+    )
+    assert utils.extract_pdf_bytes_with_ocr(_blank_pdf()) == {"content": "# OCR"}
+    assert to_markdown.call_args.args[1] is None
+    cleanup.assert_not_called()
 
 
 @pytest.mark.django_db

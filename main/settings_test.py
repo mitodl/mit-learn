@@ -10,6 +10,7 @@ import tomllib
 from unittest import mock
 
 import pytest
+from celery.schedules import crontab
 from django.conf import settings
 from django.core import mail
 from django.core.exceptions import ImproperlyConfigured
@@ -34,6 +35,14 @@ S3_MEDIA_SETTINGS = {
     "AWS_SECRET_ACCESS_KEY": "test456",
     "AWS_STORAGE_BUCKET_NAME": "test_bucket",
     "MEDIA_URL": "/media/",
+}
+
+# Env vars for an S3-compatible endpoint, and the storage option each becomes
+S3_ENDPOINT_OPTIONS = {
+    "AWS_S3_ENDPOINT_URL": "endpoint_url",
+    "AWS_S3_ACCESS_KEY_ID": "access_key",
+    "AWS_S3_SECRET_ACCESS_KEY": "secret_key",
+    "AWS_S3_ADDRESSING_STYLE": "addressing_style",
 }
 
 
@@ -348,6 +357,29 @@ class TestSettings(TestCase):
             settings_vars = self.reload_settings(module="main.settings_celery")
             assert settings_vars["CELERY_RESULT_EXPIRES"] == 120
 
+    def test_sweep_empty_ovs_playlists_beat_entry(self):
+        """The OVS playlist sweep runs daily"""
+        with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
+            settings_vars = self.reload_settings(module="main.settings_celery")
+            entry = settings_vars["CELERY_BEAT_SCHEDULE"][
+                "sweep-empty-ovs-playlists-every-1-days"
+            ]
+            assert entry["task"] == "learning_resources.tasks.sweep_empty_ovs_playlists"
+            assert entry["schedule"] == crontab(minute=45, hour=9)
+
+    def test_ovs_playlist_sweep_unpublish_floor(self):
+        """The sweep's floor defaults to 1 and is read from the environment"""
+        with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
+            settings_vars = self.reload_settings(module="main.settings_course_etl")
+            assert settings_vars["OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR"] == 1
+        with mock.patch.dict(
+            "os.environ",
+            {**REQUIRED_SETTINGS, "OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR": "3"},
+            clear=True,
+        ):
+            settings_vars = self.reload_settings(module="main.settings_course_etl")
+            assert settings_vars["OVS_PLAYLIST_SWEEP_UNPUBLISH_FLOOR"] == 3
+
     def test_program_certificates_beat_entry_absent_without_starrocks_host(self):
         """The certificate-sync beat entry isn't registered when StarRocks
         isn't configured, so it can't fail on every tick in an environment
@@ -479,6 +511,7 @@ class TestSettings(TestCase):
         use_s3,
         custom_domain=None,
         s3_prefix=None,
+        endpoint_options=None,
     ):
         """
         Validate STORAGES configuration.
@@ -488,6 +521,8 @@ class TestSettings(TestCase):
             use_s3: Whether S3 is enabled
             custom_domain: Expected custom domain value
             s3_prefix: Expected S3 prefix value
+            endpoint_options: Expected S3-compatible endpoint options, keyed by
+                option name; any option left out is expected to be absent
         """
         if not use_s3:
             # When S3 is disabled, STORAGES may not be defined or should not use S3 backend
@@ -517,9 +552,67 @@ class TestSettings(TestCase):
             else:
                 assert "location" not in options
 
-            # If neither custom_domain nor s3_prefix, OPTIONS should be empty or absent
-            if not custom_domain and not s3_prefix:
+            # An endpoint option is passed through only when its env var is set
+            endpoint_options = endpoint_options or {}
+            for option in S3_ENDPOINT_OPTIONS.values():
+                if option in endpoint_options:
+                    assert options.get(option) == endpoint_options[option]
+                else:
+                    assert option not in options
+
+            # With nothing configured, OPTIONS should be empty or absent
+            if not custom_domain and not s3_prefix and not endpoint_options:
                 assert not options
+
+    def test_s3_credential_validation(self):
+        """A complete pair of credentials and a bucket are enough to start"""
+        s3_base = {**REQUIRED_SETTINGS, "MITOL_USE_S3": "True"}
+        legacy_pair = {
+            "AWS_ACCESS_KEY_ID": "aws123",
+            "AWS_SECRET_ACCESS_KEY": "aws456",
+        }
+        storage_pair = {
+            "AWS_S3_ACCESS_KEY_ID": "rustfs123",
+            "AWS_S3_SECRET_ACCESS_KEY": "rustfs456",
+        }
+        bucket = {"AWS_STORAGE_BUCKET_NAME": "test_bucket"}
+
+        test_cases = [
+            ("legacy pair and bucket", {**legacy_pair, **bucket}, False),
+            (
+                "storage pair and bucket, no legacy pair",
+                {**storage_pair, **bucket},
+                False,
+            ),
+            ("both pairs and bucket", {**legacy_pair, **storage_pair, **bucket}, False),
+            ("storage pair but no bucket", storage_pair, True),
+            ("legacy pair but no bucket", legacy_pair, True),
+            ("bucket but no credentials", bucket, True),
+            (
+                "storage key id without its secret",
+                {"AWS_S3_ACCESS_KEY_ID": "rustfs123", **bucket},
+                True,
+            ),
+            (
+                "storage secret without its key id, legacy pair complete",
+                {"AWS_S3_SECRET_ACCESS_KEY": "rustfs456", **legacy_pair, **bucket},
+                True,
+            ),
+        ]
+
+        for name, env_vars, raises in test_cases:
+            with (
+                self.subTest(name),
+                mock.patch.dict("os.environ", {**s3_base, **env_vars}, clear=True),
+            ):
+                if raises:
+                    with pytest.raises(ImproperlyConfigured):
+                        self.reload_settings()
+                else:
+                    settings_vars = self.reload_settings()
+                    assert settings_vars["STORAGES"]["default"]["BACKEND"] == (
+                        "storages.backends.s3boto3.S3Boto3Storage"
+                    )
 
     def test_storages_configuration_with_s3_disabled(self):
         """Verify STORAGES is not configured for S3 when MITOL_USE_S3 is False"""
@@ -557,6 +650,29 @@ class TestSettings(TestCase):
                 "custom_domain": "cdn.example.com",
                 "s3_prefix": "media/uploads",
             },
+            {
+                "name": "S3 enabled, S3-compatible endpoint set",
+                "custom_domain": None,
+                "s3_prefix": None,
+                "endpoint_env": {
+                    "AWS_S3_ENDPOINT_URL": "https://s3.mit.test",
+                    "AWS_S3_ACCESS_KEY_ID": "rustfs123",
+                    "AWS_S3_SECRET_ACCESS_KEY": "rustfs456",
+                    "AWS_S3_ADDRESSING_STYLE": "path",
+                },
+            },
+            {
+                "name": "S3 enabled, S3-compatible endpoint vars empty",
+                "custom_domain": None,
+                "s3_prefix": None,
+                "endpoint_env": dict.fromkeys(S3_ENDPOINT_OPTIONS, ""),
+            },
+            {
+                "name": "S3 enabled, endpoint URL only, alongside domain and prefix",
+                "custom_domain": "cdn.example.com",
+                "s3_prefix": "media/uploads",
+                "endpoint_env": {"AWS_S3_ENDPOINT_URL": "https://s3.mit.test"},
+            },
         ]
 
         for test_case in test_cases:
@@ -570,6 +686,9 @@ class TestSettings(TestCase):
                 if test_case["s3_prefix"]:
                     env_vars["AWS_S3_PREFIX"] = test_case["s3_prefix"]
 
+                endpoint_env = test_case.get("endpoint_env", {})
+                env_vars.update(endpoint_env)
+
                 with mock.patch.dict("os.environ", env_vars, clear=True):
                     settings_vars = self.reload_settings()
                     self._assert_s3_storage_config(
@@ -577,6 +696,11 @@ class TestSettings(TestCase):
                         use_s3=True,
                         custom_domain=test_case["custom_domain"],
                         s3_prefix=test_case["s3_prefix"],
+                        endpoint_options={
+                            S3_ENDPOINT_OPTIONS[env_name]: value
+                            for env_name, value in endpoint_env.items()
+                            if value
+                        },
                     )
 
 

@@ -7,6 +7,7 @@ import { Skeleton, styled, Tooltip, useTheme } from "ol-components"
 import type { MonthlyEngagementTrend } from "api/analytics-hooks/organizations"
 import {
   EmptyTableMessage,
+  InfoTrigger,
   MobileLabel,
   TableCell,
   TableHeaderCell,
@@ -65,16 +66,6 @@ const TableWrapper = styled.div(({ theme }) => ({
   paddingTop: "24px",
   marginTop: "8px",
   borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
-}))
-
-const InfoTrigger = styled.span(({ theme }) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  verticalAlign: "middle",
-  marginLeft: "4px",
-  color: theme.custom.colors.silverGrayDark,
-  cursor: "help",
-  "& svg": { width: "16px", height: "16px", marginLeft: "4px" },
 }))
 
 /**
@@ -296,7 +287,7 @@ const EngagementTrendChart: React.FC<{
             </TableHeaderRow>
           </div>
           <div role="rowgroup">
-            {months.map((row) => (
+            {[...months].reverse().map((row) => (
               <TableRow role="row" key={row.activity_year_and_month}>
                 <TableCell role="cell" $flex={COLUMN_FLEX.month} $primary>
                   {formatYearMonth(row.activity_year_and_month)}

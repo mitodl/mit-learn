@@ -17,9 +17,11 @@ import {
   enrollmentCourseIsInPrograms,
   filterVariantSiblings,
   getCollectionFirstCoursesInDisplayOrder,
+  getCourseDetailsLink,
   getModuleCourseIdsFromPrograms,
   getNonContractProgramEnrollments,
   getProgramCoursesInContractOrder,
+  getProgramDetailsLink,
   getRenderableContractCollections,
   getSortedStandaloneContractPrograms,
   getTopLevelProgramEnrollments,
@@ -34,6 +36,7 @@ import {
   selectBestEnrollment,
   selectVariantRunForCourse,
   sortVariants,
+  v2ProgramHasLiveProductPage,
 } from "./dashboardViewModel"
 import type {
   RequirementSection,
@@ -2307,7 +2310,7 @@ describe("dashboardViewModel", () => {
         expect(resolved.pastEnrollments).toEqual([])
       })
 
-      test("offers the next run even when it is archived", () => {
+      test("does not offer the next run when it is archived", () => {
         const taken = endedRun(10, -400)
         const archived = { ...endedRun(20, -200), is_enrollable: true }
         const course = factories.courses.course({
@@ -2317,10 +2320,11 @@ describe("dashboardViewModel", () => {
         })
         const enrollment = enrollmentIn(course, taken)
 
-        const resolved = resolveDisplayedRunAndEnrollment(course, [enrollment])
-        expect(resolved.displayedEnrollment).toBeNull()
-        expect(resolved.displayedRun).toEqual(archived)
-        expect(resolved.pastEnrollments).toEqual([enrollment])
+        expect(resolveDisplayedRunAndEnrollment(course, [enrollment])).toEqual({
+          displayedEnrollment: enrollment,
+          displayedRun: taken,
+          pastEnrollments: [],
+        })
       })
 
       test("does not apply on a contract dashboard", () => {
@@ -2341,6 +2345,49 @@ describe("dashboardViewModel", () => {
         )
         expect(resolved.displayedEnrollment).toEqual(enrollment)
         expect(resolved.pastEnrollments).toEqual([])
+      })
+    })
+
+    describe("never-enrolled course with an archived run", () => {
+      // Ended but still open for enrollment, as mitxonline's archived runs are.
+      const archivedRun = factories.courses.courseRun({
+        id: 10,
+        start_date: daysFromNow(-200),
+        end_date: daysFromNow(-100),
+        is_enrollable: true,
+      })
+      const upcomingRun = factories.courses.courseRun({
+        id: 20,
+        start_date: daysFromNow(30),
+        end_date: daysFromNow(120),
+        is_enrollable: true,
+      })
+
+      test("shows the archived run when it is the only enrollable run", () => {
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [archivedRun],
+          next_run_id: archivedRun.id,
+        })
+
+        // The card disables Start on it, as for a closed run.
+        expect(resolveDisplayedRunAndEnrollment(course, [])).toEqual({
+          displayedEnrollment: null,
+          displayedRun: archivedRun,
+          pastEnrollments: [],
+        })
+      })
+
+      test("offers the upcoming run over the archived next run", () => {
+        const course = factories.courses.course({
+          id: 1,
+          courseruns: [archivedRun, upcomingRun],
+          next_run_id: archivedRun.id,
+        })
+
+        expect(
+          resolveDisplayedRunAndEnrollment(course, []).displayedRun,
+        ).toEqual(upcomingRun)
       })
     })
 
@@ -2956,6 +3003,33 @@ describe("selectVariantRunForCourse", () => {
     expect(selectVariantRunForCourse([older, newer], makeVariant())).toBe(newer)
   })
 
+  test("prefers an enrollable run that hasn't ended over a newer archived one", () => {
+    const underway = makeRun({
+      id: 1,
+      is_enrollable: true,
+      start_date: daysFromNow(-60),
+      end_date: daysFromNow(30),
+    })
+    const archived = makeRun({
+      id: 2,
+      is_enrollable: true,
+      start_date: daysFromNow(-40),
+      end_date: daysFromNow(-10),
+    })
+    const closed = makeRun({
+      id: 3,
+      is_enrollable: false,
+      start_date: daysFromNow(-20),
+      end_date: daysFromNow(60),
+    })
+    expect(
+      selectVariantRunForCourse([closed, archived, underway], makeVariant()),
+    ).toBe(underway)
+    expect(selectVariantRunForCourse([closed, archived], makeVariant())).toBe(
+      archived,
+    )
+  })
+
   test("runs with no start date are ranked last", () => {
     const noDate = makeRun({ id: 1, start_date: null })
     const past = makeRun({ id: 2, start_date: "2020-01-01T00:00:00Z" })
@@ -3260,5 +3334,100 @@ describe("pickDisplayedHomeEnrollments", () => {
       grades: [],
     })
     expect(pickDisplayedHomeEnrollments([enrollment])).toEqual([enrollment])
+  })
+})
+
+describe("getCourseDetailsLink", () => {
+  const course = (hasLiveProductPage: boolean) =>
+    factories.enrollment.courseEnrollment({
+      run: {
+        course: {
+          readable_id: "course-v1:MITx+1.00x",
+          has_live_product_page: hasLiveProductPage,
+        },
+      },
+    }).run.course
+
+  test("links to the course page when it is live", () => {
+    expect(getCourseDetailsLink(course(true), false)).toBe(
+      "/courses/course-v1:MITx+1.00x",
+    )
+  })
+
+  test.each([
+    { hasLiveProductPage: false, isContractResource: false },
+    { hasLiveProductPage: true, isContractResource: true },
+    { hasLiveProductPage: false, isContractResource: true },
+  ])(
+    "returns null when has_live_product_page=$hasLiveProductPage and isContractResource=$isContractResource",
+    ({ hasLiveProductPage, isContractResource }) => {
+      expect(
+        getCourseDetailsLink(course(hasLiveProductPage), isContractResource),
+      ).toBeNull()
+    },
+  )
+})
+
+describe("getProgramDetailsLink", () => {
+  test.each([
+    { displayMode: null, expected: "/programs/program-v1:MITx+P" },
+    {
+      displayMode: DisplayModeEnum.Course,
+      expected: "/courses/p/program-v1:MITx+P",
+    },
+  ])(
+    "links to the product page for display_mode=$displayMode",
+    ({ displayMode, expected }) => {
+      expect(
+        getProgramDetailsLink(
+          { readable_id: "program-v1:MITx+P", display_mode: displayMode },
+          true,
+        ),
+      ).toBe(expected)
+    },
+  )
+
+  test("returns null when the page is not live", () => {
+    expect(
+      getProgramDetailsLink(
+        { readable_id: "program-v1:MITx+P", display_mode: null },
+        false,
+      ),
+    ).toBeNull()
+  })
+})
+
+describe("v2ProgramHasLiveProductPage", () => {
+  const program = ({
+    live = true,
+    pageLive = true,
+    includeInLearnCatalog = true,
+  }: {
+    live?: boolean
+    pageLive?: boolean
+    includeInLearnCatalog?: boolean | null
+  }) =>
+    factories.programs.program({
+      live,
+      page: { live: pageLive, include_in_learn_catalog: includeInLearnCatalog },
+    })
+
+  test("is true when the program and its page are live and in the catalog", () => {
+    expect(v2ProgramHasLiveProductPage(program({}))).toBe(true)
+  })
+
+  test.each([
+    { live: false },
+    { pageLive: false },
+    { includeInLearnCatalog: false },
+    { includeInLearnCatalog: null },
+  ])("is false for %o", (overrides) => {
+    expect(v2ProgramHasLiveProductPage(program(overrides))).toBe(false)
+  })
+
+  test("is false when the program has no page", () => {
+    expect(v2ProgramHasLiveProductPage({ ...program({}), page: null })).toBe(
+      false,
+    )
   })
 })

@@ -100,11 +100,20 @@ local Keycloak and APISIX containers.
 
 ## Code Generation
 
-MIT Learn uses [drf-spectacular](https://drf-spectacular.readthedocs.io/en/latest/) to generate and OpenAPI spec from Django views. Additionally, we use [OpenAPITools/openapi-generator](https://github.com/OpenAPITools/openapi-generator) to generate Typescript declarations and an API Client. These generated files are checked into source control; CI checks that they are up-to-date. To regenerate these files, run
+MIT Learn uses [drf-spectacular](https://drf-spectacular.readthedocs.io/en/latest/) to generate an OpenAPI spec from Django views. The spec, `openapi/specs/v0.yaml` and `v1.yaml`, is checked into source control, and CI checks that it is up-to-date. To regenerate it, run
 
 ```bash
 ./scripts/generate_openapi.sh
 ```
+
+The frontend's TypeScript API client is not generated in this repository. It is the published npm package [`@mitodl/mit-learn-api-axios`](https://www.npmjs.com/package/@mitodl/mit-learn-api-axios), built from the spec by [mitodl/mit-learn-api-clients](https://github.com/mitodl/mit-learn-api-clients) and pinned in `frontends/api/package.json`. `frontends/api` re-exports it as `api`, `api/v0` and `api/v1`. A new stable version is published when a backend release that changes the spec is finished. A frontend change that needs a backend API change therefore merges after that backend change is released.
+
+### Using an unreleased API client
+
+The `@mitodl/*-api-axios` packages in `frontends/` must be released npm versions before a branch merges; the `api-clients-released` CI job fails otherwise. To build and review a frontend change against a backend API change that isn't released yet, use one of these, and pin a released version before merging:
+
+- After the backend change merges to `main`, a `next` prerelease of `@mitodl/mit-learn-api-axios` is published within minutes: `yarn up -E @mitodl/mit-learn-api-axios@next`.
+- Before that, commit the spec on the backend branch and run `./scripts/generate-branch-client.sh`. It writes `frontends/api/mit-learn-api-axios-<sha>.tgz` (git and Docker only; nothing is pushed or published). From the repository root, run the `npm pkg set 'resolutions.@mitodl/mit-learn-api-axios=file:./frontends/api/mit-learn-api-axios-<sha>.tgz'` and `yarn install` it prints, and commit the tarball, `package.json` and `yarn.lock`. A root `resolutions` entry serves every workspace that depends on the client. Delete the tarball and the resolution (`npm pkg delete 'resolutions.@mitodl/mit-learn-api-axios'`) when you pin the released version.
 
 ## Committing & Formatting
 
@@ -260,6 +269,12 @@ The keys and ID can be found in the Settings section of the project in PostHog t
 Personal API keys only need read permission to Query. When creating a personal API key, choose "Read" under Query for Scopes. The key needs no other permissions (unless you need them for other things). Additionally, if you select either option besides "All-access" under "Organization & project access", make sure you assign the correct project/org to the API key.
 
 Once these are set (and you've restarted the app), you should see events flowing into the PostHog dashboard.
+
+The Next.js server evaluates feature flags itself when `POSTHOG_SECRET_KEY` (the project secret key, which usually starts with `phs_`) is set. Without it, the server renders each flag's `NEXT_PUBLIC_FEATURE_*` default. Two optional variables tune it: `POSTHOG_SERVER_FLAGS_POLLING_INTERVAL_MS` (default `300000`) and `POSTHOG_SERVER_FLAGS_WAIT_MS` (default `3000`, how long a new process waits for flag definitions).
+
+The server's flag values are part of the HTML the CDN caches. After changing a flag in PostHog, wait for the server's next poll, then purge the `html-pages` surrogate key in Fastly if the change must reach everyone at once. Without a purge, a cached page renders the old value first and switches to the visitor's value after load, until the cached copy is replaced. It expires after `NEXT_PUBLIC_CACHE_S_MAXAGE_SECONDS`, and the CDN can serve it stale for up to a day after that while it revalidates.
+
+The server evaluates every flag for the distinct id `mit-learn-nextjs-server`, so a flag's server value can be pinned by naming that id in the flag's conditions in PostHog. For example, during a percentage rollout you might want the server to render the flag off: a single condition set with the filter "Distinct ID doesn't equal `mit-learn-nextjs-server`" and an increasing rollout percentage does that. A flag whose every condition set uses person properties or a cohort needs no filter: the server cannot evaluate those for its id, so it renders the flag's env default.
 
 ### Connecting with MITxOnline
 

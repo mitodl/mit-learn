@@ -2,7 +2,10 @@ import { env, requiredEnv } from "@/env"
 import type { V2ProgramDisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import { slugify } from "@/common/slugs"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
-import type { CompletionStatusFilter } from "api/analytics-hooks/organizations"
+import type {
+  CompletionStatusFilter,
+  LearnerStatusFilter,
+} from "api/analytics-hooks/organizations"
 
 // matches ! $ & ' ( ) * + , ; = : @ ~
 const SAFE_IN_PATH_SEGMENT =
@@ -124,11 +127,18 @@ export const CONTRACT_LEARNERS_VIEW =
  * URL param is `status` rather than the API's `completion_status`.
  */
 export const CONTRACT_LEARNERS_STATUSES = [
+  "not_enrolled_in_any",
   "not_started",
   "in_progress",
   "passed",
 ] as const
 export type ContractLearnersStatus = (typeof CONTRACT_LEARNERS_STATUSES)[number]
+/** The Learners page's own Status values: the dashboard's, plus `not_enrolled`, which has no tile. */
+export const LEARNERS_PAGE_STATUSES = [
+  "not_enrolled",
+  ...CONTRACT_LEARNERS_STATUSES,
+] as const
+export type LearnersPageStatus = (typeof LEARNERS_PAGE_STATUSES)[number]
 
 /**
  * "Completed" queries both `passed` and `certified`, matching the count
@@ -139,9 +149,11 @@ export type ContractLearnersStatus = (typeof CONTRACT_LEARNERS_STATUSES)[number]
  * two outcomes; only the filter groups them.
  */
 export const STATUS_FILTER_COMPLETION_STATUS: Record<
-  ContractLearnersStatus,
-  CompletionStatusFilter[]
+  LearnersPageStatus,
+  LearnerStatusFilter[]
 > = {
+  not_enrolled: ["not_enrolled"],
+  not_enrolled_in_any: ["not_enrolled_in_any"],
   not_started: ["not_started"],
   in_progress: ["in_progress"],
   passed: ["passed", "certified"],
@@ -170,7 +182,8 @@ export const ALL_MODULES = "all"
 export type ContractLearnersFilters = {
   /**
    * Also selects every module: on a contract with more than one, the page
-   * ignores `status` unless a module is selected.
+   * ignores `status` unless a module is selected, and `not_enrolled_in_any`
+   * unless every module is. On a one-module contract, it opens `not_enrolled`.
    */
   status?: ContractLearnersStatus
   needsAttention?: boolean
@@ -222,6 +235,8 @@ export const PRIVACY = "/privacy"
 export const HONOR_CODE = "/honor_code"
 
 export const TERMS = "/terms"
+
+export const SUPPORT = "/support"
 
 export const UNITS = "/units"
 

@@ -765,14 +765,6 @@ def test_get_youtube_transcripts(mocker):
     )
 
 
-def test_get_ovs_data(mocker):
-    """Verify that get_ovs_data invokes the OVS ETL pipeline"""
-    mock_pipelines = mocker.patch("learning_resources.tasks.pipelines")
-    mock_pipelines.ovs_etl.return_value = iter([])
-    tasks.get_ovs_data.delay()
-    mock_pipelines.ovs_etl.assert_called_once()
-
-
 def test_get_ovs_transcripts(mocker):
     """Verify that get_ovs_transcripts invokes correct OVS ETL functions"""
 
@@ -2387,6 +2379,61 @@ def test_generate_all_credential_metadata_for_one_type(
     }
 
 
+def test_credential_metadata_resource_ids_for_some_resources(
+    program_credential_configurations,
+):
+    """`resource_ids` selects only those resources, across both types"""
+    course = credential_metadata_resource()
+    program = credential_metadata_program()
+    credential_metadata_resource()
+    credential_metadata_program()
+
+    assert tasks.credential_metadata_resource_ids(
+        resource_ids=[course.id, program.id]
+    ) == sorted([course.id, program.id], reverse=True)
+
+
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_credential_metadata_resource_ids_for_some_resources_keeps_the_filters(
+    credential_configurations, overwrite
+):
+    """
+    A named resource still has to be eligible, and without overwrite, still
+    has to be missing metadata
+    """
+    complete = credential_metadata_resource()
+    CredentialMetadataFactory.create(
+        learning_resource=complete, description="A course", criteria=["Did a thing"]
+    )
+    missing = credential_metadata_resource()
+    ineligible = credential_metadata_resource(published=False)
+
+    selected = tasks.credential_metadata_resource_ids(
+        overwrite=overwrite, resource_ids=[complete.id, missing.id, ineligible.id]
+    )
+
+    expected = [complete.id, missing.id] if overwrite else [missing.id]
+    assert selected == sorted(expected, reverse=True)
+
+
+def test_generate_all_credential_metadata_for_some_resources(
+    credential_configurations, mocker
+):
+    """The task queues only the named resources"""
+    wanted = credential_metadata_resource()
+    credential_metadata_resource()
+    mock_group = mocker.patch("learning_resources.tasks.celery.group")
+
+    queued = tasks.generate_all_credential_metadata.delay(
+        resource_ids=[wanted.id]
+    ).get()
+
+    assert queued == 1
+    assert [signature.args[0] for signature in mock_group.call_args.args[0]] == [
+        wanted.id
+    ]
+
+
 def test_generate_all_credential_metadata_covers_both_types(
     program_credential_configurations, mocker
 ):
@@ -3252,6 +3299,90 @@ def test_transcript_tasks_run_only_while_legacy_owns_transcripts(  # noqa: PLR09
     assert getattr(mock_module, fetch).called is legacy
 
 
+def _ovs_owned_by(playlist_owner, video_owner):
+    """Record which pipelines own OVS playlists and videos"""
+    _owned_by(
+        playlist_owner, ETLSource.ovs.name, LearningResourceType.video_playlist.name
+    )
+    _owned_by(video_owner, ETLSource.ovs.name, LearningResourceType.video.name)
+
+
+@ALL_OWNERS
+def test_sweep_empty_ovs_playlists_runs_only_while_the_webhook_owns_playlists(
+    mocker, owner
+):
+    """The sweep is the webhook's, so it does nothing beside another owner"""
+    _ovs_owned_by(owner, owner)
+    mock_unpublish = mocker.patch(
+        "learning_resources.tasks.loaders.unpublish_empty_ovs_playlists",
+        return_value=[7],
+    )
+
+    result = tasks.sweep_empty_ovs_playlists.delay(allow_mass_unpublish=True).get()
+
+    if owner == ETLSourceOwnership.Pipeline.WEBHOOK:
+        mock_unpublish.assert_called_once_with(allow_mass_unpublish=True)
+        assert result == [7]
+    else:
+        mock_unpublish.assert_not_called()
+        assert result == []
+
+
+@pytest.mark.parametrize(
+    ("playlist_owner", "video_owner"),
+    [
+        (ETLSourceOwnership.Pipeline.WEBHOOK, ETLSourceOwnership.Pipeline.LEGACY),
+        (ETLSourceOwnership.Pipeline.LEGACY, ETLSourceOwnership.Pipeline.WEBHOOK),
+    ],
+)
+def test_sweep_empty_ovs_playlists_needs_the_webhook_to_own_both_pairs(
+    mocker, playlist_owner, video_owner
+):
+    """Like the OVS webhook, the sweep needs both playlists and videos"""
+    _ovs_owned_by(playlist_owner, video_owner)
+    mock_unpublish = mocker.patch(
+        "learning_resources.tasks.loaders.unpublish_empty_ovs_playlists"
+    )
+
+    assert tasks.sweep_empty_ovs_playlists.delay().get() == []
+    mock_unpublish.assert_not_called()
+
+
+def test_sweep_empty_ovs_playlists_skips_with_no_ownership_row(mocker):
+    """With no row, legacy owns OVS playlists and the sweep does nothing"""
+    mock_unpublish = mocker.patch(
+        "learning_resources.tasks.loaders.unpublish_empty_ovs_playlists"
+    )
+
+    assert tasks.sweep_empty_ovs_playlists.delay().get() == []
+    mock_unpublish.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("owner", "expected_published"),
+    [
+        (ETLSourceOwnership.Pipeline.WEBHOOK, False),
+        (ETLSourceOwnership.Pipeline.LEGACY, True),
+    ],
+)
+def test_sweep_empty_ovs_playlists_unpublishes_a_leftover_playlist(
+    mocker, owner, expected_published
+):
+    """An empty OVS playlist the webhook left published is unpublished"""
+    _ovs_owned_by(owner, owner)
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    mocker.patch("learning_resources.etl.loaders.bulk_resources_unpublished_actions")
+    ovs_platform = LearningResourcePlatformFactory.create(code=PlatformType.ovs.name)
+    playlist = factories.VideoPlaylistFactory.create(
+        learning_resource__platform=ovs_platform
+    ).learning_resource
+
+    tasks.sweep_empty_ovs_playlists.delay(allow_mass_unpublish=True).get()
+
+    playlist.refresh_from_db()
+    assert playlist.published is expected_published
+
+
 @pytest.mark.parametrize(
     "resource_type", [LearningResourceType.course.name, CONTENT_FILE]
 )
@@ -3343,6 +3474,118 @@ def test_ocw_sync_task_reads_nothing_it_does_not_own(mocker):
     mock_connect.assert_not_called()
     mock_iter_rows.assert_not_called()
     assert not LearningResource.objects.exists()
+
+
+def test_queue_warehouse_syncs_queues_the_sync_that_reads_a_view(mocker):
+    """A rebuilt OCW course view queues one full SyncOCWCoursesTask"""
+    mock_chain = mocker.patch("learning_resources.tasks.celery.chain")
+
+    assert tasks.queue_warehouse_syncs(["integrations__learn__ocw_courses"]) == (
+        [tasks.SyncOCWCoursesTask.name],
+        [],
+    )
+
+    mock_chain.assert_called_once_with(tasks.SyncOCWCoursesTask.si())
+    mock_chain.return_value.delay.assert_called_once_with()
+
+
+def test_queue_warehouse_syncs_chains_a_sources_programs_after_its_courses(mocker):
+    """
+    Programs look their courses up, so a source's programs follow its courses.
+    Each source gets its own chain, and a view no sync reads is returned.
+    """
+    mock_chain = mocker.patch("learning_resources.tasks.celery.chain")
+
+    queued, unknown = tasks.queue_warehouse_syncs(
+        [
+            "integrations__learn__xpro_programs",
+            "integrations__learn__nonsense",
+            # the MITx Online program sync reads the course view too
+            "integrations__learn__mitxonline_courses",
+            "integrations__learn__mitxonline_runs",
+        ]
+    )
+
+    assert queued == [
+        tasks.SyncXproProgramsTask.name,
+        tasks.SyncMITxOnlineCoursesTask.name,
+        tasks.SyncMITxOnlineProgramsTask.name,
+    ]
+    assert unknown == ["integrations__learn__nonsense"]
+    assert mock_chain.call_args_list == [
+        mocker.call(tasks.SyncXproProgramsTask.si()),
+        mocker.call(
+            tasks.SyncMITxOnlineCoursesTask.si(), tasks.SyncMITxOnlineProgramsTask.si()
+        ),
+    ]
+    assert mock_chain.return_value.delay.call_count == 2
+
+
+def test_queue_warehouse_syncs_reruns_xpro_programs_after_a_course_rebuild(mocker):
+    """
+    An xPRO program drops a course Learn doesn't have yet, so a rebuilt course
+    view reruns the programs after the courses, to add the courses it dropped
+    """
+    mock_chain = mocker.patch("learning_resources.tasks.celery.chain")
+
+    queued, _ = tasks.queue_warehouse_syncs(["integrations__learn__xpro_courses"])
+
+    assert queued == [tasks.SyncXproCoursesTask.name, tasks.SyncXproProgramsTask.name]
+    mock_chain.assert_called_once_with(
+        tasks.SyncXproCoursesTask.si(), tasks.SyncXproProgramsTask.si()
+    )
+
+
+def test_queue_warehouse_syncs_queues_nothing_for_unknown_views(mocker):
+    """A batch of names no sync reads queues nothing"""
+    mock_chain = mocker.patch("learning_resources.tasks.celery.chain")
+
+    assert tasks.queue_warehouse_syncs(["a", "b"]) == ([], ["a", "b"])
+
+    mock_chain.assert_not_called()
+
+
+@pytest.mark.parametrize("warehouse_owns", [MITXONLINE_OWNED], indirect=True)
+def test_a_retried_sync_keeps_the_sync_chained_after_it(mocker, warehouse_owns):
+    """
+    A courses sync that finds its lock held re-queues itself with the programs
+    sync still chained after it, so the programs still run once it does
+    """
+    mock_caches = mocker.patch("learning_resources.lib.warehouse.caches")
+    mock_caches.__getitem__.return_value.lock.return_value.acquire.return_value = False
+    mock_apply_async = mocker.patch(
+        "celery.canvas.Signature.apply_async", autospec=True
+    )
+    follow_up = dict(tasks.SyncMITxOnlineProgramsTask.si())
+    courses = tasks.SyncMITxOnlineCoursesTask
+
+    # a worker running the first link of queue_warehouse_syncs' chain
+    courses.push_request(
+        id="courses-run", chain=[follow_up], retries=0, called_directly=False
+    )
+    try:
+        with pytest.raises(Retry):
+            courses.run()
+    finally:
+        courses.pop_request()
+
+    retried = mock_apply_async.call_args.args[0]
+    assert retried.task == courses.name
+    assert retried.options["chain"] == [follow_up]
+    assert retried.options["retries"] == 1
+
+
+def test_warehouse_view_syncs_cover_every_catalog_sync():
+    """Each catalog sync is triggered by the view it is named for"""
+    by_task = dict(tasks.WAREHOUSE_VIEW_SYNCS)
+    for task in (
+        tasks.SyncOCWCoursesTask,
+        tasks.SyncXproCoursesTask,
+        tasks.SyncXproProgramsTask,
+        tasks.SyncMITxOnlineCoursesTask,
+        tasks.SyncMITxOnlineProgramsTask,
+    ):
+        assert task.table_name in by_task[task]
 
 
 def _warehouse_owns_content_files(etl_source):
@@ -3447,18 +3690,21 @@ def content_file_run(mocker, settings):
         ),
         published=True,
     )
-    mock_caches = mocker.patch("learning_resources.tasks.caches")
-    mock_caches.__getitem__.return_value.add.return_value = True
-    return SimpleNamespace(run=run, lock=mock_caches.__getitem__.return_value)
+    mock_caches = mocker.patch("learning_resources.lib.warehouse.caches")
+    cache = mock_caches.__getitem__.return_value
+    cache.lock.return_value.acquire.return_value = True
+    return SimpleNamespace(run=run, cache=cache, lock=cache.lock.return_value)
 
 
 def test_load_warehouse_content_files_reads_one_run(mocker, content_file_run):
-    """A load reads only its run, closes the connection, then writes under its lock"""
+    """A load reads only its run's files and units, then writes under its lock"""
     run = content_file_run.run
     rows = [{"key": "a"}]
+    unit_rows = [{"external_id": "context"}]
     mock_connect = mocker.patch("learning_resources.tasks.connect_to_warehouse")
     mock_iter_rows = mocker.patch(
-        "learning_resources.tasks.iter_rows", return_value=iter(rows)
+        "learning_resources.tasks.iter_rows",
+        side_effect=[iter(rows), iter(unit_rows)],
     )
     mock_load = mocker.patch(
         "learning_resources.tasks.warehouse_content_files.load_run", return_value=1
@@ -3466,20 +3712,35 @@ def test_load_warehouse_content_files_reads_one_run(mocker, content_file_run):
 
     assert load_warehouse_content_files(ETLSource.mitxonline.name, run.run_id, 7) == 1
 
-    mock_iter_rows.assert_called_once_with(
-        mock_connect.return_value,
-        "catalog.schema.integrations__learn__content_files",
-        where={"etl_source": ETLSource.mitxonline.name, "run_readable_id": run.run_id},
-    )
+    where = {"etl_source": ETLSource.mitxonline.name, "run_readable_id": run.run_id}
+    assert mock_iter_rows.call_args_list == [
+        mocker.call(
+            mock_connect.return_value,
+            "catalog.schema.integrations__learn__content_files",
+            where=where,
+        ),
+        mocker.call(
+            mock_connect.return_value,
+            "catalog.schema.integrations__learn__content_file_units",
+            where=where,
+        ),
+    ]
     mock_connect.return_value.close.assert_called_once_with()
     mock_load.assert_called_once_with(
-        run, rows, expected_count=7, allow_mass_unpublish=False, allow_shrink=False
+        run,
+        rows,
+        expected_count=7,
+        allow_mass_unpublish=False,
+        allow_shrink=False,
+        unit_rows=unit_rows,
+        units_unread=False,
     )
     key = f"warehouse_content_files:{ETLSource.mitxonline.name}:{run.run_id}"
-    content_file_run.lock.add.assert_called_once_with(
-        key, "1", timeout=tasks.CONTENT_FILE_LOAD_LOCK_SECONDS
+    content_file_run.cache.lock.assert_called_once_with(
+        key, timeout=tasks.CONTENT_FILE_LOAD_LOCK_SECONDS
     )
-    content_file_run.lock.delete.assert_called_once_with(key)
+    content_file_run.lock.acquire.assert_called_once_with(blocking=False)
+    content_file_run.lock.release.assert_called_once_with()
 
 
 @pytest.mark.parametrize("override", ["allow_mass_unpublish", "allow_shrink"])
@@ -3488,7 +3749,7 @@ def test_load_warehouse_content_files_passes_the_unpublish_override(
 ):
     """An operator, or a sync, loosens the run's unpublish limit through the task"""
     mocker.patch("learning_resources.tasks.connect_to_warehouse")
-    mocker.patch("learning_resources.tasks.iter_rows", return_value=iter([]))
+    mocker.patch("learning_resources.tasks.iter_rows", side_effect=lambda *_, **__: [])
     mock_load = mocker.patch(
         "learning_resources.tasks.warehouse_content_files.load_run", return_value=0
     )
@@ -3501,7 +3762,62 @@ def test_load_warehouse_content_files_passes_the_unpublish_override(
         "expected_count": 3,
         "allow_mass_unpublish": override == "allow_mass_unpublish",
         "allow_shrink": override == "allow_shrink",
+        "unit_rows": [],
+        "units_unread": False,
     }
+
+
+def test_load_warehouse_content_files_loads_files_when_units_fail_to_read(
+    mocker, content_file_run
+):
+    """A failed read of the units view still loads the run's files"""
+    rows = [{"key": "a"}]
+    mocker.patch("learning_resources.tasks.connect_to_warehouse")
+    mocker.patch(
+        "learning_resources.tasks.iter_rows",
+        side_effect=[iter(rows), RuntimeError("no such table")],
+    )
+    mock_load = mocker.patch(
+        "learning_resources.tasks.warehouse_content_files.load_run", return_value=1
+    )
+
+    assert (
+        load_warehouse_content_files(
+            ETLSource.mitxonline.name, content_file_run.run.run_id
+        )
+        == 1
+    )
+    assert mock_load.call_args.args[1] == rows
+    assert mock_load.call_args.kwargs["unit_rows"] is None
+    assert mock_load.call_args.kwargs["units_unread"] is True
+
+
+def test_load_warehouse_content_files_reads_no_units_for_ocw(mocker, settings):
+    """OCW runs have no units, so only the files view is read"""
+    settings.WAREHOUSE_CATALOG = "catalog"
+    settings.WAREHOUSE_SCHEMA = "schema"
+    _warehouse_owns_content_files(ETLSource.ocw.name)
+    run = factories.LearningResourceRunFactory.create(
+        learning_resource=factories.LearningResourceFactory.create(
+            is_course=True, etl_source=ETLSource.ocw.name, create_runs=False
+        ),
+        published=True,
+    )
+    mocker.patch("learning_resources.tasks.caches")
+    mocker.patch("learning_resources.tasks.connect_to_warehouse")
+    mock_iter_rows = mocker.patch(
+        "learning_resources.tasks.iter_rows", return_value=iter([])
+    )
+    mock_load = mocker.patch(
+        "learning_resources.tasks.warehouse_content_files.load_run", return_value=0
+    )
+
+    load_warehouse_content_files(ETLSource.ocw.name, run.run_id)
+
+    assert [call.args[1] for call in mock_iter_rows.call_args_list] == [
+        "catalog.schema.integrations__learn__ocw_content_files"
+    ]
+    assert mock_load.call_args.kwargs["unit_rows"] is None
 
 
 def test_load_warehouse_content_files_releases_the_lock_on_failure(
@@ -3519,14 +3835,14 @@ def test_load_warehouse_content_files_releases_the_lock_on_failure(
         )
 
     mock_connect.return_value.close.assert_called_once_with()
-    content_file_run.lock.delete.assert_called_once()
+    content_file_run.lock.release.assert_called_once()
 
 
 def test_load_warehouse_content_files_retries_when_the_run_is_locked(
     mocker, content_file_run
 ):
     """A second load of a run waits outside the worker instead of blocking it"""
-    content_file_run.lock.add.return_value = False
+    content_file_run.lock.acquire.return_value = False
     mock_connect = mocker.patch("learning_resources.tasks.connect_to_warehouse")
     mock_retry = mocker.patch.object(
         load_warehouse_content_files, "retry", side_effect=Retry()
@@ -3537,16 +3853,19 @@ def test_load_warehouse_content_files_retries_when_the_run_is_locked(
             ETLSource.mitxonline.name, content_file_run.run.run_id
         )
 
-    mock_retry.assert_called_once_with(countdown=tasks.CONTENT_FILE_LOAD_RETRY_SECONDS)
+    mock_retry.assert_called_once_with(
+        countdown=tasks.CONTENT_FILE_LOAD_RETRY_SECONDS,
+        max_retries=tasks.CONTENT_FILE_LOAD_MAX_RETRIES,
+    )
     mock_connect.assert_not_called()
-    content_file_run.lock.delete.assert_not_called()
+    content_file_run.lock.release.assert_not_called()
 
 
 def test_load_warehouse_content_files_gives_up_after_its_retries(
     mocker, content_file_run
 ):
     """Past the retry cap the run is left to the daily sync"""
-    content_file_run.lock.add.return_value = False
+    content_file_run.lock.acquire.return_value = False
     mocker.patch.object(
         load_warehouse_content_files, "retry", side_effect=MaxRetriesExceededError()
     )
@@ -3637,16 +3956,27 @@ def test_generate_claims_for_resource(mocker, overwrite):
         "learning_resources.profiles.unit_claims.generate_unit_claims",
         side_effect=unit_extractions,
     )
+    run_extraction = factories.ClaimExtractionFactory.create(unit=None)
     generate_run = mocker.patch(
         "learning_resources.profiles.run_claims.generate_run_claims",
-        return_value=factories.ClaimExtractionFactory.create(unit=None),
+        return_value=run_extraction,
+    )
+    publish_profile = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile",
+        return_value=True,
     )
 
     result = tasks.generate_claims_for_resource(
         run.learning_resource.id, overwrite=overwrite
     )
 
-    assert result == {"context_extracted": 1, "unit_extracted": 3, "run_extracted": 1}
+    assert result == {
+        "context_extracted": 1,
+        "unit_extracted": 3,
+        "run_extracted": 1,
+        "profile_built": 1,
+    }
+    publish_profile.assert_called_once_with(run.learning_resource, run_extraction)
     generate_context.assert_called_once_with(run, overwrite=overwrite)
     units = [first, second, bin_unit]
     assert generate_unit.call_args_list == [
@@ -3918,6 +4248,116 @@ def test_generate_claims_for_resource_no_units_unpublishes(mocker):
     assert extraction.published is False
 
 
+@pytest.mark.parametrize(
+    ("built", "stat"), [(True, "profile_built"), (False, "profile_unchanged")]
+)
+def test_generate_claims_for_resource_builds_profile(mocker, built, stat):
+    """The best run's profile is built from its published claims"""
+    unit = factories.UnitFactory.create()
+    resource = unit.run.learning_resource
+    run_extraction = factories.ClaimExtractionFactory.create(
+        unit=None, run=unit.run, level=ClaimExtraction.Level.RUN
+    )
+    mocker.patch.object(
+        LearningResource,
+        "best_run",
+        new_callable=mocker.PropertyMock,
+        return_value=unit.run,
+    )
+    mocker.patch(
+        "learning_resources.profiles.unit_claims.generate_unit_claims",
+        return_value=factories.ClaimExtractionFactory.create(unit=unit),
+    )
+    mocker.patch(
+        "learning_resources.profiles.run_claims.generate_run_claims",
+        return_value=run_extraction,
+    )
+    publish_profile = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile",
+        return_value=built,
+    )
+
+    result = tasks.generate_claims_for_resource(resource.id)
+
+    assert result[stat] == 1
+    publish_profile.assert_called_once_with(resource, run_extraction)
+    run_extraction.refresh_from_db()
+    assert run_extraction.published is True
+
+
+def test_generate_claims_for_resource_profile_failure(mocker):
+    """A profile that fails to build is counted, and the claims still published"""
+    unit = factories.UnitFactory.create()
+    unit_extraction = factories.ClaimExtractionFactory.create(unit=unit)
+    mocker.patch.object(
+        LearningResource,
+        "best_run",
+        new_callable=mocker.PropertyMock,
+        return_value=unit.run,
+    )
+    mocker.patch(
+        "learning_resources.profiles.unit_claims.generate_unit_claims",
+        return_value=unit_extraction,
+    )
+    mocker.patch(
+        "learning_resources.profiles.run_claims.generate_run_claims",
+        return_value=None,
+    )
+    mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile",
+        side_effect=ValueError("bad"),
+    )
+
+    result = tasks.generate_claims_for_resource(unit.run.learning_resource.id)
+
+    assert result == {"unit_extracted": 1, "run_skipped": 1, "profile_failed": 1}
+    unit_extraction.refresh_from_db()
+    assert unit_extraction.published is True
+
+
+@pytest.mark.parametrize("failing", ["unit", "run"])
+def test_generate_claims_for_resource_failure_keeps_profile(mocker, failing):
+    """A sweep in which an extraction fails doesn't touch the profile"""
+    unit = factories.UnitFactory.create()
+    mocker.patch.object(
+        LearningResource,
+        "best_run",
+        new_callable=mocker.PropertyMock,
+        return_value=unit.run,
+    )
+    mocker.patch(
+        "learning_resources.profiles.unit_claims.generate_unit_claims",
+        side_effect=ValueError("bad")
+        if failing == "unit"
+        else [factories.ClaimExtractionFactory.create(unit=unit)],
+    )
+    mocker.patch(
+        "learning_resources.profiles.run_claims.generate_run_claims",
+        side_effect=ValueError("bad"),
+    )
+    publish_profile = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile"
+    )
+
+    tasks.generate_claims_for_resource(unit.run.learning_resource.id)
+
+    publish_profile.assert_not_called()
+
+
+def test_generate_claims_for_resource_no_units_deletes_profile(mocker):
+    """A resource whose best run has no units has no profile"""
+    run = factories.LearningResourceRunFactory.create()
+    mocker.patch.object(
+        LearningResource, "best_run", new_callable=mocker.PropertyMock, return_value=run
+    )
+    publish_profile = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile"
+    )
+
+    assert tasks.generate_claims_for_resource(run.learning_resource.id) is None
+    publish_profile.assert_called_once_with(run.learning_resource, None)
+
+
 def test_generate_all_claims(mocker):
     """One task is queued per course"""
     group = mocker.patch("learning_resources.tasks.celery.group")
@@ -3928,4 +4368,87 @@ def test_generate_all_claims(mocker):
         mocker.call(1, overwrite=True),
         mocker.call(2, overwrite=True),
     ]
+    group.return_value.apply_async.assert_called_once()
+
+
+def test_rebuild_resource_profile(mocker):
+    """
+    The best run's profile is force-rebuilt from its published run extraction
+    only, through publish_resource_profile, which deletes other runs' profiles
+    """
+    run = factories.LearningResourceRunFactory.create()
+    mocker.patch.object(
+        LearningResource, "best_run", new_callable=mocker.PropertyMock, return_value=run
+    )
+    factories.ClaimExtractionFactory.create(
+        unit=None, run=run, level=ClaimExtraction.Level.RUN, published=False
+    )
+    published = factories.ClaimExtractionFactory.create(
+        unit=None, run=run, level=ClaimExtraction.Level.RUN, published=True
+    )
+    publish = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile",
+        return_value=True,
+    )
+    generate_run_claims = mocker.patch(
+        "learning_resources.profiles.run_claims.generate_run_claims"
+    )
+
+    assert tasks.rebuild_resource_profile(run.learning_resource.id) is True
+    publish.assert_called_once_with(run.learning_resource, published, force=True)
+    generate_run_claims.assert_not_called()
+
+
+@pytest.mark.parametrize("has_best_run", [True, False])
+def test_rebuild_resource_profile_not_best_run(mocker, has_best_run):
+    """
+    A resource whose published run claims are for a run that is no longer its
+    best run isn't rebuilt, and its profiles are left to the next sweep
+    """
+    old_run = factories.LearningResourceRunFactory.create()
+    best_run = (
+        factories.LearningResourceRunFactory.create(
+            learning_resource=old_run.learning_resource
+        )
+        if has_best_run
+        else None
+    )
+    mocker.patch.object(
+        LearningResource,
+        "best_run",
+        new_callable=mocker.PropertyMock,
+        return_value=best_run,
+    )
+    factories.ClaimExtractionFactory.create(
+        unit=None, run=old_run, level=ClaimExtraction.Level.RUN, published=True
+    )
+    publish = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile"
+    )
+
+    assert tasks.rebuild_resource_profile(old_run.learning_resource.id) is None
+    publish.assert_not_called()
+
+
+def test_rebuild_resource_profile_no_extraction(mocker):
+    """A resource without published run claims has nothing to rebuild"""
+    run = factories.LearningResourceRunFactory.create()
+    factories.ClaimExtractionFactory.create(
+        unit=None, run=run, level=ClaimExtraction.Level.RUN, published=False
+    )
+    publish = mocker.patch(
+        "learning_resources.profiles.run_profile.publish_resource_profile"
+    )
+
+    assert tasks.rebuild_resource_profile(run.learning_resource.id) is None
+    publish.assert_not_called()
+
+
+def test_rebuild_resource_profiles(mocker):
+    """One rebuild task is queued per resource"""
+    group = mocker.patch("learning_resources.tasks.celery.group")
+    task = mocker.patch("learning_resources.tasks.rebuild_resource_profile")
+
+    assert tasks.rebuild_resource_profiles([1, 2]) == 2
+    assert task.si.call_args_list == [mocker.call(1), mocker.call(2)]
     group.return_value.apply_async.assert_called_once()

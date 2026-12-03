@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import boto3
 import celery
-from celery.exceptions import Ignore, MaxRetriesExceededError
+from celery.exceptions import Ignore
 from django.conf import settings
 from django.core.cache import caches
 from django.db import OperationalError, transaction
@@ -82,6 +82,7 @@ from learning_resources.lib.warehouse import (
     connect_to_warehouse,
     iter_group_stats,
     iter_rows,
+    run_locked,
 )
 from learning_resources.models import (
     ClaimExtraction,
@@ -464,19 +465,6 @@ def get_podcast_data():
 
 
 @app.task(acks_late=True)
-def get_ovs_data():
-    """
-    Execute the OVS ETL pipeline
-
-    Returns:
-        int:
-            The number of results that were fetched
-    """
-    results = pipelines.ovs_etl()
-    return len(list(results))
-
-
-@app.task(acks_late=True)
 def get_ocw_courses(
     *,
     url_paths,
@@ -788,6 +776,28 @@ def get_ovs_transcripts(*, overwrite=False):
 
     log.info("Updating OVS transcripts for %i videos", videos.count())
     ovs.get_ovs_transcripts(videos)
+
+
+@app.task(acks_late=True)
+def sweep_empty_ovs_playlists(*, allow_mass_unpublish=False):
+    """
+    Unpublish OVS playlists the webhook left published with no published video.
+
+    Runs only while the webhook owns OVS playlists and videos, the pairs the
+    OVS webhook needs before it writes either.
+
+    Args:
+        allow_mass_unpublish (bool): skip the MAX_UNPUBLISH_SHARE check
+
+    Returns:
+        list[int]: the ids of the playlists it unpublished
+    """
+    with writing_as(Pipeline.WEBHOOK):
+        if not may_write(ETLSource.ovs.name, ovs.OVS_TYPES):
+            return []
+        return loaders.unpublish_empty_ovs_playlists(
+            allow_mass_unpublish=allow_mass_unpublish
+        )
 
 
 @app.task(acks_late=True)
@@ -1322,7 +1332,10 @@ def credential_metadata_resources(resource_type: str, *, overwrite: bool = False
 
 
 def credential_metadata_resource_ids(
-    *, overwrite: bool = False, resource_types: list[str] | None = None
+    *,
+    overwrite: bool = False,
+    resource_types: list[str] | None = None,
+    resource_ids: list[int] | None = None,
 ):
     """
     Return the ids of the resources the sweep should generate for, newest first.
@@ -1333,19 +1346,22 @@ def credential_metadata_resource_ids(
             every type in CREDENTIAL_METADATA_RESOURCE_TYPES. Narrowing lets
             one type be swept without the other -- a first program run, say,
             without paying to recheck the whole course catalogue.
+        resource_ids (list of int): select only these resources, defaulting
+            to every resource. The sweep's other filters still apply, so an
+            id that isn't eligible, or already has complete metadata without
+            `overwrite`, is left out.
 
     Returns:
         list of int: the matching resource ids across the selected types,
             newest first. A list rather than a QuerySet: the types are
             selected by separate queries, and ids are all the caller needs.
     """
-    ids = [
-        resource_id
-        for resource_type in (resource_types or CREDENTIAL_METADATA_RESOURCE_TYPES)
-        for resource_id in credential_metadata_resources(
-            resource_type, overwrite=overwrite
-        ).values_list("id", flat=True)
-    ]
+    ids = []
+    for resource_type in resource_types or CREDENTIAL_METADATA_RESOURCE_TYPES:
+        resources = credential_metadata_resources(resource_type, overwrite=overwrite)
+        if resource_ids is not None:
+            resources = resources.filter(id__in=resource_ids)
+        ids.extend(resources.values_list("id", flat=True))
     # Sorted across the types rather than per query, so the newest resources
     # are generated for first whichever type they are.
     return sorted(ids, reverse=True)
@@ -1416,7 +1432,10 @@ def generate_credential_metadata_for_resource(
 
 @app.task
 def generate_all_credential_metadata(
-    *, overwrite=False, resource_types: list[str] | None = None
+    *,
+    overwrite=False,
+    resource_types: list[str] | None = None,
+    resource_ids: list[int] | None = None,
 ) -> int:
     """
     Queue credential metadata generation for MITx Online resources.
@@ -1430,6 +1449,8 @@ def generate_all_credential_metadata(
         overwrite (bool): regenerate resources that already have metadata
         resource_types (list of str): the types to sweep, defaulting to all
             of them
+        resource_ids (list of int): sweep only these resources, defaulting
+            to all of them -- see credential_metadata_resource_ids
 
     Returns:
         int: how many resources were queued. Zero is the normal case for the
@@ -1438,7 +1459,9 @@ def generate_all_credential_metadata(
     generation_tasks = [
         generate_credential_metadata_for_resource.si(resource_id, overwrite=overwrite)
         for resource_id in credential_metadata_resource_ids(
-            overwrite=overwrite, resource_types=resource_types
+            overwrite=overwrite,
+            resource_types=resource_types,
+            resource_ids=resource_ids,
         )
     ]
     if not generation_tasks:
@@ -1485,10 +1508,12 @@ def generate_claims_for_resource(
     which knowledge the course teaches before it is needed.
 
     When nothing failed, the extractions the best run uses are then the
-    course's only published ones: see publish_claim_extractions. When
-    something failed, what is published is left as it is, so the course keeps
-    its last complete claims, rather than none or claims missing a unit,
-    until a sweep succeeds.
+    resource's only published ones: see publish_claim_extractions. Step 3 then
+    loads them into the best run's resource profile, which is rebuilt only when
+    it is out of date, and the resource's other profiles are deleted.
+    When something failed, what is published is left as it is, so the resource
+    keeps its last complete claims and profile, rather than none or claims
+    missing a unit, until a sweep succeeds.
 
     Args:
         resource_id (int): the LearningResource id
@@ -1499,8 +1524,9 @@ def generate_claims_for_resource(
             extracted, skipped (no text, a context unit over the input budget,
             a unit that would need more than max_parts parts, or for the run,
             a failed unit) and failed (no valid response, or a split unit's
-            merge call over the merge's input budget), or None when the best
-            run has no units
+            merge call over the merge's input budget), and whether the
+            profile was built, unchanged or failed; or None when the best run
+            has no units
     """
     # deferred: the claim modules import the AI libraries, kept out of boot
     from learning_resources.profiles.context_claims import generate_context_claims
@@ -1512,6 +1538,7 @@ def generate_claims_for_resource(
     if not run or not run.units.exists():
         log.info("No units to generate claims for in %s", resource.readable_id)
         publish_claim_extractions(resource, [])
+        _publish_profile_for_sweep(resource, None, Counter())
         return None
 
     stats = Counter()
@@ -1562,7 +1589,7 @@ def generate_claims_for_resource(
         )
         stats["run_skipped"] += 1
     else:
-        _, any_failed = _extract(
+        run_extraction, any_failed = _extract(
             "run",
             run.run_id,
             lambda: generate_run_claims(
@@ -1572,13 +1599,36 @@ def generate_claims_for_resource(
     if any_failed:
         log.info(
             "Not publishing claims for %s: an extraction failed, so its last"
-            " published claims are kept",
+            " published claims and profile are kept",
             resource.readable_id,
         )
     else:
         publish_claim_extractions(resource, current_ids)
+        _publish_profile_for_sweep(resource, run_extraction, stats)
     log.info("Generated claims for %s: %s", resource.readable_id, dict(stats))
     return dict(stats)
+
+
+def _publish_profile_for_sweep(
+    resource: LearningResource, run_extraction: ClaimExtraction | None, stats: Counter
+) -> None:
+    """
+    Load the best run's published claims into its resource profile: step 3.
+
+    A profile that fails to build is logged and counted, and the resource keeps
+    its last profile.
+    """
+    # deferred, like the claim modules
+    from learning_resources.profiles.run_profile import publish_resource_profile
+
+    try:
+        built = publish_resource_profile(resource, run_extraction)
+    except Exception:
+        log.exception("Building the profile of %s failed", resource.readable_id)
+        stats["profile_failed"] += 1
+        return
+    if built is not None:
+        stats["profile_built" if built else "profile_unchanged"] += 1
 
 
 def publish_claim_extractions(
@@ -1615,7 +1665,8 @@ def generate_all_claims(resource_ids: list[int], *, overwrite: bool = False) -> 
     """
     Queue resource profile claim generation for each resource.
 
-    Step 1 (context and unit claims) and step 2 (run claims) both run.
+    Step 1 (context and unit claims), step 2 (run claims) and step 3 (the
+    resource profile) all run.
 
     Args:
         resource_ids (list of int): the LearningResource ids
@@ -1629,6 +1680,79 @@ def generate_all_claims(resource_ids: list[int], *, overwrite: bool = False) -> 
             generate_claims_for_resource.si(resource_id, overwrite=overwrite)
             for resource_id in resource_ids
         ]
+    ).apply_async()
+    return len(resource_ids)
+
+
+@app.task(acks_late=True)
+def rebuild_resource_profile(resource_id: int) -> bool | None:
+    """
+    Rebuild a resource's profile from its published run extraction: step 3
+    only.
+
+    No claims are generated, so it makes no model calls. It rebuilds even when
+    the profile is current, to apply a change to the code that builds
+    profiles, which the freshness check doesn't see. Like a sweep, it deletes
+    the profiles of the resource's other runs.
+
+    When the best run changed since the resource's last successful sweep, its
+    published run extraction is another run's, so nothing is rebuilt and the
+    next sweep replaces the profile.
+
+    Args:
+        resource_id (int): the LearningResource id
+
+    Returns:
+        bool | None: True when the profile was rebuilt, or None when the
+            resource has no published run extraction for its best run
+
+    Raises:
+        ProfileBuildError: when the extraction refers to units or extractions
+            that are gone, or to extractions that are no longer published
+    """
+    # deferred, like the claim modules
+    from learning_resources.profiles.run_profile import publish_resource_profile
+
+    resource = LearningResource.objects.get(id=resource_id)
+    # publish_claim_extractions publishes at most one run extraction: the
+    # best run's, as of the resource's last successful sweep
+    extraction = ClaimExtraction.objects.filter(
+        run__learning_resource=resource,
+        level=ClaimExtraction.Level.RUN,
+        published=True,
+    ).first()
+    if extraction is None:
+        log.info(
+            "No published run claims to rebuild a profile from for %s",
+            resource.readable_id,
+        )
+        return None
+    best_run = resource.best_run
+    if best_run is None or extraction.run_id != best_run.id:
+        log.info(
+            "Not rebuilding the profile of %s: its published run claims are for"
+            " run %s, not its best run %s; a claims sweep replaces them",
+            resource.readable_id,
+            extraction.run_id,
+            best_run.id if best_run else None,
+        )
+        return None
+    return publish_resource_profile(resource, extraction, force=True)
+
+
+@app.task(acks_late=True)
+def rebuild_resource_profiles(resource_ids: list[int]) -> int:
+    """
+    Queue a profile rebuild for each resource, without generating claims.
+
+    Args:
+        resource_ids (list of int): the LearningResource ids
+
+    Returns:
+        int: how many resources were queued
+    """
+    celery.group(
+        [rebuild_resource_profile.si(resource_id) for resource_id in resource_ids]
     ).apply_async()
     return len(resource_ids)
 
@@ -1977,10 +2101,71 @@ class SyncOCWCoursesTask(BaseWarehouseETLTask):
 SyncOCWCoursesTask = app.register_task(SyncOCWCoursesTask())
 
 
+# The catalog syncs, each with the views whose rebuild reruns it, in the order a
+# batch naming several queues them: programs look their courses up, so a
+# source's programs follow its courses. A program's course view reruns it too:
+# the xPRO programs sync drops a course Learn doesn't have yet, so a course
+# rebuild reruns it to add the course, and the MITx Online one reads that view.
+WAREHOUSE_VIEW_SYNCS = (
+    (SyncOCWCoursesTask, {"integrations__learn__ocw_courses"}),
+    (
+        SyncXproCoursesTask,
+        {"integrations__learn__xpro_courses", "integrations__learn__xpro_runs"},
+    ),
+    (
+        SyncXproProgramsTask,
+        {"integrations__learn__xpro_programs", "integrations__learn__xpro_courses"},
+    ),
+    (
+        SyncMITxOnlineCoursesTask,
+        {
+            "integrations__learn__mitxonline_courses",
+            "integrations__learn__mitxonline_runs",
+        },
+    ),
+    (
+        SyncMITxOnlineProgramsTask,
+        {
+            "integrations__learn__mitxonline_programs",
+            "integrations__learn__mitxonline_program_children",
+            "integrations__learn__mitxonline_courses",
+        },
+    ),
+)
+
+
+def queue_warehouse_syncs(view_names):
+    """
+    Queue a full run of each catalog sync that one of the named views reruns
+    (see WAREHOUSE_VIEW_SYNCS).
+
+    A source's syncs are chained in WAREHOUSE_VIEW_SYNCS order, and the sources
+    run side by side. Each sync checks ownership when it runs, so this queues
+    them whoever owns the source.
+
+    Args:
+        view_names (Iterable[str]): bare view names, e.g.
+            "integrations__learn__ocw_courses"
+
+    Returns:
+        tuple[list[str], list[str]]: the names of the tasks queued, and the
+        view names no sync reads
+    """
+    named = set(view_names)
+    to_queue = [task for task, views in WAREHOUSE_VIEW_SYNCS if views & named]
+    read = set().union(*(views for _, views in WAREHOUSE_VIEW_SYNCS))
+    by_source = {}
+    for task in to_queue:
+        by_source.setdefault(task.writes[0], []).append(task.si())
+    for signatures in by_source.values():
+        celery.chain(*signatures).delay()
+    return [task.name for task in to_queue], sorted(named - read)
+
+
 # Two loads of one run at once could prune on a read that predates the other's
-# upserts. The time limit keeps a load inside the lock, and inside the hour after
-# which the broker redelivers an unacknowledged task, and it is hard because
-# load_content_file swallows a soft limit's exception. A worker killed mid-load
+# upserts. The lock keeps a second load out, a redelivered copy included (see
+# SYNC_LOCK_SECONDS). The time limit keeps a load inside the lock, and it is hard
+# because load_content_file swallows a soft limit's exception. A worker killed mid-load
 # holds up the run until the lock expires. A load that finds it held tries again
 # until the same hour is up, then leaves the run to the next daily sync.
 CONTENT_FILE_LOAD_LOCK_SECONDS = 60 * 60
@@ -2006,7 +2191,9 @@ def load_warehouse_content_files(  # noqa: PLR0913
     allow_shrink: bool = False,
 ) -> int:
     """
-    Load one run's content files from the warehouse
+    Load one run's content files from the warehouse, and an Open edX run's
+    units. A failed read of the units keeps the run's units, as the archive
+    ETL does when it can't build them, and doesn't hold up the files.
 
     Args:
         etl_source (str): the run's source
@@ -2031,17 +2218,12 @@ def load_warehouse_content_files(  # noqa: PLR0913
         if run is None:
             log.info("No run to load %s content files for: %s", etl_source, run_id)
             return 0
-        lock = caches["redis"]
-        lock_key = f"warehouse_content_files:{etl_source}:{run_id}"
-        if not lock.add(lock_key, "1", timeout=CONTENT_FILE_LOAD_LOCK_SECONDS):
-            try:
-                raise self.retry(countdown=CONTENT_FILE_LOAD_RETRY_SECONDS)
-            except MaxRetriesExceededError:
-                log.warning(
-                    "Gave up waiting for a load of %s run %s", etl_source, run_id
-                )
-                return 0
-        try:
+        run_scope = {
+            "etl_source": etl_source,
+            warehouse_content_files.RUN_COLUMN: run_id,
+        }
+
+        def load():
             conn = connect_to_warehouse()
             try:
                 rows = list(
@@ -2050,12 +2232,27 @@ def load_warehouse_content_files(  # noqa: PLR0913
                         BaseWarehouseETLTask.qualified_name(
                             warehouse_content_files.VIEWS[etl_source]
                         ),
-                        where={
-                            "etl_source": etl_source,
-                            warehouse_content_files.RUN_COLUMN: run_id,
-                        },
+                        where=run_scope,
                     )
                 )
+                unit_rows = None
+                units_unread = False
+                if etl_source in warehouse_content_files.UNIT_VIEWS:
+                    try:
+                        unit_rows = list(
+                            iter_rows(
+                                conn,
+                                BaseWarehouseETLTask.qualified_name(
+                                    warehouse_content_files.UNIT_VIEWS[etl_source]
+                                ),
+                                where=run_scope,
+                            )
+                        )
+                    except Exception:
+                        log.exception(
+                            "Units not read for %s run %s", etl_source, run_id
+                        )
+                        units_unread = True
             finally:
                 conn.close()
             return warehouse_content_files.load_run(
@@ -2064,9 +2261,22 @@ def load_warehouse_content_files(  # noqa: PLR0913
                 expected_count=expected_count,
                 allow_mass_unpublish=allow_mass_unpublish is True,
                 allow_shrink=allow_shrink is True,
+                unit_rows=unit_rows,
+                units_unread=units_unread,
             )
-        finally:
-            lock.delete(lock_key)
+
+        count = run_locked(
+            self,
+            f"warehouse_content_files:{etl_source}:{run_id}",
+            load,
+            lock_seconds=CONTENT_FILE_LOAD_LOCK_SECONDS,
+            retry_seconds=CONTENT_FILE_LOAD_RETRY_SECONDS,
+            max_retries=CONTENT_FILE_LOAD_MAX_RETRIES,
+        )
+        if count is None:
+            log.warning("Gave up waiting for a load of %s run %s", etl_source, run_id)
+            return 0
+        return count
 
 
 class SyncContentFilesTask(BaseWarehouseETLTask):

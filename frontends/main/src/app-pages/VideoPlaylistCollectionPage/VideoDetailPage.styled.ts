@@ -38,11 +38,13 @@ export const ContentArea = styled.div(({ theme }) => ({
   },
 }))
 
-export const CategoryLabel = styled(Link)(({ theme }) => ({
+export const CategoryLabel = styled(Link, {
+  shouldForwardProp: (prop) => prop !== "$short",
+})<{ $short?: boolean }>(({ theme, $short }) => ({
   display: "block",
   ...theme.typography.body3,
   fontWeight: theme.typography.fontWeightBold,
-  color: theme.custom.colors.red,
+  color: $short ? theme.custom.colors.darkRed : theme.custom.colors.red,
   textTransform: "uppercase",
   letterSpacing: "1.92px",
   marginBottom: "8px",
@@ -91,39 +93,128 @@ export const DurationText = styled.span(({ theme }) => ({
 
 export const StyledVideoResourcePlayer = styled(VideoResourcePlayer)(
   ({ theme }) => ({
+    marginBottom: "40px",
     [theme.breakpoints.down("sm")]: {
       marginTop: "0",
+      marginBottom: "24px",
     },
   }),
 )
 
-export const BorderLine = styled.div(({ theme }) => ({
-  borderBottom: `4px solid ${theme.custom.colors.darkGray2}`,
-  marginBottom: "40px",
-  [theme.breakpoints.down("sm")]: {
-    marginBottom: "24px",
+export const DescriptionText = styled(Typography, {
+  shouldForwardProp: (prop) => prop !== "$short",
+})<Pick<TypographyProps, "component"> & { $short?: boolean }>(
+  ({ theme, $short }) => ({
+    ...theme.typography.body1,
+    ...richTextDescription,
+    color: theme.custom.colors.darkGray2,
+    marginBottom: "22px",
+    fontSize: "18px",
+    lineHeight: "30px",
+    [theme.breakpoints.down("sm")]: {
+      fontSize: "16px",
+      lineHeight: "28px",
+      marginBottom: "24px",
+    },
+    // Beside a short's player: 16px medium, spaced by its column.
+    ...($short && {
+      ...theme.typography.subtitle1,
+      lineHeight: "24px",
+      margin: 0,
+      [theme.breakpoints.down("sm")]: {
+        lineHeight: "24px",
+        margin: 0,
+      },
+    }),
+  }),
+)
+
+// ── Video short: the player beside "About this video" ──
+
+/** A short's metadata: the duration, then its topics 8px apart. */
+export const ShortMetaRow = styled.div(({ theme }) => ({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  columnGap: "24px",
+  ...theme.typography.body2,
+  lineHeight: "22px",
+}))
+
+export const ShortTopics = styled.span(({ theme }) => ({
+  display: "flex",
+  flexWrap: "wrap",
+  gap: "0 8px",
+  color: theme.custom.colors.silverGrayDark,
+}))
+
+/**
+ * The player (360px wide, so 640px tall) 64px from "About this video", which
+ * fills the rest of the row; 32px on tablets. Below tablet width they stack.
+ */
+export const ShortBody = styled.div(({ theme }) => ({
+  display: "flex",
+  flexDirection: "column",
+  gap: "24px",
+  [theme.breakpoints.up("md")]: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: "64px",
+  },
+  [theme.breakpoints.between("md", "lg")]: {
+    gap: "32px",
   },
 }))
 
-export const DescriptionText = styled(Typography)<
-  Pick<TypographyProps, "component">
->(({ theme }) => ({
-  ...theme.typography.body1,
-  ...richTextDescription,
-  color: theme.custom.colors.darkGray2,
-  marginBottom: "22px",
-  fontSize: "18px",
-  lineHeight: "30px",
-  [theme.breakpoints.down("sm")]: {
-    fontSize: "16px",
-    lineHeight: "28px",
-    marginBottom: "24px",
+/**
+ * 360px wide (640px tall at 9:16) beside the description. Below that the
+ * player keeps its own height-capped width, centred above the description.
+ */
+export const ShortPlayer = styled(VideoResourcePlayer)(({ theme }) => ({
+  flexShrink: 0,
+  borderRadius: "8px",
+  [theme.breakpoints.up("md")]: {
+    width: "360px",
+    marginInline: 0,
+  },
+}))
+
+export const ShortAbout = styled.div(({ theme }) => ({
+  flex: 1,
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "24px",
+  padding: "32px 0",
+  [theme.breakpoints.down("md")]: {
+    padding: 0,
+  },
+}))
+
+/** "About this video", followed by a rule to the column's edge. */
+export const AboutHeading = styled.h2(({ theme }) => ({
+  ...theme.typography.body3,
+  margin: 0,
+  fontWeight: theme.typography.fontWeightBold,
+  color: theme.custom.colors.silverGrayDark,
+  textTransform: "uppercase",
+  letterSpacing: "1.92px",
+  lineHeight: "150%",
+  display: "flex",
+  alignItems: "center",
+  gap: "16px",
+  "&::after": {
+    content: '""',
+    flex: 1,
+    borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
 }))
 
 // ── "More from playlist" list ──
 
-export const MoreFromTitle = styled(Typography)(({ theme }) => ({
+export const MoreFromTitle = styled(Typography)<
+  Pick<TypographyProps, "component">
+>(({ theme }) => ({
   ...theme.typography.body3,
   fontWeight: theme.typography.fontWeightBold,
   textTransform: "uppercase",
@@ -133,6 +224,38 @@ export const MoreFromTitle = styled(Typography)(({ theme }) => ({
   letterSpacing: "1.92px",
   [theme.breakpoints.down("sm")]: {
     padding: "24px 0",
+  },
+}))
+
+/**
+ * A shorts playlist's "More from" label: 56px below the short, 24px above
+ * the cards.
+ */
+export const ShortsMoreFromTitle = styled(MoreFromTitle)(({ theme }) => ({
+  padding: "56px 0 24px",
+  [theme.breakpoints.down("sm")]: {
+    padding: "40px 0 16px",
+  },
+}))
+
+/** "View all in <playlist> →", 48px below the cards. */
+export const ShortsSeeAllLink = styled(Link)(({ theme }) => ({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  marginTop: "48px",
+  ...theme.typography.subtitle1,
+  lineHeight: "150%",
+  color: theme.custom.colors.red,
+  textDecoration: "none",
+  "&:hover": { textDecoration: "underline" },
+  svg: {
+    width: "16px",
+    height: "16px",
+    color: theme.custom.colors.darkRed,
+  },
+  [theme.breakpoints.down("sm")]: {
+    marginTop: "32px",
   },
 }))
 

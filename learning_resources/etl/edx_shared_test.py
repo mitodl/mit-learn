@@ -1733,8 +1733,17 @@ def _staff_only_archive(tmp_path) -> Path:
         "chapter/ok.xml": '<chapter><sequential url_name="seq_ok"/></chapter>',
         "sequential/seq_ok.xml": '<sequential><vertical url_name="v_ok"/></sequential>',
         "vertical/v_ok.xml": (
-            '<vertical><html url_name="h_ok"/><video url_name="vid"/></vertical>'
+            '<vertical><html url_name="h_ok"/><video url_name="vid"/>'
+            '<video url_name="lecture"/></vertical>'
         ),
+        # one video, two languages: only the English transcript is kept
+        "video/lecture.xml": (
+            '<video url_name="lecture">'
+            '<transcript language="en" src="lecture-en.srt"/>'
+            '<transcript language="es" src="lecture-es.srt"/></video>'
+        ),
+        "static/lecture-en.srt": "1\n00:00:00,000 --> 00:00:01,000\nhi\n",
+        "static/lecture-es.srt": "1\n00:00:00,000 --> 00:00:01,000\nhola\n",
         "html/h_ok.xml": '<html filename="h_ok"/>',
         # undated: references the underscore-spelled twin of the shared asset
         "html/h_ok.html": '<p>ok</p><a href="/static/foo_bar.pdf">f</a>',
@@ -2035,6 +2044,26 @@ def test_unpublish_excluded_content_files_drops_unreferenced_static(
     ).exists()
 
 
+def test_unpublish_excluded_content_files_drops_other_languages(
+    staff_only_run, mock_deindex_tasks
+):
+    """A video's transcripts in other languages are unpublished; English stays"""
+    run = staff_only_run.run
+    english, spanish = (
+        _content_file(run, f"static/lecture-{language}.srt", published=True)
+        for language in ("en", "es")
+    )
+
+    rows = _unpublish(staff_only_run)
+
+    assert rows == [_row(run, total=2, excluded=1, unpublished=1)]
+    english.refresh_from_db()
+    spanish.refresh_from_db()
+    assert (english.published, spanish.published) == (True, False)
+    mock_deindex_tasks.opensearch.assert_called_once_with(run.id, unpublished_only=True)
+    mock_deindex_tasks.qdrant.assert_called_once_with(run.id)
+
+
 def test_unpublish_excluded_content_files_keeps_colliding_key(
     staff_only_run, mock_deindex_tasks
 ):
@@ -2291,9 +2320,40 @@ def test_process_course_archive_loads_units(mocker, mock_archive):
 
     process_course_archive(mocker.MagicMock(), key, run)
 
-    mock_load_units.assert_called_once_with(run, [unit_data])
+    mock_load_units.assert_called_once_with(run, [unit_data], failed_keys=[])
     run.refresh_from_db()
     assert (run.archive_key, run.checksum) == (key, "checksum")
+
+
+def test_process_course_archive_passes_failed_files_to_the_units(mocker, mock_archive):
+    """The units load is told which files failed, so it keeps their units"""
+    key = "mitxonline/openedx/raw_data/course_xml/course-v1:Test+Course+R1/abc123.xml.tar.gz"
+    run = LearningResourceRunFactory.create(published=True)
+    mocker.patch(
+        "learning_resources.etl.edx_shared.calc_checksum", return_value="checksum"
+    )
+    mock_archive.units.return_value = [{"external_id": "seq"}]
+
+    def transform(*args, failed_keys, **kwargs):
+        failed_keys.append("failed.pdf")
+        return iter([{"key": "content.txt"}])
+
+    mocker.patch(
+        "learning_resources.etl.edx_shared.transform_content_files",
+        side_effect=transform,
+    )
+    mocker.patch(
+        "learning_resources.etl.edx_shared.load_content_files", return_value=[1]
+    )
+    mock_load_units = mocker.patch(
+        "learning_resources.etl.edx_shared.load_course_units"
+    )
+
+    process_course_archive(mocker.MagicMock(), key, run)
+
+    mock_load_units.assert_called_once_with(
+        run, [{"external_id": "seq"}], failed_keys=["failed.pdf"]
+    )
 
 
 def test_process_course_archive_skips_runs_without_units(mocker):
@@ -2348,7 +2408,7 @@ def test_process_course_archive_unit_failure_is_not_retried(
 
     mock_load_files.assert_called_once()
     # a failed build keeps the run's units, minus unpublished files' links
-    mock_load_units.assert_called_once_with(run, [])
+    mock_load_units.assert_called_once_with(run, [], failed_keys=[])
     mock_log.exception.assert_called_once()
     run.refresh_from_db()
     # the receipt is recorded, so the same archive is skipped though the run
