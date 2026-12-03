@@ -51,6 +51,16 @@ def linkable_users():
     return unlinked_users().exclude(claimed_elsewhere()).exclude(shared_with_unlinked())
 
 
+def still_unlinked(pairs):
+    """Return the (id, external id) pairs whose user still has no global_id"""
+    unlinked = set(
+        User.objects.filter(
+            id__in=[user_id for user_id, _ in pairs], global_id__isnull=True
+        ).values_list("id", flat=True)
+    )
+    return [pair for pair in pairs if pair[0] in unlinked]
+
+
 class Command(BaseCommand):
     """
     Set global_id from scim_external_id for users that SCIM provisioned
@@ -96,7 +106,9 @@ class Command(BaseCommand):
         """Report duplicates, then sample, dry-run, or backfill"""
         candidates = unlinked_users()
         claimed = list(
-            candidates.filter(claimed_elsewhere()).values_list("id", "scim_external_id")
+            candidates.filter(claimed_elsewhere())
+            .order_by("id")
+            .values_list("id", "scim_external_id")
         )
         shared = list(
             candidates.filter(shared_with_unlinked())
@@ -124,17 +136,23 @@ class Command(BaseCommand):
             self.verify_sample(options["verify_sample"])
             return
         if options["dry_run"]:
+            self.stdout.write(
+                f"Would set global_id on {linkable_users().count()} users"
+            )
             return
 
-        updated, conflicts = self.backfill(options["batch_size"])
+        updated, conflicts, skipped = self.backfill(options["batch_size"])
         self.stdout.write(
             f"Set global_id on {updated} users; {len(conflicts)} conflicted "
-            "with a concurrent write"
+            f"with a concurrent write; {len(skipped)} were no longer linkable "
+            "when updated"
         )
         for user_id, external_id in conflicts:
             self.stdout.write(
                 f"  backfill_global_id_conflict: user_id={user_id} {external_id}"
             )
+        for user_id, external_id in skipped:
+            self.stdout.write(f"  no longer linkable: user_id={user_id} {external_id}")
 
     def verify_sample(self, size):
         """Check that a random sample of external ids names a Keycloak user"""
@@ -164,13 +182,16 @@ class Command(BaseCommand):
         A batch can still hit the global_id unique constraint if another row
         takes one of its ids after the batch is selected (e.g. a SCIM PUT sets
         global_id from externalId). That batch is rolled back and retried row
-        by row, so only the conflicting rows are skipped.
+        by row, so only the conflicting rows are skipped. A row that stopped
+        being linkable after its batch was selected (see link) is reported
+        apart from those, as it is left unlinked without a conflict.
 
-        :returns: the number of rows linked, and the (id, external id) pairs
-            that conflicted
+        :returns: the number of rows linked, the (id, external id) pairs that
+            conflicted, and those that were no longer linkable
         """
         updated = 0
         conflicts = []
+        skipped = []
         last_id = 0
         while True:
             batch = list(
@@ -180,18 +201,26 @@ class Command(BaseCommand):
                 .values_list("id", "scim_external_id")[:batch_size]
             )
             if not batch:
-                return updated, conflicts
+                return updated, conflicts, skipped
             last_id = batch[-1][0]
             try:
                 with transaction.atomic():
-                    updated += self.link([user_id for user_id, _ in batch])
+                    linked = self.link([user_id for user_id, _ in batch])
             except IntegrityError:
-                for user_id, external_id in batch:
+                for pair in batch:
                     try:
                         with transaction.atomic():
-                            updated += self.link([user_id])
+                            linked = self.link([pair[0]])
                     except IntegrityError:
-                        conflicts.append((user_id, external_id))
+                        conflicts.append(pair)
+                        continue
+                    updated += linked
+                    if not linked:
+                        skipped += still_unlinked([pair])
+            else:
+                updated += linked
+                if linked < len(batch):
+                    skipped += still_unlinked(batch)
             self.stdout.write(f"Linked {updated} users so far (through id {last_id})")
 
     def link(self, user_ids):

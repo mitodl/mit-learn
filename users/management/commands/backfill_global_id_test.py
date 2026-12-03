@@ -94,6 +94,7 @@ def test_backfill_dry_run_writes_nothing():
     user.refresh_from_db()
     assert user.global_id is None
     assert output.startswith("1 users have no global_id")
+    assert output.endswith("Would set global_id on 1 users\n")
 
 
 def test_backfill_retries_conflicting_batch_row_by_row(mocker):
@@ -179,7 +180,11 @@ def test_backfill_rechecks_eligibility_when_linking(mocker):
 
     user.refresh_from_db()
     assert user.global_id is None
-    assert "Set global_id on 0 users; 0 conflicted" in output
+    assert (
+        "Set global_id on 0 users; 0 conflicted with a concurrent write; "
+        "1 were no longer linkable when updated"
+    ) in output
+    assert f"  no longer linkable: user_id={user.id} {user.scim_external_id}" in output
 
 
 @pytest.mark.parametrize("option", ["--batch-size", "--verify-sample"])
