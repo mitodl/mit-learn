@@ -185,6 +185,66 @@ def test_sync_feed_loads_only_upcoming_events():
 
 
 @pytest.mark.parametrize(
+    ("feed_name", "source_url"),
+    [
+        ("ol_events", OL_EVENTS_URL),
+        ("mitpe_events", "https://professional.mit.edu/events"),
+    ],
+)
+def test_sync_feed_empty_events_feed_deletes_past_events(
+    settings, feed_name, source_url
+):
+    """With no upcoming events the feed's started events are still deleted"""
+    settings.MITPE_BASE_URL = "https://professional.mit.edu/"
+    _owned(feed_name, FeedType.events.name)
+    now = now_in_utc()
+    _sync(
+        feed_name,
+        FeedType.events.name,
+        [
+            event_row(
+                "a",
+                now + timedelta(days=1),
+                feed_name=feed_name,
+                feed_source_url=source_url,
+            ),
+            event_row(
+                "b",
+                now + timedelta(days=2),
+                feed_name=feed_name,
+                feed_source_url=source_url,
+            ),
+        ],
+    )
+    other = FeedSource.objects.create(
+        feed_type=FeedType.events.name, url="https://example.com/events", title="X"
+    )
+    FeedItem.objects.create(
+        source=other, guid="other", title="Other", url="https://example.com/1"
+    )
+    FeedEventDetail.objects.filter(feed_item__guid="a").update(
+        event_datetime=now - timedelta(hours=1)
+    )
+
+    assert _sync(feed_name, FeedType.events.name, []) == 0
+    assert sorted(FeedItem.objects.values_list("guid", flat=True)) == ["b", "other"]
+
+
+def test_sync_feed_skips_an_undated_news_item():
+    """A post with no publish date is skipped, as the feed transforms skip it"""
+    _owned("mitpe_news", FeedType.news.name)
+
+    loaded = _sync(
+        "mitpe_news",
+        FeedType.news.name,
+        [news_row("a", publish_date=None), news_row("b")],
+    )
+
+    assert loaded == 1
+    assert list(FeedItem.objects.values_list("guid", flat=True)) == ["b"]
+
+
+@pytest.mark.parametrize(
     ("stored", "kept", "refused"),
     [
         (10, 0, False),  # within the floor, e.g. Medium's ten newest posts replaced

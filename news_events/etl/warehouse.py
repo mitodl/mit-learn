@@ -24,6 +24,9 @@ to be run with the limit lifted.
 """
 
 import logging
+from urllib.parse import urljoin
+
+from django.conf import settings
 
 from learning_resources.etl.ownership import may_write
 from learning_resources.etl.warehouse_guards import (
@@ -36,6 +39,7 @@ from learning_resources.etl.warehouse_guards import (
 from main.utils import clean_data, now_in_utc
 from news_events.constants import FeedType
 from news_events.etl.loaders import load_feed_sources
+from news_events.etl.ol_events import OL_EVENTS_SOURCE_URL
 from news_events.models import FeedItem
 
 log = logging.getLogger(__name__)
@@ -49,6 +53,13 @@ MEDIUM_FEED = "medium_mit_news"
 # Medium's feed lists its ten newest posts, so a day with a few new ones
 # replaces that share of them. The share limit alone would refuse that.
 DELETE_FLOOR = 10
+
+# Each events feed's FeedSource url, as its transform sets it and the view
+# repeats it, for a day the view has no rows for the feed
+EVENTS_SOURCE_URLS = {
+    "ol_events": lambda: OL_EVENTS_SOURCE_URL,
+    "mitpe_events": lambda: urljoin(settings.MITPE_BASE_URL, "/events"),
+}
 
 
 def _image(url: str | None, alt: str | None, description: str | None) -> dict | None:
@@ -74,7 +85,9 @@ def transform_item(row: dict, feed_type: str) -> dict:
         detail = {
             "authors": warehouse_list(row["authors"]),
             "topics": warehouse_list(row["topics"]),
-            "publish_date": utc_timestamp(row["publish_date"]),
+            # Null for an undated post: load_feed_item logs and skips the item,
+            # as it does for the feed transforms
+            "publish_date": utc_timestamp_or_none(row["publish_date"]),
         }
     else:
         detail = {
@@ -176,7 +189,16 @@ def sync_feed(
     if feed_type == FeedType.news.name:
         refuse_empty(**{feed_name: rows})
     elif not rows:
-        log.info("No upcoming events in %s, nothing to load", feed_name)
+        # With no rows there is no source to load, but the events that have
+        # started still have to go, as the loader removes them on every run
+        deleted, _ = FeedItem.objects.filter(
+            source__feed_type=feed_type,
+            source__url=EVENTS_SOURCE_URLS[feed_name](),
+            event_details__event_datetime__lt=now_in_utc(),
+        ).delete()
+        log.info(
+            "No upcoming events in %s, deleted %d past event(s)", feed_name, deleted
+        )
         return 0
 
     source = transform_source(rows, feed_type)
