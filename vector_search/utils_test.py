@@ -2660,6 +2660,33 @@ def test_overridden_content_files_collection_is_not_managed(
     assert RESOURCES_COLLECTION_NAME in touched
 
 
+def test_query_conditions_on_an_unmapped_collection_use_the_content_file_map():
+    """A collection named through the content-file endpoint keeps its filters"""
+    conditions = qdrant_query_conditions(
+        {"course_number": ["6.00"]}, collection_name="test.platform_content_files"
+    )
+
+    assert [condition.key for condition in conditions.must] == [
+        QDRANT_CONTENT_FILE_PARAM_MAP["course_number"]
+    ]
+
+
+def test_embed_resources_writes_course_metadata_after_the_resource_batch(mocker):
+    """A content-file failure can't hold back the resource batch"""
+    resource_client = mocker.patch("vector_search.utils.qdrant_client").return_value
+    mocker.patch("vector_search.utils.ensure_qdrant_collections")
+    mocker.patch(
+        "vector_search.utils._embed_course_metadata_as_contentfile",
+        side_effect=RuntimeError("content-file cluster down"),
+    )
+    course = LearningResourceFactory.create(resource_type=COURSE_TYPE)
+
+    with pytest.raises(RuntimeError):
+        embed_learning_resources([course.id], COURSE_TYPE, overwrite=True)
+
+    resource_client.batch_update_points.assert_called_once()
+
+
 def test_embed_content_files_writes_through_the_content_files_client(mocker):
     """Content-file embedding writes ask for the content-file collection's client"""
     clients = {}

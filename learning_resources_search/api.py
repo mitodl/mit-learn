@@ -1051,7 +1051,8 @@ def get_similar_topics_qdrant(
             list of topic values
     """
     encoder = dense_encoder()
-    client = qdrant_client()
+    # resources and topics are both on the main cluster
+    client = qdrant_client(RESOURCES_COLLECTION_NAME)
     serialized_resource = LearningResourceSerializer(resource).data
 
     response = client.retrieve(

@@ -65,7 +65,6 @@ from vector_search.constants import (
     QDRANT_OPTIMIZER_THRESHOLD_LARGE,
     QDRANT_OPTIMIZER_THRESHOLD_MEDIUM,
     QDRANT_OPTIMIZER_THRESHOLD_SMALL,
-    QDRANT_RESOURCE_PARAM_MAP,
     RESOURCE_AGE_DATE_PAYLOAD_KEY,
     RESOURCE_EMBEDDING_CHECKSUM_FIELD,
     RESOURCE_EMBEDDING_VERSION,
@@ -143,6 +142,16 @@ def qdrant_client(collection_name=None):
 def async_qdrant_client(collection_name=None):
     """Return the async client for the cluster that holds ``collection_name``"""
     return _async_cluster_client(*_cluster(collection_name))
+
+
+def collection_param_map(collection_name):
+    """
+    Return the request-param to payload-key map for a collection. A name the
+    map doesn't know can only come from the content-file search endpoint's
+    collection_name (e.g. a platform collection compared side by side), so it
+    gets the content-file map.
+    """
+    return COLLECTION_PARAM_MAP.get(collection_name, QDRANT_CONTENT_FILE_PARAM_MAP)
 
 
 def managed_collections():
@@ -367,7 +376,7 @@ def embed_topics():
     """
     Embed and store new (sub)topics and remove non-existent ones from Qdrant
     """
-    client = qdrant_client()
+    client = qdrant_client(TOPICS_COLLECTION_NAME)
     create_qdrant_collections(force_recreate=False)
     indexed_count = client.count(collection_name=TOPICS_COLLECTION_NAME).count
 
@@ -696,7 +705,7 @@ def update_learning_resource_payload(serialized_document):
     Refresh a resource's Qdrant payload without re-embedding.
     """
     point_id = vector_point_id(vector_point_key(serialized_document))
-    qdrant_client().overwrite_payload(
+    qdrant_client(RESOURCES_COLLECTION_NAME).overwrite_payload(
         collection_name=RESOURCES_COLLECTION_NAME,
         payload=serialized_document,
         points=[point_id],
@@ -716,7 +725,7 @@ def update_featured_ranks(featured_ranks):
     Args:
         featured_ranks (dict): featured rank by LearningResource
     """
-    client = qdrant_client()
+    client = qdrant_client(RESOURCES_COLLECTION_NAME)
     point_ids = []
     for resource, rank in featured_ranks.items():
         point_id = vector_point_id(
@@ -829,7 +838,7 @@ def should_generate_resource_embeddings(serialized_document, embedding_context):
     re-embedded once, which is what pulls the existing catalog onto a new
     context format.
     """
-    client = qdrant_client()
+    client = qdrant_client(RESOURCES_COLLECTION_NAME)
     point_id = vector_point_id(vector_point_key(serialized_document))
     response = client.retrieve(
         collection_name=RESOURCES_COLLECTION_NAME,
@@ -1149,7 +1158,7 @@ def _summarize_content_files_for_embedding(
     return refreshed_docs
 
 
-def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C901
+def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0912, PLR0915, C901
     """
     Embed learning resources
 
@@ -1195,7 +1204,6 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
             if (point.payload or {}).get("id") is not None:
                 current_point_ids[point.payload["id"]] = point.id
         stale_points_filter = _stale_resource_points_filter(current_point_ids)
-        _embed_course_metadata_as_contentfile(serialized_resources)
     else:
         serialized_resources = _iter_serialized_content_files(ids)
 
@@ -1347,6 +1355,10 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
             update_operations=update_operations,
             wait=False,
         )
+    if resource_type != CONTENT_FILE_TYPE:
+        # After the resource batch: the content-file collection can be on
+        # another cluster, and its failure shouldn't hold back the resources
+        _embed_course_metadata_as_contentfile(serialized_resources)
 
 
 def _stale_resource_points_filter(current_point_ids):
@@ -1743,7 +1755,7 @@ async def async_qdrant_aggregations(
     if not aggregation_keys:
         return {}
 
-    param_map = COLLECTION_PARAM_MAP.get(collection_name, QDRANT_RESOURCE_PARAM_MAP)
+    param_map = collection_param_map(collection_name)
     client = async_qdrant_client(collection_name)
 
     async def _get_facet(agg_key: str):
@@ -1880,7 +1892,7 @@ def qdrant_query_conditions(params, collection_name=RESOURCES_COLLECTION_NAME):
     Return a list of Qdrant FieldCondition objects based on params
     """
 
-    qdrant_param_map = COLLECTION_PARAM_MAP.get(collection_name)
+    qdrant_param_map = collection_param_map(collection_name)
     if not params or not qdrant_param_map:
         return None
     must = []
