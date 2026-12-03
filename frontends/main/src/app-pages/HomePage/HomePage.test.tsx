@@ -58,18 +58,12 @@ const setupAPIs = () => {
   setMockResponse.get(urls.learningPaths.membershipList(), [])
 
   const featured = learningResources.resources({ count: 2 })
-  const media = learningResources.resources({ count: 2 })
   const attestations = testimonials.testimonials({ count: 3 })
 
   setMockResponse.get(
     expect.stringContaining(urls.learningResources.featured()),
     featured,
   )
-  setMockResponse.get(
-    expect.stringContaining(urls.learningResources.list()),
-    media,
-  )
-
   setMockResponse.get(
     urls.newsEvents.list({
       feed_type: ["news"],
@@ -104,7 +98,7 @@ const setupAPIs = () => {
   })
 
   mockedUseFeatureFlag.mockReturnValue(false)
-  return { featured, media }
+  return { featured }
 }
 
 describe("UAI Announcement Card", () => {

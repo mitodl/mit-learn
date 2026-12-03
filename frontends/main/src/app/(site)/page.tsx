@@ -59,30 +59,6 @@ const Page: React.FC<AppPageProps<"/">> = async () => {
         professional: true,
       }),
     ),
-    // Media carousel "All"
-    queryClient.prefetchQuery(
-      learningResourceQueries.list({
-        resource_type: ["video", "podcast_episode"],
-        limit: 12,
-        sortby: "new",
-      }),
-    ),
-    // Media carousel "Videos"
-    queryClient.prefetchQuery(
-      learningResourceQueries.list({
-        resource_type: ["video"],
-        limit: 12,
-        sortby: "new",
-      }),
-    ),
-    // Media carousel "Podcasts"
-    queryClient.prefetchQuery(
-      learningResourceQueries.list({
-        resource_type: ["podcast_episode"],
-        limit: 12,
-        sortby: "new",
-      }),
-    ),
     // Browse by Topic
     queryClient.prefetchQuery(topicQueries.list({ is_toplevel: true })),
 
