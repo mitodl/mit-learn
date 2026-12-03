@@ -312,6 +312,30 @@ if (
                 "schedule": crontab(minute=30, hour=14),
                 "kwargs": {"full_refresh": True},
             },
+            # The data platform loads the feeds once a day at 04:50 UTC and
+            # rebuilds the feed views after 06:00; the legacy pipelines poll
+            # every 3 hours. The warehouse_views_rebuilt webhook queues these
+            # right after a rebuild, and this run is the reconciliation.
+            "warehouse-sync-medium-mit-news-every-1-days": {
+                "task": "news_events.tasks.SyncMediumMITNewsTask",
+                "schedule": crontab(minute=15, hour=10),
+                "kwargs": {"full_refresh": True},
+            },
+            "warehouse-sync-mitpe-news-every-1-days": {
+                "task": "news_events.tasks.SyncMITPENewsTask",
+                "schedule": crontab(minute=15, hour=10),
+                "kwargs": {"full_refresh": True},
+            },
+            "warehouse-sync-ol-events-every-1-days": {
+                "task": "news_events.tasks.SyncOLEventsTask",
+                "schedule": crontab(minute=15, hour=10),
+                "kwargs": {"full_refresh": True},
+            },
+            "warehouse-sync-mitpe-events-every-1-days": {
+                "task": "news_events.tasks.SyncMITPEEventsTask",
+                "schedule": crontab(minute=15, hour=10),
+                "kwargs": {"full_refresh": True},
+            },
         }
     )
 

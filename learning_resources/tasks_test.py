@@ -3584,6 +3584,10 @@ def test_warehouse_view_syncs_cover_every_catalog_sync():
         tasks.SyncXproProgramsTask,
         tasks.SyncMITxOnlineCoursesTask,
         tasks.SyncMITxOnlineProgramsTask,
+        tasks.SyncMediumMITNewsTask,
+        tasks.SyncMITPENewsTask,
+        tasks.SyncOLEventsTask,
+        tasks.SyncMITPEEventsTask,
     ):
         assert task.table_name in by_task[task]
 
