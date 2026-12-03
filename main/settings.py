@@ -15,6 +15,8 @@ import datetime
 import logging
 import os
 import platform
+from importlib.util import find_spec
+from pathlib import Path
 from urllib.parse import urljoin
 
 import dj_database_url
@@ -972,6 +974,15 @@ EMBEDDINGS_EXTERNAL_FETCH_USE_WEBDRIVER = get_bool(
 WEBDRIVER_WAIT_SECONDS = get_int(name="WEBDRIVER_WAIT_SECONDS", default=10)
 LITELLM_TOKEN_ENCODING_NAME = get_string(
     name="LITELLM_TOKEN_ENCODING_NAME", default=None
+)
+# tiktoken downloads an encoding on first use unless TIKTOKEN_CACHE_DIR holds a
+# copy. litellm bundles cl100k_base and o200k_base, but newer releases (1.103.11,
+# not 1.100.4) point tiktoken at them only once litellm counts tokens itself,
+# not on import, and the app calls tiktoken directly. Found without importing
+# litellm.
+os.environ.setdefault(
+    "TIKTOKEN_CACHE_DIR",
+    str(Path(find_spec("litellm").origin).parent / "litellm_core_utils" / "tokenizers"),
 )
 LITELLM_CUSTOM_PROVIDER = get_string(name="LITELLM_CUSTOM_PROVIDER", default="openai")
 LITELLM_API_BASE = get_string(name="LITELLM_API_BASE", default=None)
