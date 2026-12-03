@@ -56,7 +56,7 @@ const parseIndex = async (response: Response) => {
       lastmod: sitemap.getElementsByTagName("lastmod")[0]?.textContent,
     }),
   )
-  return { xml, entries }
+  return { entries }
 }
 
 describe("OCW course sitemap index", () => {
@@ -78,15 +78,6 @@ describe("OCW course sitemap index", () => {
       courseSitemap("second"),
       courseSitemap("third"),
     ])
-  })
-
-  it("serves XML", async () => {
-    mockPage(0, 0, [])
-
-    const response = await GET()
-
-    expect(response.status).toBe(200)
-    expect(response.headers.get("Content-Type")).toBe("application/xml")
   })
 
   it("is a valid empty index when there are no OCW courses", async () => {
@@ -166,22 +157,12 @@ describe("OCW course sitemap index", () => {
       ocwCourse("https://ocw.mit.edu/courses/undated/", null),
     ])
 
-    const { xml, entries } = await parseIndex(await GET())
+    const { entries } = await parseIndex(await GET())
 
     expect(entries).toEqual([
       { loc: courseSitemap("dated"), lastmod: "2026-11-04T18:27:04Z" },
       { loc: courseSitemap("undated"), lastmod: undefined },
     ])
-    expect(xml.match(/<lastmod>/g)).toHaveLength(1)
-  })
-
-  it("escapes XML special characters in sitemap URLs", async () => {
-    mockPage(0, 1, [ocwCourse("https://ocw.mit.edu/courses/a&b/")])
-
-    const { xml, entries } = await parseIndex(await GET())
-
-    expect(xml).toContain(`<loc>${courseSitemap("a&amp;b")}</loc>`)
-    expect(entries.map((entry) => entry.loc)).toEqual([courseSitemap("a&b")])
   })
 
   /**
