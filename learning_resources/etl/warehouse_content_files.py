@@ -39,6 +39,7 @@ import json
 import logging
 from collections.abc import Collection
 from enum import StrEnum
+from typing import NamedTuple
 
 from django.db.models import Count, Q
 
@@ -86,6 +87,9 @@ FINGERPRINT_COLUMNS = {
     ETLSource.xpro.name: ("last_modified", "release_date"),
     ETLSource.ocw.name: ("last_modified",),
 }
+# What a units-only retry reads of a run's files besides the FINGERPRINT_COLUMNS
+# (retry_run_units): not their text
+UNITS_RETRY_COLUMNS = ("key", "course_xml_version", "extraction_status")
 
 
 class UnitsLoad(StrEnum):
@@ -167,16 +171,26 @@ def _stored_runs(etl_source: str) -> dict[str, tuple[str | None, int]]:
     return stored
 
 
+class RunsToLoad(NamedTuple):
+    """What a source's sync loads"""
+
+    # (run_id, number of rows) of each run to load
+    files: list[tuple[str, int]]
+    # run_id of each run whose files are current and whose units are pending,
+    # to retry alone (retry_run_units)
+    units: list[str]
+
+
 def runs_to_load(
     etl_source: str, run_stats: list[dict], *, allow_mass_unpublish: bool = False
-) -> list[tuple[str, int]]:
+) -> RunsToLoad:
     """
     Choose the runs a source's sync should load.
 
     A run is loaded when its fingerprint differs from the stored one, or when
     it has no published files, as process_course_archive reloads a run whose
     files were unpublished or deleted since. A run whose files are current and
-    whose units are pending is left to runs_with_units_pending.
+    whose units are pending gets its units retried alone.
 
     Args:
         etl_source (str): the source
@@ -184,7 +198,7 @@ def runs_to_load(
         allow_mass_unpublish (bool): lift the limit on how many files may go
 
     Returns:
-        list of (run_id, number of rows) to load
+        RunsToLoad: the runs whose files to load, and those whose units to retry
 
     Raises:
         ExtractException: the view is empty, or the loads would unpublish too
@@ -193,7 +207,7 @@ def runs_to_load(
     refuse_empty(**{VIEWS[etl_source]: run_stats})
     stored = _stored_runs(etl_source)
 
-    to_load = []
+    to_load = RunsToLoad(files=[], units=[])
     missing = 0
     for stats in run_stats:
         run_id = stats[RUN_COLUMN]
@@ -201,9 +215,13 @@ def runs_to_load(
             continue
         checksum, published_files = stored[run_id]
         fingerprint = _fingerprint(etl_source, stats)
-        if published_files and checksum in (fingerprint, _units_pending(fingerprint)):
+        if published_files and checksum == fingerprint:
             continue
-        to_load.append((run_id, stats["row_count"]))
+        if published_files and checksum == _units_pending(fingerprint):
+            if etl_source in UNIT_VIEWS:
+                to_load.units.append(run_id)
+            continue
+        to_load.files.append((run_id, stats["row_count"]))
         missing += max(published_files - stats["row_count"], 0)
     if not allow_mass_unpublish:
         refuse_unpublish_share(
@@ -212,31 +230,6 @@ def runs_to_load(
             missing,
         )
     return to_load
-
-
-def runs_with_units_pending(etl_source: str, run_stats: list[dict]) -> list[str]:
-    """
-    Choose the runs whose files are current and whose units didn't load, for a
-    sync to retry their units alone (retry_run_units)
-
-    Args:
-        etl_source (str): the source
-        run_stats (list of dict): one row per run from iter_group_stats
-
-    Returns:
-        list of str: the run ids
-    """
-    if etl_source not in UNIT_VIEWS:
-        return []
-    stored = _stored_runs(etl_source)
-    pending = []
-    for stats in run_stats:
-        checksum, published_files = stored.get(stats[RUN_COLUMN], (None, 0))
-        if published_files and checksum == _units_pending(
-            _fingerprint(etl_source, stats)
-        ):
-            pending.append(stats[RUN_COLUMN])
-    return pending
 
 
 def _transform_common(row: dict) -> dict:
@@ -357,17 +350,7 @@ def _units_match_files(
     """
     if not (rows and unit_rows):
         return True
-    return _units_match_versions(
-        run, {row["course_xml_version"] for row in rows}, unit_rows
-    )
-
-
-def _units_match_versions(
-    run: LearningResourceRun, file_versions: set, unit_rows: list[dict] | None
-) -> bool:
-    """Tell whether a run's unit rows are all from the one export its files are"""
-    if not (file_versions and unit_rows):
-        return True
+    file_versions = {row["course_xml_version"] for row in rows}
     unit_versions = {row["course_xml_version"] for row in unit_rows}
     if len(file_versions) == 1 and unit_versions == file_versions:
         return True
@@ -590,29 +573,10 @@ def load_run(  # noqa: PLR0913
     return len(file_ids)
 
 
-def _stats_of_groups(etl_source: str, group_stats: list[dict]) -> dict:
-    """Combine a run's iter_group_stats rows, grouped below the run, into its stats"""
-    stats = {"row_count": sum(group["row_count"] for group in group_stats)}
-    for column in FINGERPRINT_COLUMNS[etl_source]:
-        stats[f"{column}_count"] = sum(
-            group[f"{column}_count"] for group in group_stats
-        )
-        stats[f"{column}_max"] = max(
-            (
-                group[f"{column}_max"]
-                for group in group_stats
-                if group[f"{column}_max"] is not None
-            ),
-            default=None,
-        )
-    return stats
-
-
 def retry_run_units(
     run: LearningResourceRun,
-    version_stats: list[dict],
+    rows: list[dict],
     unit_rows: list[dict] | None,
-    failed_keys: Collection[str],
     *,
     units_unread: bool = False,
 ) -> bool:
@@ -626,19 +590,17 @@ def retry_run_units(
 
     Args:
         run (LearningResourceRun): the run
-        version_stats (list of dict): iter_group_stats over the run's rows in
-            its files view, grouped by course_xml_version, with the
-            FINGERPRINT_COLUMNS
+        rows (list of dict): the run's rows in its files view, with the
+            UNITS_RETRY_COLUMNS and its source's FINGERPRINT_COLUMNS. One read,
+            so the aggregates and the failed keys are from the same export
         unit_rows (list of dict | None): the run's rows in its units view
-        failed_keys (collection of str): keys of the run's files whose text
-            failed to extract
         units_unread (bool): the units view couldn't be read
 
     Returns:
         bool: whether the units loaded
     """
     etl_source = run.learning_resource.etl_source
-    fingerprint = _fingerprint(etl_source, _stats_of_groups(etl_source, version_stats))
+    fingerprint = _fingerprint(etl_source, _stats_of_rows(etl_source, rows))
     # a load may have run since the sync chose this run
     run.refresh_from_db(fields=["checksum"])
     if run.checksum != _units_pending(fingerprint):
@@ -651,10 +613,10 @@ def retry_run_units(
         unit_rows,
         files_landed=True,
         units_unread=units_unread,
-        units_match=_units_match_versions(
-            run, {group["course_xml_version"] for group in version_stats}, unit_rows
-        ),
-        failed_keys=failed_keys,
+        units_match=_units_match_files(run, rows, unit_rows),
+        failed_keys=[
+            row["key"] for row in rows if row["extraction_status"] == EXTRACTION_FAILED
+        ],
     )
     if units == UnitsLoad.LOADED:
         run.checksum = fingerprint

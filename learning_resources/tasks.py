@@ -2309,9 +2309,10 @@ def load_warehouse_content_files(  # noqa: PLR0913
 def load_warehouse_units(self, etl_source: str, run_id: str) -> bool:
     """
     Load the units of a run whose files landed and whose units didn't, reading
-    only the files' aggregates and failed keys, not their text, and leaving the
-    files and their index alone (warehouse_content_files.retry_run_units). It
-    holds the lock a load of the run does.
+    only the columns of the files that give their aggregates and failed keys,
+    not their text, and leaving the files and their index alone
+    (warehouse_content_files.retry_run_units). It holds the lock a load of the
+    run does.
 
     Args:
         etl_source (str): the run's source
@@ -2335,34 +2336,24 @@ def load_warehouse_units(self, etl_source: str, run_id: str) -> bool:
         def load():
             conn = connect_to_warehouse()
             try:
-                view = BaseWarehouseETLTask.qualified_name(
-                    warehouse_content_files.VIEWS[etl_source]
-                )
-                version_stats = list(
-                    iter_group_stats(
+                rows = list(
+                    iter_rows(
                         conn,
-                        view,
-                        "course_xml_version",
-                        columns=warehouse_content_files.FINGERPRINT_COLUMNS[etl_source],
+                        BaseWarehouseETLTask.qualified_name(
+                            warehouse_content_files.VIEWS[etl_source]
+                        ),
+                        columns=(
+                            *warehouse_content_files.UNITS_RETRY_COLUMNS,
+                            *warehouse_content_files.FINGERPRINT_COLUMNS[etl_source],
+                        ),
                         where=run_scope,
                     )
                 )
-                failed = warehouse_content_files.EXTRACTION_FAILED
-                failed_keys = [
-                    row["key"]
-                    for row in iter_rows(
-                        conn, view, where={**run_scope, "extraction_status": failed}
-                    )
-                ]
                 unit_rows, units_unread = _read_unit_rows(conn, etl_source, run_scope)
             finally:
                 conn.close()
             return warehouse_content_files.retry_run_units(
-                run,
-                version_stats,
-                unit_rows,
-                failed_keys,
-                units_unread=units_unread,
+                run, rows, unit_rows, units_unread=units_unread
             )
 
         loaded = run_locked(
@@ -2420,22 +2411,19 @@ class SyncContentFilesTask(BaseWarehouseETLTask):
         to_load = warehouse_content_files.runs_to_load(
             etl_source, run_stats, allow_mass_unpublish=allow_mass_unpublish
         )
-        units_pending = warehouse_content_files.runs_with_units_pending(
-            etl_source, run_stats
-        )
         log.info(
             "Queueing %d %s runs' content files and %d runs' units",
-            len(to_load),
+            len(to_load.files),
             etl_source,
-            len(units_pending),
+            len(to_load.units),
         )
-        for run_id, row_count in to_load:
+        for run_id, row_count in to_load.files:
             load_warehouse_content_files.delay(
                 etl_source, run_id, row_count, allow_shrink=allow_mass_unpublish
             )
-        for run_id in units_pending:
+        for run_id in to_load.units:
             load_warehouse_units.delay(etl_source, run_id)
-        return len(to_load) + len(units_pending)
+        return len(to_load.files) + len(to_load.units)
 
 
 class SyncOCWContentFilesTask(SyncContentFilesTask):

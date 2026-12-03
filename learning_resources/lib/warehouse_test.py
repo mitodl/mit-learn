@@ -338,6 +338,24 @@ def test_iter_rows_rejects_unsafe_where_columns():
         list(iter_rows(MagicMock(), "catalog.schema.view", where={"a = 1 --": "x"}))
 
 
+def test_iter_rows_selects_the_columns_quoted():
+    """Named columns are selected quoted, so a reserved word such as key reads"""
+    conn = MagicMock()
+    cursor = _make_cursor(["key"], [])
+    conn.cursor.return_value = cursor
+
+    list(iter_rows(conn, "catalog.schema.my_view", columns=("key", "title")))
+
+    query = cursor.execute.call_args.args[0]
+    assert query == "SELECT `key`, `title` FROM catalog.schema.my_view"
+
+
+def test_iter_rows_rejects_unsafe_columns():
+    """A selected column goes into the SQL, so anything but an identifier is refused"""
+    with pytest.raises(ValueError, match="Unsafe column name"):
+        list(iter_rows(MagicMock(), "catalog.schema.view", columns=("`a`; --",)))
+
+
 def test_iter_rows_accepts_dotted_identifiers():
     """iter_rows accepts fully-qualified catalog.schema.table names."""
     conn = MagicMock()
