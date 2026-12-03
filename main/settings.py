@@ -840,6 +840,19 @@ QDRANT_QUERY_EMBEDDING_CACHE_TTL = get_int(
 QDRANT_BASE_COLLECTION_NAME = get_string(
     name="QDRANT_COLLECTION_NAME", default="resource_embeddings"
 )
+# The content-file collection can be another collection, or an alias, on another
+# cluster, so moving content-file search and embedding writes to a collection the
+# data platform writes (and back) is configuration. Unset, it is the base
+# collection's content_files on the main cluster, which Learn creates and
+# manages; set, Learn only reads and writes its points.
+QDRANT_CONTENT_FILES_COLLECTION_NAME = get_string(
+    name="QDRANT_CONTENT_FILES_COLLECTION_NAME", default=""
+)
+QDRANT_CONTENT_FILES_HOST = get_string(name="QDRANT_CONTENT_FILES_HOST", default="")
+# Defaults to QDRANT_API_KEY
+QDRANT_CONTENT_FILES_API_KEY = get_string(
+    name="QDRANT_CONTENT_FILES_API_KEY", default=""
+)
 QDRANT_DENSE_MODEL = get_string(name="QDRANT_DENSE_MODEL", default=None)
 QDRANT_SPARSE_MODEL = get_string(
     name="QDRANT_SPARSE_MODEL_V2", default="sklearn/hashing_vectorizer_sparse_model"

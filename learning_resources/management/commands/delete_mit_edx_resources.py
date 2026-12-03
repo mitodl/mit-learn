@@ -75,7 +75,7 @@ def remove_edx_from_qdrant() -> list[str]:
     failed = []
     for collection in (RESOURCES_COLLECTION_NAME, CONTENT_FILES_COLLECTION_NAME):
         try:
-            client = qdrant_client()
+            client = qdrant_client(collection)
             if not client.collection_exists(collection):
                 continue
             params = {"platform": EDX}

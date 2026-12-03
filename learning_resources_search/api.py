@@ -1202,7 +1202,7 @@ def _qdrant_similar_results(
     )
 
     encoder = dense_encoder()
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     return [
         hit.payload
         for hit in client.query_points(

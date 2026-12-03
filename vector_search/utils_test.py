@@ -1,5 +1,6 @@
 import asyncio
 import difflib
+import importlib
 import json
 import math
 import os
@@ -49,6 +50,7 @@ from learning_resources_search.serializers import (
     serialize_bulk_learning_resources,
 )
 from main.utils import checksum_for_content, now_in_utc
+from vector_search import constants
 from vector_search.constants import (
     COMPLETENESS_PAYLOAD_KEY,
     CONTENT_FILES_COLLECTION_NAME,
@@ -2512,7 +2514,7 @@ def test_qdrant_cloud_inference_client(mocker, settings):
     )
     sparse_encoder.cache_clear()
     dense_encoder.cache_clear()
-    vector_qdrant_client.cache_clear()
+    vs_utils._cluster_client.cache_clear()  # noqa: SLF001
     vector_qdrant_client()
     # Verify that cloud inference is enabled when using the cloud encoder
     first_call_kwargs = mock_qdrant_client_cls.call_args.kwargs
@@ -2523,12 +2525,156 @@ def test_qdrant_cloud_inference_client(mocker, settings):
         "vector_search.encoders.sparse_hash.SparseHashEncoder"
     )
     mock_qdrant_client_cls.reset_mock()
-    vector_qdrant_client.cache_clear()
+    vs_utils._cluster_client.cache_clear()  # noqa: SLF001
     sparse_encoder.cache_clear()
     dense_encoder.cache_clear()
     vector_qdrant_client()
     second_call_kwargs = mock_qdrant_client_cls.call_args.kwargs
     assert second_call_kwargs.get("cloud_inference", False) is False
+
+
+@pytest.fixture
+def fresh_qdrant_clients():
+    """Build the per-cluster clients again, and drop them after the test"""
+    vs_utils._cluster_client.cache_clear()  # noqa: SLF001
+    vs_utils._async_cluster_client.cache_clear()  # noqa: SLF001
+    yield
+    vs_utils._cluster_client.cache_clear()  # noqa: SLF001
+    vs_utils._async_cluster_client.cache_clear()  # noqa: SLF001
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients")
+def test_qdrant_client_defaults_share_one_client(mocker, settings):
+    """Unset, the content-file collection is the base one, on the one shared client"""
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+    async_cls = mocker.patch("vector_search.utils.AsyncQdrantClient")
+
+    assert CONTENT_FILES_COLLECTION_NAME.endswith(".content_files")
+    assert (
+        vector_qdrant_client(CONTENT_FILES_COLLECTION_NAME)
+        is vector_qdrant_client(RESOURCES_COLLECTION_NAME)
+        is vector_qdrant_client()
+    )
+    client_cls.assert_called_once()
+    assert client_cls.call_args.kwargs["url"] == settings.QDRANT_HOST
+    assert vs_utils.async_qdrant_client(
+        CONTENT_FILES_COLLECTION_NAME
+    ) is vs_utils.async_qdrant_client(RESOURCES_COLLECTION_NAME)
+    async_cls.assert_called_once()
+    assert vs_utils.managed_collections() == [
+        RESOURCES_COLLECTION_NAME,
+        CONTENT_FILES_COLLECTION_NAME,
+        vs_utils.TOPICS_COLLECTION_NAME,
+    ]
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients")
+def test_qdrant_client_content_files_on_another_cluster(mocker, settings):
+    """QDRANT_CONTENT_FILES_HOST/_API_KEY give the content-file collection its own client"""
+    settings.QDRANT_CONTENT_FILES_HOST = "https://platform"
+    settings.QDRANT_CONTENT_FILES_API_KEY = "platform-key"
+    settings.QDRANT_API_KEY = "learn-key"
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+    async_cls = mocker.patch("vector_search.utils.AsyncQdrantClient")
+
+    for build, cls in (
+        (vector_qdrant_client, client_cls),
+        (vs_utils.async_qdrant_client, async_cls),
+    ):
+        build(CONTENT_FILES_COLLECTION_NAME)
+        assert cls.call_args.kwargs["url"] == "https://platform"
+        assert cls.call_args.kwargs["api_key"] == "platform-key"
+        build(RESOURCES_COLLECTION_NAME)
+        assert cls.call_args.kwargs["url"] == settings.QDRANT_HOST
+        assert cls.call_args.kwargs["api_key"] == "learn-key"
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients")
+def test_qdrant_client_content_files_host_alone_keeps_the_api_key(mocker, settings):
+    """A content-file host with no key of its own uses QDRANT_API_KEY"""
+    settings.QDRANT_CONTENT_FILES_HOST = "https://platform"
+    settings.QDRANT_API_KEY = "learn-key"
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+
+    vector_qdrant_client(CONTENT_FILES_COLLECTION_NAME)
+
+    assert client_cls.call_args.kwargs["api_key"] == "learn-key"
+
+
+def test_content_files_collection_name_setting(settings):
+    """QDRANT_CONTENT_FILES_COLLECTION_NAME names the collection (or alias) outright"""
+    original_name = constants.CONTENT_FILES_COLLECTION_NAME
+    original_base = constants.RESOURCES_COLLECTION_NAME.removesuffix(".resources")
+    try:
+        settings.QDRANT_CONTENT_FILES_COLLECTION_NAME = "platform_content_files"
+        reloaded = importlib.reload(constants)
+        assert reloaded.CONTENT_FILES_COLLECTION_NAME == "platform_content_files"
+        assert "platform_content_files" in reloaded.COLLECTION_PARAM_MAP
+        assert "platform_content_files" in reloaded.COLLECTION_INDEX_MAP
+
+        settings.QDRANT_CONTENT_FILES_COLLECTION_NAME = ""
+        reloaded = importlib.reload(constants)
+        assert (
+            f"{settings.QDRANT_BASE_COLLECTION_NAME}.content_files"
+        ) == reloaded.CONTENT_FILES_COLLECTION_NAME
+    finally:
+        settings.QDRANT_BASE_COLLECTION_NAME = original_base
+        settings.QDRANT_CONTENT_FILES_COLLECTION_NAME = original_name
+        importlib.reload(constants)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"QDRANT_CONTENT_FILES_COLLECTION_NAME": "platform_content_files"},
+        {"QDRANT_CONTENT_FILES_HOST": "https://platform"},
+    ],
+)
+def test_overridden_content_files_collection_is_not_managed(
+    mocker, settings, overrides
+):
+    """Learn never creates, recreates, indexes or tunes a content-file collection set in settings"""
+    for name, value in overrides.items():
+        setattr(settings, name, value)
+    mock_client = mocker.patch("vector_search.utils.qdrant_client").return_value
+    mock_client.collection_exists.return_value = True
+    mock_client.get_collection.return_value.payload_schema = {}
+
+    create_qdrant_collections(force_recreate=True)
+    vs_utils.tune_qdrant_collections()
+
+    touched = {
+        call.kwargs.get("collection_name", call.args[0] if call.args else None)
+        for call in mock_client.mock_calls
+        if call[0]
+        in (
+            "delete_collection",
+            "create_collection",
+            "create_payload_index",
+            "update_collection",
+            "get_collection",
+            "collection_exists",
+        )
+    }
+    assert CONTENT_FILES_COLLECTION_NAME not in touched
+    assert RESOURCES_COLLECTION_NAME in touched
+
+
+def test_embed_content_files_writes_through_the_content_files_client(mocker):
+    """Content-file embedding writes ask for the content-file collection's client"""
+    clients = {}
+
+    def client_for(collection_name=None):
+        return clients.setdefault(collection_name, MagicMock())
+
+    mocker.patch("vector_search.utils.qdrant_client", side_effect=client_for)
+    mocker.patch("vector_search.utils.ensure_qdrant_collections")
+    mocker.patch("vector_search.utils.serialize_bulk_content_files", return_value=[])
+
+    embed_learning_resources([1], CONTENT_FILE_TYPE, overwrite=True)
+
+    assert CONTENT_FILES_COLLECTION_NAME in clients
+    assert RESOURCES_COLLECTION_NAME not in clients
 
 
 def test_vector_search_hybrid(mocker, client):

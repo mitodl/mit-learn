@@ -20,6 +20,7 @@ from vector_search.constants import (
     COMPLETENESS_PAYLOAD_KEY,
     CONTENT_FILES_COLLECTION_NAME,
     CONTENT_FILES_RETRIEVE_PAYLOAD,
+    QDRANT_CONTENT_FILE_PARAM_MAP,
     RESOURCE_AGE_DATE_PAYLOAD_KEY,
     RESOURCES_COLLECTION_NAME,
     RESOURCES_PAYLOAD_EXCLUDE,
@@ -424,6 +425,41 @@ def test_content_file_vector_search_filters_custom_collection(
         mock_qdrant.scroll.mock_calls[0]
         .kwargs["collection_name"]
         .endswith(custom_collection_name)
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_content_file_vector_search_uses_the_configured_collection(
+    mocker, client, django_user_model
+):
+    """Content-file search reads the configured collection through its client"""
+    configured = "platform_content_files"
+    mocker.patch("vector_search.views.CONTENT_FILES_COLLECTION_NAME", configured)
+    mocker.patch.dict(
+        "vector_search.utils.COLLECTION_PARAM_MAP",
+        {configured: QDRANT_CONTENT_FILE_PARAM_MAP},
+    )
+    mock_qdrant = mocker.AsyncMock()
+    mock_qdrant.scroll = mocker.AsyncMock(return_value=([], None))
+    mock_qdrant.count = mocker.AsyncMock(return_value=CountResult(count=10))
+    client_for = mocker.patch(
+        "vector_search.views.async_qdrant_client", return_value=mock_qdrant
+    )
+    user = django_user_model.objects.create()
+    group, _ = Group.objects.get_or_create(name=GROUP_CONTENT_FILE_CONTENT_VIEWERS)
+    group.user_set.add(user)
+    client.force_login(user)
+
+    response = client.get(
+        reverse("vector_search:v0:vector_content_files_search"),
+        data={"q": "test", "offered_by": ["ocw"]},
+    )
+
+    assert response.status_code == 200
+    assert client_for.mock_calls
+    assert {call.args for call in client_for.mock_calls} == {(configured,)}
+    assert mock_qdrant.query_points.mock_calls[0].kwargs["collection_name"] == (
+        configured
     )
 
 

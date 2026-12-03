@@ -446,7 +446,7 @@ class QdrantView(AsyncAPIView):
         """
         Execute vector search and return hydrated hits
         """
-        client = async_qdrant_client()
+        client = async_qdrant_client(search_collection)
         encoder_dense = dense_encoder()
         encoder_sparse = sparse_encoder()
 
@@ -623,7 +623,7 @@ class QdrantView(AsyncAPIView):
         """
         Compute total count and aggregations/facets
         """
-        client = async_qdrant_client()
+        client = async_qdrant_client(search_collection)
         search_filter = qdrant_query_conditions(
             params, collection_name=search_collection
         )
