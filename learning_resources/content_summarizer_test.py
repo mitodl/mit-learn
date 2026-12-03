@@ -491,7 +491,8 @@ def test_generate_summary_language_and_token_limits(mocker, settings):
     )
 
     prompt_sent, input_budget, _ = mock_truncate.call_args.args
-    assert "in the same language as the transcript" in prompt_sent
+    assert "in the language the transcript is written in" in prompt_sent
+    assert prompt_sent.endswith("Transcript:Hola mundo.")
     assert input_budget == 16384 - 1000
     assert mock_chat_llm.call_args.kwargs["max_tokens"] == 4000
 

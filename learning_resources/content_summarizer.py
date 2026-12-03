@@ -34,6 +34,14 @@ FLASHCARDS_MAX_OUTPUT_TOKENS = 8192
 SUMMARY_OUTPUT_RESERVE = 1000
 FLASHCARDS_OUTPUT_RESERVE = 2048
 
+# gpt-6-luna sometimes summarized an English transcript in another language
+# (Spanish, Chinese) when only asked for "the same language as the transcript"
+SUMMARY_PROMPT = (
+    "Summarize the key points from this video. CRITICAL: write the summary in"
+    " the language the transcript is written in (for example, English for an"
+    " English transcript). Do not translate it. Transcript:{content}"
+)
+
 
 class Flashcard(TypedDict):
     """Flashcard structure model"""
@@ -257,8 +265,7 @@ class ContentSummarizer:
         try:
             max_input_tokens = get_max_tokens(llm_model)
             summarizer_message = truncate_to_tokens(
-                "Summarize the key points from this video, in the same language"
-                f" as the transcript. Transcript:{content}",
+                SUMMARY_PROMPT.format(content=content),
                 max_input_tokens - SUMMARY_OUTPUT_RESERVE,
                 llm_model,
             )
