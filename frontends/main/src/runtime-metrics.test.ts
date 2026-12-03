@@ -128,6 +128,10 @@ describe("registerRuntimeMetrics", () => {
 
     const floor = after.get("ol.v8js.memory.heap.used_after_gc")
     expect(floor?.dataPoints[0].value).toBeGreaterThan(0)
+    const spaceFloors = after.get("ol.v8js.memory.heap.space.used_after_gc")
+    expect(
+      spaceFloors?.dataPoints.map((p) => p.attributes["v8js.heap.space.name"]),
+    ).toContain("old_space")
 
     const gc = after.get("v8js.gc.duration")
     expect(gc?.dataPointType).toBe(DataPointType.HISTOGRAM)

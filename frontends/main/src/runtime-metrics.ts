@@ -10,6 +10,10 @@
  *   used right after each major (mark-compact) GC, i.e. what is still
  *   reachable. A floor that ratchets up across GCs means something (our code
  *   or a library's JS, such as a module-level cache) keeps references.
+ *   `ol.v8js.memory.heap.space.used_after_gc` splits that floor per space:
+ *   old_space rising is many small retained objects, large_object_space
+ *   rising is big strings or arrays. Most allocations between the GC and the
+ *   reading land in new_space, so the old_space floor is the least inflated.
  *   `v8js.memory.heap.used` per space says which space grows: old_space for
  *   ordinary objects, large_object_space for big strings and arrays (cached
  *   HTML or JSON payloads), code_space for compiled code, which keeps growing
@@ -154,6 +158,15 @@ export function registerRuntimeMetrics(meter: Meter): () => void {
         "memory still reachable. A rising floor is a JS heap leak.",
     },
   )
+  const heapSpaceAfterGc = meter.createObservableGauge(
+    "ol.v8js.memory.heap.space.used_after_gc",
+    {
+      unit: "By",
+      description:
+        "Heap used per V8 heap space, sampled right after the most recent " +
+        "major GC. Says which space a rising floor is in.",
+    },
+  )
   const contexts = meter.createObservableGauge("ol.v8js.contexts", {
     unit: "{context}",
     description:
@@ -176,6 +189,7 @@ export function registerRuntimeMetrics(meter: Meter): () => void {
   })
 
   let lastHeapUsedAfterMajorGc: number | undefined
+  let lastSpacesAfterMajorGc: v8.HeapSpaceInfo[] = []
 
   meter.addBatchObservableCallback(
     (result) => {
@@ -196,6 +210,11 @@ export function registerRuntimeMetrics(meter: Meter): () => void {
       })
       if (lastHeapUsedAfterMajorGc !== undefined) {
         result.observe(heapAfterGc, lastHeapUsedAfterMajorGc)
+      }
+      for (const space of lastSpacesAfterMajorGc) {
+        result.observe(heapSpaceAfterGc, space.space_used_size, {
+          "v8js.heap.space.name": space.space_name,
+        })
       }
 
       for (const space of v8.getHeapSpaceStatistics()) {
@@ -221,6 +240,7 @@ export function registerRuntimeMetrics(meter: Meter): () => void {
       globalHandles,
       contexts,
       heapAfterGc,
+      heapSpaceAfterGc,
       heapUsed,
       heapSpaceSize,
       heapSpaceAvailable,
@@ -245,6 +265,7 @@ export function registerRuntimeMetrics(meter: Meter): () => void {
     }
     if (sawMajor) {
       lastHeapUsedAfterMajorGc = v8.getHeapStatistics().used_heap_size
+      lastSpacesAfterMajorGc = v8.getHeapSpaceStatistics()
     }
   })
   gcObserver.observe({ entryTypes: ["gc"] })
