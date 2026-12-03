@@ -9,7 +9,7 @@ import { addExternalLinkTargets } from "@/common/utils"
 import VideoContainer from "./VideoContainer"
 import { ListingShortCards, ShortDurationBadge, ShortImage } from "./ShortsGrid"
 import ShortRow from "./ShortRow"
-import { richTextDescription } from "./shared.styled"
+import { LargePlayCircle, richTextDescription } from "./shared.styled"
 
 /** The newest short and the four listed beside it. */
 export const FEATURED_SHORTS_COUNT = 5
@@ -46,6 +46,14 @@ const PickThumbnail = styled(Link)(({ theme }) => ({
   overflow: "hidden",
   borderRadius: "8px",
   backgroundColor: theme.custom.colors.black,
+  // The featured video's play button: always shown, growing on hover.
+  ".pick-play": {
+    transition: "opacity 0.3s ease, transform 0.3s ease",
+  },
+  "&:hover .pick-play": {
+    opacity: 0.75,
+    transform: "scale(1.12)",
+  },
   [theme.breakpoints.down("md")]: {
     width: "240px",
   },
@@ -55,27 +63,20 @@ const PickThumbnail = styled(Link)(({ theme }) => ({
   },
 }))
 
-/** On phones, the pick's thumbnail shows its duration and a play button. */
+/** On phones, the pick's thumbnail also shows its duration. */
 const PhoneOnly = styled.span(({ theme }) => ({
   [theme.breakpoints.up("sm")]: {
     display: "none",
   },
 }))
 
-const PickPlayIcon = styled.span({
+const PickPlayOverlay = styled.span({
   position: "absolute",
-  top: "50%",
-  left: "50%",
-  transform: "translate(-50%, -50%)",
+  inset: 0,
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  width: "92px",
-  height: "92px",
-  borderRadius: "50%",
-  backgroundColor: "rgba(255, 255, 255, 0.25)",
-  color: "#fff",
-  svg: { width: "44px", height: "44px" },
+  pointerEvents: "none",
 })
 
 const PickText = styled.div(({ theme }) => ({
@@ -253,14 +254,16 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
             eager
             highPriority
           />
-          <PhoneOnly>
-            {pickDuration && (
+          {pickDuration && (
+            <PhoneOnly>
               <ShortDurationBadge>{pickDuration}</ShortDurationBadge>
-            )}
-            <PickPlayIcon>
-              <RiPlayFill />
-            </PickPlayIcon>
-          </PhoneOnly>
+            </PhoneOnly>
+          )}
+          <PickPlayOverlay>
+            <LargePlayCircle className="pick-play">
+              <RiPlayFill size={44} color="#fff" />
+            </LargePlayCircle>
+          </PickPlayOverlay>
         </PickThumbnail>
         <PickText>
           <PickTitle id="featured-short-title">

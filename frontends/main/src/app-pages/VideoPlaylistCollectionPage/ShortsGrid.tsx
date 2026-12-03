@@ -7,7 +7,7 @@ import { formatDurationClockTime, useImageWithFallback } from "ol-utilities"
 import type { VideoResource } from "api/v1"
 import { VIDEO_SHORT_CATEGORY } from "@/common/constants"
 import VideoContainer from "./VideoContainer"
-import { DurationBadge, PlayIcon, PlayOverlay } from "./shared.styled"
+import { DurationBadge, ShortPlayIcon } from "./shared.styled"
 
 const PLACEHOLDER_IMG = "/images/mit-open-learning-logo.svg"
 
@@ -42,7 +42,7 @@ const CardLink = styled(Link)(({ theme }) => ({
   "&:hover .short-title, &:focus-visible .short-title": {
     color: theme.custom.colors.red,
   },
-  "&:hover .play-overlay, &:focus-visible .play-overlay": {
+  "&:hover .short-play-icon, &:focus-visible .short-play-icon": {
     opacity: 1,
   },
 }))
@@ -143,9 +143,7 @@ const ShortCard: React.FC<{
             sizes="(max-width: 600px) 50vw, (max-width: 900px) 33vw, 240px"
           />
           {duration && <ShortDurationBadge>{duration}</ShortDurationBadge>}
-          <PlayOverlay className="play-overlay">
-            <PlayIcon />
-          </PlayOverlay>
+          <ShortPlayIcon className="short-play-icon" />
         </Thumbnail>
         <Title className="short-title">
           {video.title}

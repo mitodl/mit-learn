@@ -4,6 +4,7 @@ import { styled } from "ol-components"
 import { formatDurationClockTime } from "ol-utilities"
 import type { VideoResource } from "api/v1"
 import { ShortImage } from "./ShortsGrid"
+import { ShortPlayIcon } from "./shared.styled"
 
 const RowLink = styled(Link, {
   shouldForwardProp: (prop) => prop !== "$current",
@@ -15,6 +16,9 @@ const RowLink = styled(Link, {
   textDecoration: "none",
   "&:hover .short-row-title, &:focus-visible .short-row-title": {
     color: theme.custom.colors.red,
+  },
+  "&:hover .short-play-icon, &:focus-visible .short-play-icon": {
+    opacity: 1,
   },
   // The video being watched: a light gray box.
   ...($current && {
@@ -88,6 +92,7 @@ const ShortRow: React.FC<ShortRowProps> = ({
     >
       <Thumbnail aria-hidden>
         <ShortImage video={video} sizes="64px" eager />
+        <ShortPlayIcon className="short-play-icon" />
       </Thumbnail>
       <Text>
         <Title className="short-row-title">{video.title}</Title>
