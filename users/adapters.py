@@ -52,9 +52,6 @@ class LearnUserAdapter(UserAdapter):
             scim_user.from_dict(d)
             scim_user.save()
         """
-        if d.get("name") is None:
-            # SCIM allows an explicit null; the base adapter calls .get() on it
-            d = {**d, "name": {}}
         super().from_dict(d)
 
         self.obj.profile = getattr(self.obj, "profile", Profile())
