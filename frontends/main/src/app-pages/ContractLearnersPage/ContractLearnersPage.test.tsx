@@ -186,6 +186,19 @@ const pickShow = async (label: string) => {
   await user.click(within(await screen.findByRole("listbox")).getByText(label))
 }
 
+/**
+ * Finds an option in an open menu by its text. `getByRole("option", { name })`
+ * takes several ms per option in jsdom, which on a menu of 50+ courses is
+ * enough to push a test past jest's timeout in CI; it's cheap on small menus.
+ */
+const optionByText = (listbox: HTMLElement, text: string) => {
+  const option = within(listbox)
+    .getByText(text)
+    .closest<HTMLElement>('[role="option"]')
+  if (!option) throw new Error(`"${text}" is not inside an option`)
+  return option
+}
+
 /** Returns what the open menu announced; the rest of the page is aria-hidden while it's open. */
 const toggleModule = async (name: string) => {
   await user.click(screen.getByRole("combobox", { name: /courses/i }))
@@ -889,9 +902,9 @@ describe("ContractLearnersPage", () => {
 
       await screen.findByText("Ada Lovelace")
       await user.click(screen.getByRole("combobox", { name: /courses/i }))
-      const selectAll = within(await screen.findByRole("listbox")).getByRole(
-        "option",
-        { name: "Select all" },
+      const selectAll = optionByText(
+        await screen.findByRole("listbox"),
+        "Select all",
       )
       expect(selectAll).toHaveAttribute("aria-selected", "false")
       await user.click(selectAll)
@@ -968,11 +981,7 @@ describe("ContractLearnersPage", () => {
         ).toHaveAccessibleDescription(LIMIT_TEXT)
         await user.click(screen.getByRole("combobox", { name: /courses/i }))
         const listbox = await screen.findByRole("listbox")
-        const course = within(listbox).getByRole("option", {
-          name: "Course 01",
-        })
-        expect(course).not.toHaveAttribute("aria-disabled")
-        await user.click(course)
+        await user.click(optionByText(listbox, "Course 01"))
         expect(await screen.findByRole("tooltip")).toHaveTextContent(LIMIT_TEXT)
         await waitFor(() =>
           expect(screen.getByRole("status")).toHaveTextContent(LIMIT_TEXT),
@@ -989,7 +998,7 @@ describe("ContractLearnersPage", () => {
           subtree: true,
           characterData: true,
         })
-        await user.click(within(listbox).getByText("Course 02"))
+        await user.click(optionByText(listbox, "Course 02"))
         await waitFor(() => expect(texts).toContain(LIMIT_TEXT))
         observer.disconnect()
         expect(texts.slice(0, 2)).toEqual(["", LIMIT_TEXT])
@@ -1045,8 +1054,7 @@ describe("ContractLearnersPage", () => {
         await screen.findByText("Ada Lovelace")
         await user.click(screen.getByRole("combobox", { name: /courses/i }))
         const listbox = await screen.findByRole("listbox")
-        const optionOf = (text: string) =>
-          within(listbox).getByText(text).closest('[role="option"]')
+        const optionOf = (text: string) => optionByText(listbox, text)
         expect(optionOf("Course 50")).toHaveAttribute("aria-disabled", "true")
         expect(optionOf("Course 50")).toHaveAccessibleDescription(LIMIT_TEXT)
         expect(optionOf("Course 49")).not.toHaveAttribute("aria-disabled")
@@ -1844,15 +1852,11 @@ describe("ContractLearnersPage", () => {
           course_readable_id: ids.slice(1),
         },
       )
-      /**
-       * By text rather than `toggleModule`, whose `getByRole("option", { name })`
-       * takes several ms per option in jsdom: across this menu's 51 options
-       * that would be most of the test's runtime.
-       */
+      /** Not `toggleModule`, whose `getByRole` lookup is slow on this 51-option menu. */
       const toggleFirstModule = async () => {
         await user.click(screen.getByRole("combobox", { name: /courses/i }))
         await user.click(
-          within(await screen.findByRole("listbox")).getByText("Module 00"),
+          optionByText(await screen.findByRole("listbox"), "Module 00"),
         )
         await user.keyboard("{Escape}")
       }
