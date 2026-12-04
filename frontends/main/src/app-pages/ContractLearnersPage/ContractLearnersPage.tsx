@@ -20,6 +20,7 @@ import {
   Typography,
 } from "ol-components"
 import { Alert, Button, VisuallyHidden } from "@mitodl/smoot-design"
+import { pluralize } from "ol-utilities"
 import {
   analyticsContractQueries,
   type LearnerWithEnrollments,
@@ -315,6 +316,8 @@ const MODULES_MENU_PROPS = {
   MenuListProps: { disabledItemsFocusable: true },
 }
 
+const TYPEAHEAD_MS = 500
+
 const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
 const modulesLimitText = (total: number) =>
   `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
@@ -351,6 +354,13 @@ const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
  * `announcement` is read from a status region inside the menu's paper, beside
  * the listbox rather than in it. The open menu sets `aria-hidden` on the rest
  * of the page, so a region there goes unheard by NVDA and JAWS.
+ *
+ * Space toggles the focused course, as in a multi-select listbox. MUI's Select
+ * cancels it on key up so the Space that opens the menu doesn't also pick an
+ * option, so it's handled here on key down, which that Space never reaches.
+ * It's caught before MUI's typeahead, which would take a lone Space as the
+ * start of a search and miss the next course typed. A Space typed into a
+ * typeahead search is left to the search.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
@@ -359,6 +369,7 @@ const ModulesSelect: React.FC<{
   error: boolean
   limitRefused: boolean
   announcement: string
+  onMenuOpen: () => void
   onMenuClose: () => void
 }> = ({
   options,
@@ -367,10 +378,12 @@ const ModulesSelect: React.FC<{
   error,
   limitRefused,
   announcement,
+  onMenuOpen,
   onMenuClose,
 }) => {
   const [limitHovered, setLimitHovered] = useState(false)
   const [menuPaper, setMenuPaper] = useState<HTMLDivElement | null>(null)
+  const typedAt = useRef(-Infinity)
   const everySelected = options.length > 0 && value.length === options.length
   const overLimit = options.length > MAX_GRID_MODULES
   return (
@@ -395,7 +408,38 @@ const ModulesSelect: React.FC<{
         MenuProps={{
           ...MODULES_MENU_PROPS,
           PaperProps: { ...MODULES_MENU_PROPS.PaperProps, ref: setMenuPaper },
+          MenuListProps: {
+            ...MODULES_MENU_PROPS.MenuListProps,
+            onKeyDownCapture: (event) => {
+              if (
+                event.key.length !== 1 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey
+              ) {
+                return
+              }
+              if (
+                event.key !== " " ||
+                event.timeStamp - typedAt.current < TYPEAHEAD_MS
+              ) {
+                typedAt.current = event.timeStamp
+                return
+              }
+              event.preventDefault()
+              event.stopPropagation()
+              const option = event.target as HTMLElement
+              if (
+                !event.repeat &&
+                option.getAttribute("role") === "option" &&
+                option.getAttribute("aria-disabled") !== "true"
+              ) {
+                option.click()
+              }
+            },
+          },
         }}
+        onOpen={onMenuOpen}
         onClose={onMenuClose}
         options={[
           ...(options.length > 0
@@ -535,6 +579,8 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
   const [modulesAnnouncement, setModulesAnnouncement] = useState("")
   const refusalTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const modulesMenuOpen = useRef(false)
+  const settledFilters = useRef<string | null>(null)
   const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
@@ -719,6 +765,46 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     placeholderData: keepPreviousData,
   })
 
+  const hasModuleFilter = activeGridModules.length > 0
+
+  const hasFilters =
+    activeView !== ALL || activeStatus !== ALL || hasModuleFilter
+
+  const emptyMessage = debouncedSearch
+    ? "No learners match your search."
+    : hasFilters
+      ? "No learners match this filter."
+      : "No learners found."
+
+  /**
+   * The open Courses menu hides the grid's own status region, so results that
+   * load for new filters while it's open add their count to the menu's message.
+   */
+  useEffect(() => {
+    if (
+      gridQuery.isFetching ||
+      gridQuery.isPlaceholderData ||
+      !gridQuery.data
+    ) {
+      return
+    }
+    const key = JSON.stringify(gridFilters)
+    const changed = settledFilters.current !== key
+    settledFilters.current = key
+    if (!changed || !modulesMenuOpen.current) return
+    const total = gridQuery.data.total_count
+    const results = total
+      ? `${total} ${pluralize("learner", total)}.`
+      : emptyMessage
+    setModulesAnnouncement((text) => `${text} ${results}`.trim())
+  }, [
+    emptyMessage,
+    gridFilters,
+    gridQuery.isFetching,
+    gridQuery.isPlaceholderData,
+    gridQuery.data,
+  ])
+
   /** Read for the contract's learner count and freshness date. */
   const learnerTotalQuery = useQuery({
     ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
@@ -863,17 +949,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     )
   }
 
-  const hasModuleFilter = activeGridModules.length > 0
-
-  const hasFilters =
-    activeView !== ALL || activeStatus !== ALL || hasModuleFilter
   const hasActiveFilters = !!searchQuery || hasFilters
-
-  const emptyMessage = debouncedSearch
-    ? "No learners match your search."
-    : hasFilters
-      ? "No learners match this filter."
-      : "No learners found."
 
   return (
     <Page>
@@ -1020,8 +1096,12 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     error={coursesFailed}
                     limitRefused={limitRefused}
                     announcement={modulesAnnouncement}
+                    onMenuOpen={() => {
+                      modulesMenuOpen.current = true
+                    }}
                     onMenuClose={() => {
                       clearTimeout(refusalTimer.current)
+                      modulesMenuOpen.current = false
                       setLimitRefused(false)
                       setModulesAnnouncement("")
                     }}
