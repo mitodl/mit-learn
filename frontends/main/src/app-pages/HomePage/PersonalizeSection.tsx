@@ -83,7 +83,13 @@ const AUTH_TEXT_DATA = {
   },
 }
 
-const PersonalizeContent: React.FC = () => {
+/** The redesigned home page's copy for signed-out visitors. */
+const REDESIGN_ANONYMOUS_TEXT =
+  "Find courses that match your interests and goals, get personalized recommendations, and save courses for later. Fill out a free profile to get started."
+
+const PersonalizeContent: React.FC<PersonalizeSectionProps> = ({
+  redesign,
+}) => {
   const { data: user, isLoading } = useUserMe()
 
   if (isLoading) {
@@ -91,7 +97,11 @@ const PersonalizeContent: React.FC = () => {
   }
   const authenticated = user?.is_authenticated
   const key = authenticated ? "authenticated" : "anonymous"
-  const { title, text, linkProps } = AUTH_TEXT_DATA[key]
+  const { title, linkProps } = AUTH_TEXT_DATA[key]
+  const text =
+    redesign && !authenticated
+      ? REDESIGN_ANONYMOUS_TEXT
+      : AUTH_TEXT_DATA[key].text
   return (
     <ControlsContainer>
       <TextContainer>
@@ -109,12 +119,19 @@ const PersonalizeContent: React.FC = () => {
   )
 }
 
-const PersonalizeSection = () => {
+type PersonalizeSectionProps = {
+  /** The redesigned home page's copy. */
+  redesign?: boolean
+}
+
+const PersonalizeSection: React.FC<PersonalizeSectionProps> = ({
+  redesign,
+}) => {
   return (
     <FullWidthBackground>
       <PersonalizeContainer>
         <ImageContainer src={personalizeImage.src} alt="" />
-        <PersonalizeContent />
+        <PersonalizeContent redesign={redesign} />
       </PersonalizeContainer>
     </FullWidthBackground>
   )

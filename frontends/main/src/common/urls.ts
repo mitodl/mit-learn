@@ -344,6 +344,11 @@ export const SEARCH_COURSE = querifiedSearchUrl({
   resource_type_group: "course",
 })
 
+export const SEARCH_FREE_COURSE = querifiedSearchUrl({
+  resource_type_group: "course",
+  free: "true",
+})
+
 export const SEARCH_PROGRAM = querifiedSearchUrl({
   resource_type_group: "program",
 })
