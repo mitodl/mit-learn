@@ -87,6 +87,38 @@ export const PlayIcon = styled(RiPlayCircleFill)({
 })
 
 /**
+ * The large, always-visible play button on a featured video's thumbnail: a
+ * translucent white circle around a `RiPlayFill` (44px, white).
+ */
+export const LargePlayCircle = styled.div({
+  width: "92px",
+  height: "92px",
+  borderRadius: "50%",
+  backgroundColor: "rgba(255, 255, 255, 0.50)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+})
+
+/**
+ * A short's thumbnail play icon (28px, white), centred and hidden until the
+ * enclosing link, which owns the `.short-play-icon` opacity rule, is hovered
+ * or focused.
+ */
+export const ShortPlayIcon = styled(RiPlayCircleFill)({
+  position: "absolute",
+  top: "50%",
+  left: "50%",
+  transform: "translate(-50%, -50%)",
+  width: 28,
+  height: 28,
+  color: "#fff",
+  opacity: 0,
+  transition: "opacity 0.2s",
+  pointerEvents: "none",
+})
+
+/**
  * `<h1>` for a video page. Focusable (without a focus ring) so the page can move
  * focus here once loading finishes.
  *
