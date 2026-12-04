@@ -15,6 +15,7 @@ import diagnosticsChannel from "node:diagnostics_channel"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { createRequestLogEntry, hasOtlpEndpointConfig } from "./otel-utils"
 import { SPAN_CREATION_SAMPLE_RATE, installOpenTelemetry } from "./otel-setup"
+import { installRuntimeMetrics } from "./runtime-metrics"
 import { parseSampleRate } from "./sentry-utils"
 import { env } from "@/env"
 import { validateEnv } from "../validateEnv"
@@ -177,3 +178,8 @@ Sentry.init({
 // After Sentry.init: SentrySampler and SentrySpanProcessor both need a client,
 // and Sentry has by then declined to register its own globals.
 installOpenTelemetry({ spanProcessors: buildSpanProcessors() })
+
+// Heap, off-heap and GC metrics, for telling a JS heap leak from a native or
+// V8-internal one. Independent of Sentry and of tracing; see runtime-metrics.ts.
+// OTEL_METRICS_EXPORTER=console prints them locally, =none turns them off.
+installRuntimeMetrics()

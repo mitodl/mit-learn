@@ -1,7 +1,7 @@
 import logging
 import zipfile
 from collections.abc import Generator
-from datetime import datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -106,33 +106,58 @@ def sync_canvas_archive(bucket, key: str, overwrite):
     return resource_readable_id
 
 
-def run_for_canvas_archive(course_archive_path, course_folder, checksum, overwrite):
+def parse_canvas_date(value: str | date | None) -> datetime | None:
     """
-    Generate and return a LearningResourceRun for a Canvas course
+    Read a date from a Canvas course's settings, None if it has none or a bad one.
+    A warehouse driver hands back a typed column as a date or datetime. A value
+    with no zone is read as UTC, and a bare date as midnight UTC.
     """
-    course_info = parse_canvas_settings(course_archive_path)
-    course_title = course_info.get("title", f"canvas course {course_folder}")
-    url = canvas_course_url(course_archive_path)
-    start_at = course_info.get("start_at")
-    end_at = course_info.get("conclude_at")
-    if start_at:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, date):
+        parsed = datetime.combine(value, time.min)
+    else:
         try:
-            start_at = datetime.fromisoformat(start_at)
+            parsed = datetime.fromisoformat(value)
         except (ValueError, TypeError):
-            log.warning("Invalid start_at date format: %s", start_at)
-    if end_at:
-        try:
-            end_at = datetime.fromisoformat(end_at)
-        except (ValueError, TypeError):
-            log.warning("Invalid end_at date format: %s", end_at)
+            log.warning("Invalid Canvas date format: %s", value)
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
-    course_code = course_info.get("course_code")
+
+def upsert_canvas_course(  # noqa: PLR0913
+    course_folder: str,
+    course_code: str | None,
+    *,
+    title: str,
+    url: str,
+    start_date: datetime | None,
+    end_date: datetime | None,
+) -> LearningResourceRun:
+    """
+    Write a Canvas course as an unpublished, test-mode resource with its one run,
+    and retire the resources a change of its course code left behind. The run's
+    dates are set when it is created.
+
+    Args:
+        course_folder (str): the Canvas course id its archives are filed under
+        course_code (str | None): course_code in the course's settings
+        title (str): the course's title
+        url (str): the course's home in Canvas
+        start_date (datetime | None): when the course starts
+        end_date (datetime | None): when the course ends
+
+    Returns:
+        LearningResourceRun: the course's run
+    """
     readable_id = f"{course_folder}-{course_code}"
     # create placeholder learning resource
     resource, _ = LearningResource.objects.update_or_create(
         readable_id=readable_id,
         defaults={
-            "title": course_title,
+            "title": title,
             "published": False,
             "url": url,
             "test_mode": True,
@@ -171,10 +196,27 @@ def run_for_canvas_archive(course_archive_path, course_folder, checksum, overwri
             run_id=f"{readable_id}+canvas",
             learning_resource=resource,
             published=True,
-            start_date=start_at,
-            end_date=end_at,
+            start_date=start_date,
+            end_date=end_date,
         )
-    run = resource.runs.first()
+    return resource.runs.first()
+
+
+def run_for_canvas_archive(course_archive_path, course_folder, checksum, overwrite):
+    """
+    Generate and return a LearningResourceRun for a Canvas course
+    """
+    course_info = parse_canvas_settings(course_archive_path)
+    course_code = course_info.get("course_code")
+    run = upsert_canvas_course(
+        course_folder,
+        course_code,
+        title=course_info.get("title", f"canvas course {course_folder}"),
+        url=canvas_course_url(course_archive_path),
+        start_date=parse_canvas_date(course_info.get("start_at")),
+        end_date=parse_canvas_date(course_info.get("conclude_at")),
+    )
+    readable_id = f"{course_folder}-{course_code}"
     resource_readable_id = run.learning_resource.readable_id
     # rows that are all unpublished were stripped by a bulk deindex, not by
     # the export (which never unpublishes every row), so reload them

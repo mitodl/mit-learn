@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { createRequestLogEntry, hasOtlpEndpointConfig } from "./otel-utils"
+import {
+  createRequestLogEntry,
+  hasOtlpEndpointConfig,
+  hasOtlpMetricsEndpointConfig,
+} from "./otel-utils"
 
 describe("createRequestLogEntry", () => {
   it("builds a log entry from request and response", () => {
@@ -51,5 +55,27 @@ describe("hasOtlpEndpointConfig", () => {
           "http://alloy.monitoring:4318/v1/traces",
       }),
     ).toBe(true)
+  })
+})
+
+describe("hasOtlpMetricsEndpointConfig", () => {
+  it.each([
+    { OTEL_EXPORTER_OTLP_ENDPOINT: "http://alloy.monitoring:4318" },
+    {
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:
+        "http://alloy.monitoring:4318/v1/metrics",
+    },
+  ])("returns true for %o", (env) => {
+    expect(hasOtlpMetricsEndpointConfig(env)).toBe(true)
+  })
+
+  it("ignores a traces-only endpoint and blank values", () => {
+    expect(
+      hasOtlpMetricsEndpointConfig({
+        OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+          "http://alloy.monitoring:4318/v1/traces",
+        OTEL_EXPORTER_OTLP_ENDPOINT: "  ",
+      }),
+    ).toBe(false)
   })
 })
