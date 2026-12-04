@@ -13,10 +13,12 @@ import { RiArrowRightLine } from "@remixicon/react"
 import RootTopicIcon from "@/components/RootTopicIcon/RootTopicIcon"
 import { analytics } from "@/common/analytics"
 
-const Section = styled.section`
+/** `$plain`: white, without the texture, as on the redesigned home page. */
+const Section = styled.section<{ $plain?: boolean }>`
   background: #fff url("/images/backgrounds/open-bg-texture-with-gradient.svg")
     no-repeat center left;
   background-size: 135% auto;
+  ${({ $plain }) => ($plain ? "background: #fff;" : "")}
   padding: 80px 0;
   ${theme.breakpoints.down("md")} {
     padding: 40px 0;
@@ -104,11 +106,16 @@ const SeeAllButton = styled(ButtonLink)`
   width: 152px;
 `
 
-const BrowseTopicsSection: React.FC = () => {
+type BrowseTopicsSectionProps = {
+  /** A plain white background, as on the redesigned home page. */
+  plain?: boolean
+}
+
+const BrowseTopicsSection: React.FC<BrowseTopicsSectionProps> = ({ plain }) => {
   const { data: topics } = useLearningResourceTopics({ is_toplevel: true })
 
   return (
-    <Section>
+    <Section $plain={plain}>
       <Container>
         <Title component="h2" variant="h2">
           Browse by Topic
