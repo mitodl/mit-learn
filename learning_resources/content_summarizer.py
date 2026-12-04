@@ -44,6 +44,11 @@ SUMMARY_PROMPT = (
 )
 
 
+def _was_cut_off(message) -> bool:
+    """Return True if the model stopped at its output token cap"""
+    return message.response_metadata.get("finish_reason") == "length"
+
+
 class Flashcard(TypedDict):
     """Flashcard structure model"""
 
@@ -279,8 +284,11 @@ class ContentSummarizer:
             logger.debug("Generating Summary using model: %s", llm)
             generated_summary = sanitize_llm_text(response.content or "")
             logger.debug("Generated summary: %s", generated_summary)
+            if _was_cut_off(response):
+                # e.g. a reasoning model that spent most of the cap reasoning
+                msg = "The summary was cut off at the output token cap"
+                raise ValueError(msg)  # noqa: TRY301
             if not generated_summary.strip():
-                # e.g. a reasoning model that spent the whole cap reasoning
                 msg = "The model returned an empty summary"
                 raise ValueError(msg)  # noqa: TRY301
 
@@ -314,7 +322,11 @@ class ContentSummarizer:
                 max_tokens=min(FLASHCARDS_MAX_OUTPUT_TOKENS, model_max_tokens),
             )
             logger.debug("Generating flashcards using model: %s", llm)
-            structured_llm = llm.with_structured_output(FlashcardsResponse)
+            # include_raw returns the model's message as well, for its finish
+            # reason, and reports a parsing error instead of raising it
+            structured_llm = llm.with_structured_output(
+                FlashcardsResponse, include_raw=True
+            )
 
             flashcard_prompt = settings.CONTENT_SUMMARIZER_FLASHCARD_PROMPT.format(
                 content=content
@@ -325,11 +337,17 @@ class ContentSummarizer:
                 llm_model,
             )
             response = structured_llm.invoke(flashcard_prompt)
-            generated_flashcards = (response or {}).get("flashcards") or []
+            # Raising rolls back the file's save, so an overwrite run keeps the
+            # flashcards it already has
+            if _was_cut_off(response["raw"]):
+                # The parser repairs cut-off JSON into fewer or partial cards
+                msg = "The flashcards were cut off at the output token cap"
+                raise ValueError(msg)  # noqa: TRY301
+            if response["parsing_error"]:
+                raise response["parsing_error"]  # noqa: TRY301
+            generated_flashcards = (response["parsed"] or {}).get("flashcards") or []
             logger.debug("Generated flashcards: %s", generated_flashcards)
             if not generated_flashcards:
-                # Raising rolls back the file's save, so an overwrite run keeps
-                # the flashcards it already has
                 msg = "The model returned no flashcards"
                 raise ValueError(msg)  # noqa: TRY301
         except Exception as exc:

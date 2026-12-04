@@ -30,6 +30,21 @@ def setup_settings(settings):
     settings.OPENAI_API_KEY = "test"
 
 
+def structured(parsed, finish_reason="stop", parsing_error=None):
+    """Build what with_structured_output(include_raw=True) returns"""
+    return {
+        "raw": SimpleNamespace(response_metadata={"finish_reason": finish_reason}),
+        "parsed": parsed,
+        "parsing_error": parsing_error,
+    }
+
+
+# What the parser makes of a reply cut off inside the second card
+CUT_OFF_FLASHCARDS = {
+    "flashcards": [{"question": "Q1", "answer": "A1"}, {"question": "Q2"}]
+}
+
+
 @pytest.fixture
 def mock_summarize_single_content_file(mocker):
     """Fixture for mocking the process single file method"""
@@ -372,14 +387,16 @@ def test_process_single_file_calls_llm_summary(
     mock_instance.invoke.return_value = mock_summary_response
 
     # Mock the response for _generate_flashcards
-    mock_instance.with_structured_output.return_value.invoke.return_value = {
-        "flashcards": [
-            {
-                "question": "Generated Question",
-                "answer": "Generated Answer",
-            }
-        ]
-    }
+    mock_instance.with_structured_output.return_value.invoke.return_value = structured(
+        {
+            "flashcards": [
+                {
+                    "question": "Generated Question",
+                    "answer": "Generated Answer",
+                }
+            ]
+        }
+    )
     content_file = processable_content_files[0]
     if has_flashcards:
         content_file.flashcards = [{"Test": "Test"}]
@@ -448,8 +465,11 @@ def llm(mocker, summarizer_configuration):
     )
     summary = chat.return_value.invoke.return_value
     summary.content = "summary"
+    summary.response_metadata = {"finish_reason": "stop"}
     flashcards = chat.return_value.with_structured_output.return_value.invoke
-    flashcards.return_value = {"flashcards": [{"question": "Q", "answer": "A"}]}
+    flashcards.return_value = structured(
+        {"flashcards": [{"question": "Q", "answer": "A"}]}
+    )
     return SimpleNamespace(
         chat=chat,
         summary=summary,
@@ -510,19 +530,60 @@ def test_generate_summary_empty_response_raises(llm, content):
         ContentSummarizer()._generate_summary(content="content", llm_model="test-model")  # noqa: SLF001
 
 
-@pytest.mark.parametrize("response", [None, {}, {"flashcards": []}])
-def test_generate_flashcards_empty_response_raises(llm, response):
+@pytest.mark.parametrize("parsed", [None, {}, {"flashcards": []}])
+def test_generate_flashcards_empty_response_raises(llm, parsed):
     """A response with no flashcards is an error, not an empty list to save"""
-    llm.flashcards.return_value = response
-    with pytest.raises(FlashcardsGenerationError):
+    llm.flashcards.return_value = structured(parsed)
+    with pytest.raises(FlashcardsGenerationError, match="no flashcards"):
         ContentSummarizer()._generate_flashcards(  # noqa: SLF001
             content="content", llm_model="test-model"
         )
 
 
-def test_overwrite_with_empty_output_keeps_existing(llm, processable_content_files):
-    """An overwrite run whose model returns nothing keeps the saved summary and cards"""
-    llm.flashcards.return_value = {"flashcards": []}
+def test_generate_summary_cut_off_raises(llm):
+    """A summary that stopped at the output token cap is an error"""
+    llm.summary.content = "A summary that stops mid-sent"
+    llm.summary.response_metadata = {"finish_reason": "length"}
+    with pytest.raises(SummaryGenerationError, match="cut off"):
+        ContentSummarizer()._generate_summary(content="content", llm_model="test-model")  # noqa: SLF001
+
+
+def test_generate_flashcards_cut_off_raises(llm):
+    """Cut-off flashcards are an error, though the parser repairs them into cards"""
+    llm.flashcards.return_value = structured(CUT_OFF_FLASHCARDS, finish_reason="length")
+    with pytest.raises(FlashcardsGenerationError, match="cut off"):
+        ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+    structured_output = llm.chat.return_value.with_structured_output
+    assert structured_output.call_args.kwargs == {"include_raw": True}
+
+
+def test_generate_flashcards_parsing_error_raises(llm):
+    """include_raw reports a reply that can't be parsed instead of raising it"""
+    llm.flashcards.return_value = structured(
+        None, parsing_error=ValueError("Invalid json output")
+    )
+    with pytest.raises(FlashcardsGenerationError, match="Invalid json output"):
+        ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+
+
+@pytest.mark.parametrize(
+    ("summary_finish_reason", "flashcards"),
+    [
+        ("stop", structured({"flashcards": []})),
+        ("stop", structured(CUT_OFF_FLASHCARDS, finish_reason="length")),
+        ("length", structured({"flashcards": [{"question": "Q", "answer": "A"}]})),
+    ],
+)
+def test_overwrite_with_bad_output_keeps_existing(
+    llm, processable_content_files, summary_finish_reason, flashcards
+):
+    """An overwrite run with empty or cut-off output keeps the saved summary and cards"""
+    llm.summary.response_metadata = {"finish_reason": summary_finish_reason}
+    llm.flashcards.return_value = flashcards
     content_file = processable_content_files[0]
     content_file.summary = "old summary"
     content_file.flashcards = [{"question": "old Q", "answer": "old A"}]
@@ -635,11 +696,9 @@ def test_summarize_single_content_file_sanitizes_llm_output(
     mock_summary_response = mocker.MagicMock()
     mock_summary_response.content = "summary with nul\x00 and surrogate\ud800"
     mock_instance.invoke.return_value = mock_summary_response
-    mock_instance.with_structured_output.return_value.invoke.return_value = {
-        "flashcards": [
-            {"question": "Q\x00uestion", "answer": "An\ud800swer"},
-        ]
-    }
+    mock_instance.with_structured_output.return_value.invoke.return_value = structured(
+        {"flashcards": [{"question": "Q\x00uestion", "answer": "An\ud800swer"}]}
+    )
 
     content_file = processable_content_files[0]
     result = summarizer.summarize_single_content_file(content_file.id, overwrite=False)
