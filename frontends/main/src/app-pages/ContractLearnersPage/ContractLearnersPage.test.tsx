@@ -1656,32 +1656,30 @@ describe("ContractLearnersPage", () => {
       expect(showField()).toHaveTextContent("Not enrolled in any course")
     })
 
-    test("keeps its views visible but unavailable with a partial course selection, and says why", async () => {
+    test("is unavailable but still reachable, and says why, with a partial course selection", async () => {
       const { contractId, location } = renderGrid(
         `/?modules=${encodeURIComponent(M6)}`,
       )
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
 
       await screen.findByText("Everyone")
-      expect(showField()).toHaveAccessibleDescription(SHOW_UNAVAILABLE)
-      await user.hover(showField())
+      const show = showField()
+      expect(show).toHaveAttribute("aria-disabled", "true")
+      expect(show).toHaveAttribute("tabindex", "0")
+      expect(show).toHaveTextContent("Select all courses first")
+      expect(show).toHaveAccessibleDescription(SHOW_UNAVAILABLE)
+      await user.hover(show)
       expect(await screen.findByRole("tooltip")).toHaveTextContent(
         SHOW_UNAVAILABLE,
       )
 
-      await user.click(showField())
-      const options = within(await screen.findByRole("listbox")).getAllByRole(
-        "option",
-      )
-      expect(
-        options.map((option) => option.getAttribute("aria-disabled")),
-      ).toEqual([null, "true", "true", "true"])
-      for (const option of options.slice(1)) {
-        expect(option).toHaveAccessibleDescription(SHOW_UNAVAILABLE)
+      await user.click(show)
+      expect(show).toHaveFocus()
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+      for (const key of ["{ArrowDown}", "{Enter}", " "]) {
+        await user.keyboard(key)
+        expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
       }
-      await user.keyboard("{ArrowDown}")
-      expect(options[1]).toHaveFocus()
-      await user.keyboard("{Enter}")
       expect(location.current.searchParams.has("show")).toBe(false)
     })
 
@@ -1703,7 +1701,8 @@ describe("ContractLearnersPage", () => {
 
       await screen.findByText("Everyone")
       expect(location.current.searchParams.has("show")).toBe(false)
-      expect(showField()).toHaveTextContent("All learners")
+      expect(showField()).toHaveAttribute("aria-disabled", "true")
+      expect(showField()).toHaveTextContent("Select all courses first")
     })
 
     test("makes Status unavailable but still reachable, and says why, while a view is active", async () => {

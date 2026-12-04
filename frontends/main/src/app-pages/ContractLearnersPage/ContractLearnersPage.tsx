@@ -204,8 +204,13 @@ const SHOW_OPTIONS: { value: string; label: string }[] = [
   { value: "completed_in_all", label: "Completed all courses" },
   { value: "inactive_in_all", label: "Inactive in all courses" },
 ]
-const SHOW_HINT_ID = "learner-show-hint"
-const SHOW_UNAVAILABLE_HINT = "Select all courses to use this filter."
+/** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
+type Unavailable = { value: string; hint: string; busy?: boolean }
+
+const SHOW_UNAVAILABLE: Unavailable = {
+  value: "Select all courses first",
+  hint: "Select all courses to use this filter.",
+}
 
 const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
@@ -215,14 +220,13 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "in_progress_inactive", label: "In progress, inactive 30+ days" },
   { value: "passed", label: "Completed" },
 ]
-const STATUS_HINT_ID = "learner-status-hint"
 /** The keys MUI's select opens on. */
 const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
-/** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
 const STATUS_UNAVAILABLE = {
   loading: {
     value: "Loading…",
     hint: "Status needs this contract's courses, which are loading.",
+    busy: true,
   },
   noModule: {
     value: "Select a course first",
@@ -236,7 +240,7 @@ const STATUS_UNAVAILABLE = {
     value: "Unavailable",
     hint: "Set Overall status to All learners to use Status.",
   },
-}
+} satisfies Record<string, Unavailable>
 
 /**
  * Unavailable is `readOnly` plus `aria-disabled` rather than `disabled`, which
@@ -245,90 +249,53 @@ const STATUS_UNAVAILABLE = {
  * hover and focus. MUI skips `preventDefault` while `readOnly`, so the keys
  * that would open it are stopped here to keep them from scrolling the page.
  */
-const StatusSelect: React.FC<{
+const FilterSelect: React.FC<{
+  label: string
   value: string
+  options: { value: string; label: string }[]
   onChange: (value: string) => void
-  unavailable?: keyof typeof STATUS_UNAVAILABLE
-}> = ({ value, onChange, unavailable }) => (
-  <>
-    <Tooltip
-      describeChild
-      title={unavailable ? STATUS_UNAVAILABLE[unavailable].hint : ""}
-    >
-      <FilterSlot>
-        <FilterField
-          label="Status"
-          size="medium"
-          value={value}
-          options={STATUS_OPTIONS}
-          readOnly={!!unavailable}
-          SelectDisplayProps={
-            unavailable
-              ? {
-                  "aria-disabled": "true",
-                  "aria-busy": unavailable === "loading" ? "true" : undefined,
-                  "aria-describedby": STATUS_HINT_ID,
-                  onKeyDown: (event) => {
-                    if (OPEN_KEYS.includes(event.key)) event.preventDefault()
-                  },
-                }
-              : undefined
-          }
-          renderValue={(selected) => (
-            <SelectedValue>
-              {unavailable
-                ? STATUS_UNAVAILABLE[unavailable].value
-                : STATUS_OPTIONS.find((option) => option.value === selected)
-                    ?.label}
-            </SelectedValue>
-          )}
-          onChange={(event) => onChange(String(event.target.value))}
-        />
-      </FilterSlot>
-    </Tooltip>
-    {unavailable ? (
-      <VisuallyHidden id={STATUS_HINT_ID}>
-        {STATUS_UNAVAILABLE[unavailable].hint}
-      </VisuallyHidden>
-    ) : null}
-  </>
-)
-
-/**
- * With a partial course selection, the views stay in the menu, unavailable and
- * described by the reason. The tooltip goes on the field: a disabled option
- * takes no pointer events, so it can't open one of its own.
- */
-const ShowSelect: React.FC<{
-  value: string
-  onChange: (value: string) => void
-  unavailable: boolean
-}> = ({ value, onChange, unavailable }) => (
-  <>
-    <Tooltip describeChild title={unavailable ? SHOW_UNAVAILABLE_HINT : ""}>
-      <FilterSlot>
-        <FilterField
-          label="Overall status"
-          size="medium"
-          value={value}
-          options={SHOW_OPTIONS.map((option) =>
-            unavailable && option.value !== ALL
-              ? { ...option, disabled: true, "aria-describedby": SHOW_HINT_ID }
-              : option,
-          )}
-          MenuProps={{ MenuListProps: { disabledItemsFocusable: true } }}
-          SelectDisplayProps={
-            unavailable ? { "aria-describedby": SHOW_HINT_ID } : undefined
-          }
-          onChange={(event) => onChange(String(event.target.value))}
-        />
-      </FilterSlot>
-    </Tooltip>
-    {unavailable ? (
-      <VisuallyHidden id={SHOW_HINT_ID}>{SHOW_UNAVAILABLE_HINT}</VisuallyHidden>
-    ) : null}
-  </>
-)
+  unavailable?: Unavailable
+}> = ({ label, value, options, onChange, unavailable }) => {
+  const hintId = React.useId()
+  return (
+    <>
+      <Tooltip describeChild title={unavailable?.hint ?? ""}>
+        <FilterSlot>
+          <FilterField
+            label={label}
+            size="medium"
+            value={value}
+            options={options}
+            readOnly={!!unavailable}
+            SelectDisplayProps={
+              unavailable
+                ? {
+                    "aria-disabled": "true",
+                    "aria-busy": unavailable.busy ? "true" : undefined,
+                    "aria-describedby": hintId,
+                    onKeyDown: (event) => {
+                      if (OPEN_KEYS.includes(event.key)) event.preventDefault()
+                    },
+                  }
+                : undefined
+            }
+            renderValue={(selected) => (
+              <SelectedValue>
+                {unavailable
+                  ? unavailable.value
+                  : options.find((option) => option.value === selected)?.label}
+              </SelectedValue>
+            )}
+            onChange={(event) => onChange(String(event.target.value))}
+          />
+        </FilterSlot>
+      </Tooltip>
+      {unavailable ? (
+        <VisuallyHidden id={hintId}>{unavailable.hint}</VisuallyHidden>
+      ) : null}
+    </>
+  )
+}
 
 /**
  * The control is full-width on small screens and up to 280px on desktop, so the menu
@@ -1038,10 +1005,12 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     onSubmit={() => {}}
                   />
                 </FilterSlot>
-                <ShowSelect
+                <FilterSelect
+                  label="Overall status"
                   value={activeView}
+                  options={SHOW_OPTIONS}
                   onChange={handleShowChange}
-                  unavailable={!viewAvailable}
+                  unavailable={viewAvailable ? undefined : SHOW_UNAVAILABLE}
                 />
                 {showModuleFilter ? (
                   <ModulesSelect
@@ -1058,19 +1027,23 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     }}
                   />
                 ) : null}
-                <StatusSelect
+                <FilterSelect
+                  label="Status"
                   value={activeStatus}
+                  options={STATUS_OPTIONS}
                   onChange={handleStatusChange}
                   unavailable={
                     statusAvailable
                       ? undefined
-                      : activeView !== ALL
-                        ? "showView"
-                        : coursesQuery.isPending
-                          ? "loading"
-                          : coursesFailed
-                            ? "modulesFailed"
-                            : "noModule"
+                      : STATUS_UNAVAILABLE[
+                          activeView !== ALL
+                            ? "showView"
+                            : coursesQuery.isPending
+                              ? "loading"
+                              : coursesFailed
+                                ? "modulesFailed"
+                                : "noModule"
+                        ]
                   }
                 />
                 <VisuallyHidden role="status" aria-atomic="true">
