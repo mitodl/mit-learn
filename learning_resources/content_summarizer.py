@@ -277,9 +277,9 @@ class ContentSummarizer:
             )
             response = llm.invoke(summarizer_message)
             logger.debug("Generating Summary using model: %s", llm)
-            generated_summary = response.content
+            generated_summary = sanitize_llm_text(response.content or "")
             logger.debug("Generated summary: %s", generated_summary)
-            if not (generated_summary or "").strip():
+            if not generated_summary.strip():
                 # e.g. a reasoning model that spent the whole cap reasoning
                 msg = "The model returned an empty summary"
                 raise ValueError(msg)  # noqa: TRY301
@@ -294,7 +294,7 @@ class ContentSummarizer:
             raise SummaryGenerationError(exc) from exc
 
         else:
-            return sanitize_llm_text(generated_summary)
+            return generated_summary
 
     def _generate_flashcards(
         self, content: str, llm_model: str

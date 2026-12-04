@@ -545,7 +545,7 @@ def test_output_caps_clamped_to_model_limit(mocker, settings):
     assert mock_chat_llm.call_args.kwargs["max_tokens"] == 3000
 
 
-@pytest.mark.parametrize("content", ["", "  \n "])
+@pytest.mark.parametrize("content", ["", "  \n ", "\x00\x00"])
 def test_generate_summary_empty_response_raises(mocker, settings, content):
     """A blank summary, e.g. a reasoning model that spent its cap, is an error"""
     settings.OPENAI_API_KEY = "test"
