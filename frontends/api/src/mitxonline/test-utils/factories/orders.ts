@@ -1,6 +1,9 @@
 import { faker } from "@faker-js/faker/locale/en"
 import type {
   Line,
+  LineCourseRun,
+  LineProduct,
+  LineProgram,
   Nested,
   Order,
   OrderHistory,
@@ -8,7 +11,7 @@ import type {
   OrderStreetAddress,
   OrderTransactions,
   PaginatedOrderHistoryList,
-  Product,
+  ProgramRunProductPurchasableObject,
   RedeemedDiscount,
   RefundRequest,
   TransactionLine,
@@ -113,17 +116,54 @@ const refundRequest = (
   ...overrides,
 })
 
-/**
- * The default `purchasable_object` has only an `id`, which matches no variant —
- * pass a shaped object (with `course`, or neither `course` nor `run_tag`) when the
- * test needs it to resolve.
- */
-const product = (overrides: Partial<Product> = {}): Product => ({
+const lineCourseRun = (
+  overrides: Partial<LineCourseRun> = {},
+): LineCourseRun => {
+  const courseNumber = `${faker.number.int({ min: 1, max: 24 })}.${faker.number.int({ min: 100, max: 999 })}x`
+  const runTag = `${faker.number.int({ min: 1, max: 4 })}T${faker.number.int({ min: 2020, max: 2030 })}`
+  return {
+    type: "courserun",
+    id: faker.number.int(),
+    title: faker.company.catchPhrase(),
+    run_tag: runTag,
+    start_date: faker.date.past().toISOString(),
+    end_date: faker.date.future().toISOString(),
+    course: {
+      id: faker.number.int(),
+      title: faker.company.catchPhrase(),
+      readable_id: `course-v1:MITxT+${courseNumber}`,
+    },
+    readable_id: `course-v1:MITxT+${courseNumber}+${runTag}`,
+    course_number: courseNumber,
+    ...overrides,
+  }
+}
+
+const lineProgram = (overrides: Partial<LineProgram> = {}): LineProgram => ({
+  type: "program",
+  id: faker.number.int(),
+  title: faker.company.catchPhrase(),
+  readable_id: `program-v1:MITxT+${faker.string.alphanumeric(6)}`,
+  ...overrides,
+})
+
+const lineProgramRun = (
+  overrides: Partial<ProgramRunProductPurchasableObject> = {},
+): ProgramRunProductPurchasableObject => ({
+  type: "programrun",
+  id: faker.number.int(),
+  run_tag: `R${faker.number.int({ min: 1, max: 9 })}`,
+  start_date: faker.date.past().toISOString(),
+  end_date: faker.date.future().toISOString(),
+  ...overrides,
+})
+
+const lineProduct = (overrides: Partial<LineProduct> = {}): LineProduct => ({
   id: faker.number.int(),
   price: faker.commerce.price({ min: 50, max: 500 }),
   description: faker.commerce.productDescription(),
   is_active: true,
-  purchasable_object: { id: faker.number.int() },
+  purchasable_object: lineCourseRun(),
   ...overrides,
 })
 
@@ -135,7 +175,7 @@ const line = (overrides: Partial<Line> = {}): Line => {
     item_description: faker.commerce.productName(),
     unit_price: unitPrice,
     total_price: unitPrice,
-    product: product(),
+    product: lineProduct(),
     ...overrides,
   }
 }
@@ -177,7 +217,10 @@ export {
   orderStreetAddress,
   orderTransactions,
   line,
-  product,
+  lineCourseRun,
+  lineProduct,
+  lineProgram,
+  lineProgramRun,
   redeemedDiscount,
   refundRequest,
   transactionLine,
