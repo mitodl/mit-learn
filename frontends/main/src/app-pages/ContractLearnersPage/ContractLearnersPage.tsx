@@ -358,7 +358,9 @@ const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
  * Space toggles the focused course, as in a multi-select listbox. MUI's Select
  * cancels it on key up so the Space that opens the menu doesn't also pick an
  * option, so it's handled here on key down, which that Space never reaches.
- * A Space typed into a typeahead search is left to the search.
+ * It's caught before MUI's typeahead, which would take a lone Space as the
+ * start of a search and miss the next course typed. A Space typed into a
+ * typeahead search is left to the search.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
@@ -408,7 +410,7 @@ const ModulesSelect: React.FC<{
           PaperProps: { ...MODULES_MENU_PROPS.PaperProps, ref: setMenuPaper },
           MenuListProps: {
             ...MODULES_MENU_PROPS.MenuListProps,
-            onKeyDown: (event) => {
+            onKeyDownCapture: (event) => {
               if (
                 event.key.length !== 1 ||
                 event.ctrlKey ||
@@ -424,6 +426,8 @@ const ModulesSelect: React.FC<{
                 typedAt.current = event.timeStamp
                 return
               }
+              event.preventDefault()
+              event.stopPropagation()
               const option = event.target as HTMLElement
               if (
                 !event.repeat &&

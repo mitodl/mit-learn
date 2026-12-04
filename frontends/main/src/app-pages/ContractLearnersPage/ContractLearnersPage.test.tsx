@@ -1009,6 +1009,23 @@ describe("ContractLearnersPage", () => {
       expect(screen.getByRole("status")).toBeEmptyDOMElement()
     })
 
+    test("lets typeahead find the next course right after Space toggles one", async () => {
+      const { contractId } = renderGrid()
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+      await screen.findByText("Ada Lovelace")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      const listbox = await screen.findByRole("listbox")
+      await user.keyboard("{ArrowDown} module 6")
+
+      expect(
+        within(listbox).getByRole("option", { name: "Module 5" }),
+      ).toHaveAttribute("aria-selected", "true")
+      const next = within(listbox).getByRole("option", { name: "Module 6" })
+      expect(next).toHaveFocus()
+      expect(next).toHaveAttribute("aria-selected", "false")
+    })
+
     describe("past the API's 50-course cap", () => {
       const LIMIT_TEXT =
         "Select up to 50 courses, or use Select all to include all 52."
