@@ -143,6 +143,33 @@ def test_iter_rows_where_filters_real_rows(starrocks_conn):
     assert [r["id"] for r in result] == [1]
 
 
+def test_iter_rows_reads_named_columns_including_a_reserved_word(starrocks_conn):
+    """Named columns are quoted, so a column called key (reserved) reads"""
+    view = f"{_TEST_DB}.integrations__learn__test_keys"
+    with starrocks_conn.cursor() as cur:
+        cur.execute(f"""
+            CREATE TABLE IF NOT EXISTS {view} (
+                id INT,
+                `key` VARCHAR(255),
+                content VARCHAR(255)
+            )
+            ENGINE=OLAP
+            DUPLICATE KEY(id)
+            DISTRIBUTED BY HASH(id)
+            PROPERTIES ("replication_num" = "1")
+        """)
+        cur.execute(f"INSERT INTO {view} VALUES (1, 'a', 'text')")  # noqa: S608
+    starrocks_conn.commit()
+    try:
+        result = list(iter_rows(starrocks_conn, view, columns=("id", "key")))
+    finally:
+        with starrocks_conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {view}")
+        starrocks_conn.commit()
+
+    assert result == [{"id": 1, "key": "a"}]
+
+
 def test_iter_group_stats_aggregates_real_rows(starrocks_conn):
     """iter_group_stats returns one row of aggregates per group, ignoring nulls."""
     newest = datetime(2026, 10, 20, 10, tzinfo=UTC)
