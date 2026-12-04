@@ -315,6 +315,8 @@ const MODULES_MENU_PROPS = {
   MenuListProps: { disabledItemsFocusable: true },
 }
 
+const TYPEAHEAD_MS = 500
+
 const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
 const modulesLimitText = (total: number) =>
   `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
@@ -351,6 +353,11 @@ const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
  * `announcement` is read from a status region inside the menu's paper, beside
  * the listbox rather than in it. The open menu sets `aria-hidden` on the rest
  * of the page, so a region there goes unheard by NVDA and JAWS.
+ *
+ * Space toggles the focused course, as in a multi-select listbox. MUI's Select
+ * cancels it on key up so the Space that opens the menu doesn't also pick an
+ * option, so it's handled here on key down, which that Space never reaches.
+ * A Space typed into a typeahead search is left to the search.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
@@ -371,6 +378,7 @@ const ModulesSelect: React.FC<{
 }) => {
   const [limitHovered, setLimitHovered] = useState(false)
   const [menuPaper, setMenuPaper] = useState<HTMLDivElement | null>(null)
+  const typedAt = useRef(-Infinity)
   const everySelected = options.length > 0 && value.length === options.length
   const overLimit = options.length > MAX_GRID_MODULES
   return (
@@ -395,6 +403,34 @@ const ModulesSelect: React.FC<{
         MenuProps={{
           ...MODULES_MENU_PROPS,
           PaperProps: { ...MODULES_MENU_PROPS.PaperProps, ref: setMenuPaper },
+          MenuListProps: {
+            ...MODULES_MENU_PROPS.MenuListProps,
+            onKeyDown: (event) => {
+              if (
+                event.key.length !== 1 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey
+              ) {
+                return
+              }
+              if (
+                event.key !== " " ||
+                event.timeStamp - typedAt.current < TYPEAHEAD_MS
+              ) {
+                typedAt.current = event.timeStamp
+                return
+              }
+              const option = event.target as HTMLElement
+              if (
+                !event.repeat &&
+                option.getAttribute("role") === "option" &&
+                option.getAttribute("aria-disabled") !== "true"
+              ) {
+                option.click()
+              }
+            },
+          },
         }}
         onClose={onMenuClose}
         options={[
@@ -535,6 +571,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
   const [modulesAnnouncement, setModulesAnnouncement] = useState("")
   const refusalTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const filtersBeforeModulesChange = useRef<string | null>(null)
   const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
@@ -678,6 +715,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
       ? `Showing ${values.length} of ${courseOptions.length} courses.`
       : `No courses selected. Showing all ${courseOptions.length} courses.`
     setModulesAnnouncement(`${cleared}${shown}`)
+    filtersBeforeModulesChange.current = JSON.stringify(gridFilters)
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
         ? [ALL_MODULES]
@@ -718,6 +756,33 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     enabled: canQuery && filtersResolved,
     placeholderData: keepPreviousData,
   })
+
+  /**
+   * The open Courses menu hides the grid's own status region, so when a
+   * Courses change reloads the grid, the menu's message gains the new count.
+   */
+  useEffect(() => {
+    const before = filtersBeforeModulesChange.current
+    if (
+      before === null ||
+      before === JSON.stringify(gridFilters) ||
+      gridQuery.isFetching ||
+      gridQuery.isPlaceholderData ||
+      !gridQuery.data
+    ) {
+      return
+    }
+    filtersBeforeModulesChange.current = null
+    const total = gridQuery.data.total_count
+    setModulesAnnouncement(
+      (text) => `${text} ${total} ${total === 1 ? "learner" : "learners"}.`,
+    )
+  }, [
+    gridFilters,
+    gridQuery.isFetching,
+    gridQuery.isPlaceholderData,
+    gridQuery.data,
+  ])
 
   /** Read for the contract's learner count and freshness date. */
   const learnerTotalQuery = useQuery({
@@ -1022,6 +1087,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     announcement={modulesAnnouncement}
                     onMenuClose={() => {
                       clearTimeout(refusalTimer.current)
+                      filtersBeforeModulesChange.current = null
                       setLimitRefused(false)
                       setModulesAnnouncement("")
                     }}
