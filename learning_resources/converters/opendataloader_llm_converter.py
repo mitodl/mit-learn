@@ -58,7 +58,9 @@ from learning_resources.converters.figures import (
     fraction_box,
     is_blank,
     is_box,
+    matching_part,
     page_prompt,
+    paragraph_boxes,
     parse_figure_mark,
     parse_region_ocr,
     region_decisions,
@@ -104,6 +106,17 @@ from learning_resources.converters.utils import (
 log = logging.getLogger(__name__)
 
 
+def _padded(box: list[float]) -> list[float]:
+    """Grow a box (PDF points) by FIGURE_PADDING on each side."""
+    x1, y1, x2, y2 = box
+    return [
+        x1 - FIGURE_PADDING,
+        y1 - FIGURE_PADDING,
+        x2 + FIGURE_PADDING,
+        y2 + FIGURE_PADDING,
+    ]
+
+
 class OpenDataLoaderLLMConverter:
     """
     Convert a PDF to markdown: its parsed text where that stands for a page,
@@ -136,6 +149,8 @@ class OpenDataLoaderLLMConverter:
         self._page_sizes: dict[int, tuple[float, float]] = {}
         # each page's text layer as the PDF has it, and whether it draws anything
         self._layer_text: dict[int, str] = {}
+        # each page's paragraph boxes (PDF points), kept out of OCR-placed crops
+        self._paragraphs: dict[int, list[list[float]]] = {}
         self._has_content: dict[int, bool] = {}
         self._page_math: dict[int, PageMath] | None = None
         # ids for the blocks added here (full-page OCR and figure candidates),
@@ -307,6 +322,7 @@ class OpenDataLoaderLLMConverter:
                         if b.block_type != BlockType.IMAGE
                     ]
                     boxes = find_figure_boxes(page, text_blocks)
+                    self._paragraphs[page_num] = paragraph_boxes(text_blocks)
                     width, height = page.get_width(), page.get_height()
                     self._page_sizes[page_num] = (width, height)
                     page.close()
@@ -317,9 +333,9 @@ class OpenDataLoaderLLMConverter:
                             box,
                             page_width=width,
                             page_height=height,
-                            side_by_side=side_by_side,
+                            parts=parts if len(parts) > 1 else [],
                         )
-                        for index, (box, side_by_side) in enumerate(boxes, start=1)
+                        for index, (box, parts) in enumerate(boxes, start=1)
                     ]
             finally:
                 pdf.close()
@@ -496,24 +512,40 @@ class OpenDataLoaderLLMConverter:
             return None
         page_image = self._page_renderer.get_page_image(page_num)
         w, h = page_image.size
+        scale = self._page_renderer.scale
+        # a graphic's crop leaves out the paragraphs beside it; a region's
+        # layout crop is meant to show its text
+        paragraphs = (
+            [
+                [x0 * scale, h - y1 * scale, x1 * scale, h - y0 * scale]
+                for x0, y0, x1, y1 in self._paragraphs.get(page_num, [])
+            ]
+            if kind == GRAPHIC
+            else []
+        )
         left, top, right, bottom = snap_to_ink(
-            page_image, [fx0 * w, fy0 * h, fx1 * w, fy1 * h]
+            page_image, [fx0 * w, fy0 * h, fx1 * w, fy1 * h], paragraphs
         )
         page_image.close()
-        scale = self._page_renderer.scale
         page_width, page_height = w / scale, h / scale
-        existing = [
-            int(f.figure_id.split("_")[1]) for f in self._page_figures(page_num)
+        page_figures = self._page_figures(page_num)
+        existing = [int(f.figure_id.split("_")[1]) for f in page_figures]
+        bounding_box = [
+            left / scale,
+            page_height - bottom / scale,
+            right / scale,
+            page_height - top / scale,
         ]
+        if kind == GRAPHIC:
+            # one of several items side by side that the PDF found: its own box,
+            # with its labels, is exact where the OCR's position is approximate.
+            # A region keeps its whole layout crop.
+            parts = [part for f in page_figures for part in f.parts]
+            bounding_box = matching_part(bounding_box, parts) or bounding_box
         figure = Figure(
             f"p{page_num}_{max(existing, default=0) + 1}",
             page_num,
-            [
-                left / scale,
-                page_height - bottom / scale,
-                right / scale,
-                page_height - top / scale,
-            ],
+            bounding_box,
             page_width=page_width,
             page_height=page_height,
             kind=kind,
@@ -778,14 +810,15 @@ class OpenDataLoaderLLMConverter:
         if self.figure_output:
             self.figure_output.directory.mkdir(parents=True, exist_ok=True)
         for figure in self.graphics:
-            x1, y1, x2, y2 = figure.bounding_box
-            padded = [
-                x1 - FIGURE_PADDING,
-                y1 - FIGURE_PADDING,
-                x2 + FIGURE_PADDING,
-                y2 + FIGURE_PADDING,
-            ]
-            image = self._page_renderer.extract_region(figure.page_number, padded)
+            padded = _padded(figure.bounding_box)
+            # several items side by side kept as one graphic: their box spans
+            # the text between and around them, which is left out
+            keep = (
+                [_padded(part) for part in figure.parts]
+                if figure.kind == GRAPHIC and figure.side_by_side
+                else None
+            )
+            image = self._page_renderer.extract_region(figure.page_number, padded, keep)
             if image is None:
                 continue
             if figure.kind == GRAPHIC and is_blank(image):

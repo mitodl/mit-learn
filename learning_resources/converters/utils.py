@@ -1225,11 +1225,15 @@ class PDFPageRenderer:
         if page_number in self._page_cache:
             self._page_cache.move_to_end(page_number)
             return self._page_cache[page_number]
+        # the crop box, as a viewer shows the page: the parser's boxes, the
+        # figure boxes (figures.page_space) and pdfium's page size are all
+        # relative to it, and a page can be cropped well inside its media box
         images = pdf2image.convert_from_path(
             self.document_path,
             dpi=self.dpi,
             first_page=page_number,
             last_page=page_number,
+            use_cropbox=True,
         )
         self._page_cache[page_number] = images[0]
         while len(self._page_cache) > PAGE_CACHE_SIZE:
@@ -1243,9 +1247,15 @@ class PDFPageRenderer:
         """
         return self._get_cached_page(page_number).copy()
 
-    def extract_region(self, page_number: int, bbox: list[float]) -> Image.Image | None:
+    def extract_region(
+        self,
+        page_number: int,
+        bbox: list[float],
+        keep: list[list[float]] | None = None,
+    ) -> Image.Image | None:
         """
-        Clip a specific region on a page as an image
+        Clip a specific region on a page as an image. With keep (boxes in PDF
+        points), everything in the clip outside those boxes is painted white.
         """
         page_image = self._get_cached_page(page_number)
         page_width, page_height = page_image.size
@@ -1273,7 +1283,21 @@ class PDFPageRenderer:
             log.debug("Skipping image with invalid dimensions: %dx%d", width, height)
             return None
 
-        return page_image.crop((left, upper, right, lower))
+        crop = page_image.crop((left, upper, right, lower))
+        if keep:
+            kept = Image.new(crop.mode, crop.size, "white")
+            for x1, y1, x2, y2 in keep:
+                box = (
+                    max(0, int(x1 * self.scale) - left),
+                    max(0, int(page_height - y2 * self.scale) - upper),
+                    min(width, int(x2 * self.scale) - left),
+                    min(height, int(page_height - y1 * self.scale) - upper),
+                )
+                if box[2] > box[0] and box[3] > box[1]:
+                    kept.paste(crop.crop(box), box[:2])
+            crop.close()
+            crop = kept
+        return crop
 
     def cleanup(self) -> None:
         """
