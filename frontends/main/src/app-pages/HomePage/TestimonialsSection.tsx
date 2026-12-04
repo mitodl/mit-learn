@@ -23,7 +23,7 @@ const StyledActionButton = styled(ActionButton)(({ theme }) => ({
     // Picked via figma eyedropper.
     // Figma specifies multiple backgrounds, background: linear-gradient(...), brightRed
     // But that causes problems for the transition animation
-    backgroundColor: "#FCF2F4",
+    backgroundColor: "var(--testimonials-button-hover)",
   },
 }))
 
@@ -39,8 +39,21 @@ const HeaderContainer = styled(Container)(({ theme }) => ({
   },
 }))
 
-const Section = styled.section(({ theme }) => ({
-  backgroundColor: theme.custom.colors.mitRed,
+/**
+ * MIT red, or dark gray on the redesigned home page. The fades at the
+ * carousel's edges blend into the same color, so it's set once, as RGB
+ * channels, for both.
+ */
+const Section = styled.section<{ $dark?: boolean }>(({ theme, $dark }) => ({
+  // mitRed (#750014) or darkGray2 (#212326).
+  "--testimonials-rgb": $dark ? "33 35 38" : "117 0 20",
+  "--testimonials-quote": $dark
+    ? theme.custom.colors.darkGray2
+    : theme.custom.colors.mitRed,
+  "--testimonials-button-hover": $dark
+    ? theme.custom.colors.lightGray1
+    : "#FCF2F4",
+  backgroundColor: "rgb(var(--testimonials-rgb))",
   color: theme.custom.colors.white,
   overflow: "auto",
   padding: "80px 0",
@@ -143,7 +156,7 @@ const TestimonialCardQuote = styled.div({
 })
 
 const TestimonialQuoteOpener = styled.div(({ theme }) => ({
-  color: theme.custom.colors.mitRed,
+  color: "var(--testimonials-quote)",
   fontStyle: "normal",
   fontWeight: theme.typography.fontWeightBold,
   height: pxToRem(56),
@@ -165,7 +178,7 @@ const TestimonialFadeLeft = styled.div({
   left: "0",
   width: "15%",
   background:
-    "linear-gradient(270deg,rgb(117 0 20 / 0%) 0%,rgb(117 0 20 / 100%) 100%)",
+    "linear-gradient(270deg,rgb(var(--testimonials-rgb) / 0%) 0%,rgb(var(--testimonials-rgb) / 100%) 100%)",
   [theme.breakpoints.down("md")]: {
     display: "none",
   },
@@ -177,7 +190,7 @@ const TestimonialFadeRight = styled.div({
   right: "0",
   width: "15%",
   background:
-    "linear-gradient(270deg, rgb(117 0 20 / 100%) 0%,rgb(117 0 20 / 0%) 100%)",
+    "linear-gradient(270deg, rgb(var(--testimonials-rgb) / 100%) 0%,rgb(var(--testimonials-rgb) / 0%) 100%)",
   [theme.breakpoints.down("md")]: {
     display: "none",
   },
@@ -324,9 +337,14 @@ const SlickCarousel = () => {
   )
 }
 
-const TestimonialsSection: React.FC = () => {
+type TestimonialsSectionProps = {
+  /** Dark gray instead of MIT red, as on the redesigned home page. */
+  dark?: boolean
+}
+
+const TestimonialsSection: React.FC<TestimonialsSectionProps> = ({ dark }) => {
   return (
-    <Section>
+    <Section $dark={dark}>
       <HeaderContainer>
         <Typography component="h2" typography={{ xs: "h3", sm: "h2" }}>
           From Our Community

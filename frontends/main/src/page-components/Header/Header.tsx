@@ -11,17 +11,37 @@ import {
 } from "ol-components"
 import { usePathname } from "next/navigation"
 import { ActionButtonLink, ButtonLink } from "@mitodl/smoot-design"
-import { RiSearch2Line, RiGlobalLine } from "@remixicon/react"
+import { RiSearch2Line, RiGlobalLine, RiHeartLine } from "@remixicon/react"
 import { useToggle } from "ol-utilities"
 import MITLogoLink from "@/components/MITLogoLink/MITLogoLink"
 import UserMenu from "./UserMenu"
 import { MenuButton } from "./MenuButton"
 import HeaderNavLink from "./HeaderNavLink"
 import { navData } from "./navData"
-import { SEARCH, ORGANIZATIONAL_LEARNING, DASHBOARD_HOME } from "@/common/urls"
+import {
+  SEARCH,
+  ORGANIZATIONAL_LEARNING,
+  DASHBOARD_HOME,
+  MY_LISTS,
+  SEARCH_CERTIFICATE,
+  SEARCH_FREE_COURSE,
+  SEARCH_LEARNING_MATERIAL,
+} from "@/common/urls"
 import { useUserMe } from "api/hooks/user"
 import { analytics } from "@/common/analytics"
 import { PostHogEvents } from "@/common/constants"
+import { FeatureFlags } from "@/common/feature_flags"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
+
+/**
+ * The redesign's links, in place of "For Organizations": the same places as
+ * the home page's Explore, Learn and Earn cards.
+ */
+const REDESIGN_NAV_LINKS = [
+  { label: "Explore", href: SEARCH_LEARNING_MATERIAL },
+  { label: "Learn", href: SEARCH_FREE_COURSE },
+  { label: "Earn", href: SEARCH_CERTIFICATE },
+]
 
 const Bar = styled(AppBar)(({ theme }) => ({
   padding: "16px 8px",
@@ -154,6 +174,22 @@ const SearchButton: FunctionComponent = () => {
   )
 }
 
+const StyledHeartIcon = StyledSearchIcon.withComponent(RiHeartLine)
+
+/** The redesign's link to the user's lists, beside search. */
+const MyListsButton: FunctionComponent = () => {
+  return (
+    <StyledSearchButton
+      edge="circular"
+      variant="text"
+      href={MY_LISTS}
+      aria-label="My lists"
+    >
+      <StyledHeartIcon aria-hidden />
+    </StyledSearchButton>
+  )
+}
+
 const LoggedOutView: FunctionComponent = () => {
   return (
     <FlexContainer>
@@ -171,11 +207,14 @@ const LoggedOutView: FunctionComponent = () => {
   )
 }
 
-const LoggedInView: FunctionComponent = () => {
+const LoggedInView: FunctionComponent<{ redesign?: boolean }> = ({
+  redesign,
+}) => {
   const pathname = usePathname()
   return (
     <FlexContainer>
       <SearchButton />
+      {redesign && <MyListsButton />}
       <UserMenu />
       {!pathname.startsWith(DASHBOARD_HOME) ? (
         <DashboardLink variant="tertiary" href={DASHBOARD_HOME}>
@@ -187,16 +226,21 @@ const LoggedInView: FunctionComponent = () => {
   )
 }
 
-const UserView: FunctionComponent = () => {
+const UserView: FunctionComponent<{ redesign?: boolean }> = ({ redesign }) => {
   const { isLoading, data: user } = useUserMe()
   if (isLoading) {
     return null
   }
-  return user?.is_authenticated ? <LoggedInView /> : <LoggedOutView />
+  return user?.is_authenticated ? (
+    <LoggedInView redesign={redesign} />
+  ) : (
+    <LoggedOutView />
+  )
 }
 
 const Header: FunctionComponent = () => {
   const [drawerOpen, toggleDrawer] = useToggle(false)
+  const redesign = useFeatureFlag(FeatureFlags.HomePageRedesign)
   const desktopTrigger = React.useRef<HTMLButtonElement>(null)
   const mobileTrigger = React.useRef<HTMLButtonElement>(null)
   const menuClick = () => {
@@ -208,28 +252,47 @@ const Header: FunctionComponent = () => {
     <div>
       <Bar position="fixed">
         <StyledToolbar variant="dense">
-          <DesktopOnly>
-            <StyledLearnLogoLink logo="learn" />
-            <LeftSpacer />
-            <MenuButton
-              ref={desktopTrigger}
-              text="Explore MIT"
-              onClick={menuClick}
-              // "Selected" for a drawer trigger reads as "its drawer is open".
-              active={drawerOpen}
-            />
-            <HeaderNavLink
-              href={ORGANIZATIONAL_LEARNING}
-              label="For Organizations"
-              icon={<RiGlobalLine aria-hidden />}
-              onClick={() =>
-                analytics.navItemClicked(
-                  PostHogEvents.ClickedNavForOrganizations,
-                  { placement: "headerBar" },
-                )
-              }
-            />
-          </DesktopOnly>
+          {redesign ? (
+            // The menu button first, unlabeled; Explore, Learn and Earn
+            // after the logo.
+            <DesktopOnly>
+              <MenuButton
+                ref={desktopTrigger}
+                onClick={menuClick}
+                active={drawerOpen}
+                aria-label="Explore MIT"
+              />
+              <LeftSpacer />
+              <StyledLearnLogoLink logo="learn" />
+              <LeftSpacer />
+              {REDESIGN_NAV_LINKS.map(({ label, href }) => (
+                <HeaderNavLink key={label} href={href} label={label} />
+              ))}
+            </DesktopOnly>
+          ) : (
+            <DesktopOnly>
+              <StyledLearnLogoLink logo="learn" />
+              <LeftSpacer />
+              <MenuButton
+                ref={desktopTrigger}
+                text="Explore MIT"
+                onClick={menuClick}
+                // "Selected" for a drawer trigger reads as "its drawer is open".
+                active={drawerOpen}
+              />
+              <HeaderNavLink
+                href={ORGANIZATIONAL_LEARNING}
+                label="For Organizations"
+                icon={<RiGlobalLine aria-hidden />}
+                onClick={() =>
+                  analytics.navItemClicked(
+                    PostHogEvents.ClickedNavForOrganizations,
+                    { placement: "headerBar" },
+                  )
+                }
+              />
+            </DesktopOnly>
+          )}
           <MobileOnly>
             <MenuButton
               ref={mobileTrigger}
@@ -241,7 +304,7 @@ const Header: FunctionComponent = () => {
             <StyledLearnLogoLink logo="learn" />
           </MobileOnly>
           <Spacer />
-          <UserView />
+          <UserView redesign={redesign} />
         </StyledToolbar>
       </Bar>
 
