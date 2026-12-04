@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 # drop unsupported model params
 litellm.drop_params = True
 
-# Output token caps. Reasoning models spend part of the cap on reasoning before
+# Output token caps, lowered to the model's output limit (litellm's
+# get_max_tokens). Reasoning models spend part of the cap on reasoning before
 # writing anything, so a cap near the visible length can leave nothing.
 SUMMARY_MAX_OUTPUT_TOKENS = 4000
 FLASHCARDS_MAX_OUTPUT_TOKENS = 8192
@@ -263,7 +264,6 @@ class ContentSummarizer:
             - str: Generated summary
         """
         try:
-            # litellm's get_max_tokens is the model's output limit
             model_max_tokens = get_max_tokens(llm_model)
             summarizer_message = truncate_to_tokens(
                 SUMMARY_PROMPT.format(content=content),
@@ -307,7 +307,6 @@ class ContentSummarizer:
             - list[dict[str, str]]: List of flashcards
         """
         try:
-            # litellm's get_max_tokens is the model's output limit
             model_max_tokens = get_max_tokens(llm_model)
             llm = self._get_llm(
                 model=llm_model,

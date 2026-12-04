@@ -975,11 +975,8 @@ WEBDRIVER_WAIT_SECONDS = get_int(name="WEBDRIVER_WAIT_SECONDS", default=10)
 LITELLM_TOKEN_ENCODING_NAME = get_string(
     name="LITELLM_TOKEN_ENCODING_NAME", default=None
 )
-# tiktoken downloads an encoding on first use unless TIKTOKEN_CACHE_DIR holds a
-# copy. litellm bundles cl100k_base and o200k_base, but newer releases (1.103.11,
-# not 1.100.4) point tiktoken at them only once litellm counts tokens itself,
-# not on import, and the app calls tiktoken directly. Found without importing
-# litellm.
+# litellm 1.103+ no longer points tiktoken at its bundled encodings on import,
+# and tiktoken downloads them on first use otherwise. Found without importing it.
 os.environ.setdefault(
     "TIKTOKEN_CACHE_DIR",
     str(Path(find_spec("litellm").origin).parent / "litellm_core_utils" / "tokenizers"),
