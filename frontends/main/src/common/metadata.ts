@@ -1,7 +1,6 @@
 import { env } from "@/env"
-import { RESOURCE_DRAWER_PARAMS } from "@/common/urls"
-import { parseResourceId } from "@/common/slugs"
-import type { ServerSearchParam } from "@/common/searchParams"
+import { drawerResourceId } from "@/common/urls"
+import type { ServerSearchParams } from "@/common/searchParams"
 import { htmlToPlainText } from "@/common/htmlToPlainText"
 import type { AxiosError } from "axios"
 import type { Metadata } from "next"
@@ -17,7 +16,7 @@ type MetadataAsyncProps = {
   description?: string
   image?: string
   imageAlt?: string
-  searchParams?: Promise<Partial<Record<ServerSearchParam, string | string[]>>>
+  searchParams?: Promise<ServerSearchParams>
   social?: boolean
 } & Metadata
 
@@ -72,11 +71,9 @@ export const getMetadataAsync = async ({
   alternates,
   ...otherMeta
 }: MetadataAsyncProps) => {
-  // The learning resource drawer is open. `resource` must be a bare positive
-  // integer; a non-integer or repeated/array value opens no drawer and adds no
-  // canonical override. The cosmetic resource_title is ignored.
-  const rawResource = (await searchParams)?.[RESOURCE_DRAWER_PARAMS.resource]
-  const learningResourceId = parseResourceId(rawResource)
+  // With the learning resource drawer open, the page takes the resource's
+  // metadata and canonical. The cosmetic resource_title is ignored.
+  const learningResourceId = drawerResourceId(await searchParams)
   const alts = alternates ?? {}
 
   if (learningResourceId) {

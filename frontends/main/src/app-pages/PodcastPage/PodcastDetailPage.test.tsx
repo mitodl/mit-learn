@@ -6,14 +6,6 @@ import { renderWithProviders, screen, user } from "@/test-utils"
 import { podcastEpisodePath } from "@/common/urls"
 import { PodcastDetailPage } from "./PodcastDetailPage"
 
-jest.mock(
-  "@/page-components/LearningResourceDrawer/LearningResourceDrawer",
-  () => ({
-    __esModule: true,
-    default: jest.fn(() => null),
-  }),
-)
-
 jest.mock("./PodcastPlayer", () =>
   jest.requireActual("./PodcastPlayer.test-utils").mockPodcastPlayer(),
 )

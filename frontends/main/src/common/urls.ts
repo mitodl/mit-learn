@@ -1,6 +1,7 @@
 import { env, requiredEnv } from "@/env"
 import type { V2ProgramDisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
-import { slugify } from "@/common/slugs"
+import { parseResourceId, slugify } from "@/common/slugs"
+import type { ServerSearchParams } from "@/common/searchParams"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import type {
   CompletionStatusFilter,
@@ -251,6 +252,14 @@ export const RESOURCE_DRAWER_PARAMS = {
   syllabus: "syllabus",
   syllabusOnly: "syllabus_only",
 } as const
+
+/**
+ * The resource a URL's `?resource=` opens in the drawer, or null. It must be a
+ * bare positive integer; a non-integer or repeated (array) value opens none.
+ */
+export const drawerResourceId = (
+  search: ServerSearchParams | undefined,
+): number | null => parseResourceId(search?.[RESOURCE_DRAWER_PARAMS.resource])
 
 /** Prefix a same-origin path with the public origin (for canonical tags). */
 export const absoluteUrl = (path: string): string =>
