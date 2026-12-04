@@ -152,3 +152,6 @@ frontends/main/public/games/hacksnack
 
 # drf-lint cross-file index cache
 .drf_lint_cache.json
+
+# Heap snapshots from scripts/memcheck/run.sh (SNAPSHOT=1)
+.memcheck-snapshots/

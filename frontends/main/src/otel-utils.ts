@@ -30,6 +30,13 @@ export function hasOtlpEndpointConfig(env: OtelEnvSubset): boolean {
   )
 }
 
+export function hasOtlpMetricsEndpointConfig(env: OtelEnvSubset): boolean {
+  return Boolean(
+    getNonEmptyEnvValue(env.OTEL_EXPORTER_OTLP_ENDPOINT) ||
+    getNonEmptyEnvValue(env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT),
+  )
+}
+
 /**
  * Build a structured log entry for a finished HTTP request. The traceId/spanId
  * come from the active OTEL context if one is present — a null traceId in the

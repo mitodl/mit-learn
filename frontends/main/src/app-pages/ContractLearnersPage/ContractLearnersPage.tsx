@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
   keepPreviousData,
   useQuery,
@@ -294,6 +295,9 @@ const MODULES_MENU_PROPS = {
 const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
 const modulesLimitText = (total: number) =>
   `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
+/** Every course is stored as one value, so only a partial selection is held to the API's cap. */
+const pastModulesCap = (count: number, total: number) =>
+  count > MAX_GRID_MODULES && count < total
 
 const ModulesFilter = styled.div({ position: "relative" })
 
@@ -316,8 +320,14 @@ const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
  * so the badge drawn inside it stays hidden. The limit is explained in a
  * tooltip rather than help text, which would make this field taller than the
  * others in the row; the icon's hidden text is also the field's description,
- * so a screen reader hears it on the field. A refused change opens the
- * tooltip too, since the click otherwise leaves the menu unchanged.
+ * so a screen reader hears it on the field. An unchecked course that would
+ * pass the cap is unavailable and described by the limit. A checked one stays
+ * available, so unchecking it after Select all is refused with a reason: the
+ * tooltip opens, since the click otherwise leaves the menu unchanged.
+ *
+ * `announcement` is read from a status region inside the menu's paper, beside
+ * the listbox rather than in it. The open menu sets `aria-hidden` on the rest
+ * of the page, so a region there goes unheard by NVDA and JAWS.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
@@ -325,14 +335,21 @@ const ModulesSelect: React.FC<{
   onChange: (value: string[]) => void
   error: boolean
   limitRefused: boolean
+  announcement: string
   onMenuClose: () => void
-}> = ({ options, value, onChange, error, limitRefused, onMenuClose }) => {
+}> = ({
+  options,
+  value,
+  onChange,
+  error,
+  limitRefused,
+  announcement,
+  onMenuClose,
+}) => {
   const [limitHovered, setLimitHovered] = useState(false)
+  const [menuPaper, setMenuPaper] = useState<HTMLDivElement | null>(null)
   const everySelected = options.length > 0 && value.length === options.length
   const overLimit = options.length > MAX_GRID_MODULES
-  /** One more course is over the cap, unless it's the last one, which makes every course. */
-  const atLimit =
-    value.length >= MAX_GRID_MODULES && value.length + 1 < options.length
   return (
     <ModulesFilter>
       <FilterField
@@ -352,7 +369,10 @@ const ModulesSelect: React.FC<{
         SelectDisplayProps={
           overLimit ? { "aria-describedby": MODULES_LIMIT_HINT_ID } : undefined
         }
-        MenuProps={MODULES_MENU_PROPS}
+        MenuProps={{
+          ...MODULES_MENU_PROPS,
+          PaperProps: { ...MODULES_MENU_PROPS.PaperProps, ref: setMenuPaper },
+        }}
         onClose={onMenuClose}
         options={[
           ...(options.length > 0
@@ -368,16 +388,24 @@ const ModulesSelect: React.FC<{
                 },
               ]
             : []),
-          ...options.map((option) => ({
-            value: option.value,
-            disabled: atLimit && !value.includes(option.value),
-            label: (
-              <MenuRow>
-                <MenuBox checked={value.includes(option.value)} aria-hidden />
-                {option.label}
-              </MenuRow>
-            ),
-          })),
+          ...options.map((option) => {
+            const checked = value.includes(option.value)
+            const unavailable =
+              !checked && pastModulesCap(value.length + 1, options.length)
+            return {
+              value: option.value,
+              disabled: unavailable,
+              "aria-describedby": unavailable
+                ? MODULES_LIMIT_HINT_ID
+                : undefined,
+              label: (
+                <MenuRow>
+                  <MenuBox checked={checked} aria-hidden />
+                  {option.label}
+                </MenuRow>
+              ),
+            }
+          }),
         ]}
         renderValue={(selected) => {
           const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
@@ -426,6 +454,14 @@ const ModulesSelect: React.FC<{
           </Tooltip>
         </LimitInfo>
       ) : null}
+      {menuPaper
+        ? createPortal(
+            <VisuallyHidden role="status" aria-atomic="true">
+              {announcement}
+            </VisuallyHidden>,
+            menuPaper,
+          )
+        : null}
     </ModulesFilter>
   )
 }
@@ -551,6 +587,8 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   } = useLearnerFilters()
   const [isExporting, setIsExporting] = useState(false)
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
+  const [modulesAnnouncement, setModulesAnnouncement] = useState("")
+  const refusalTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
@@ -664,17 +702,22 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   /**
    * Every module is stored as `ALL_MODULES`, so the URL's 50-module cap can't
    * drop one; a partial selection past the cap is refused instead, such as
-   * unchecking one course after Select all. The announcement is emptied on
-   * every other change, so a later reset is announced again. With no status
-   * or needs attention, the change only picks columns, so the grid has no new
-   * results to announce and the page stays.
+   * unchecking one course after Select all. A repeated message isn't read
+   * again unless the region is emptied first, so the refusal is emptied and
+   * refilled on a later tick; a second refusal in a row is read again.
+   * The page's announcement is emptied so it can't repeat stale text once the
+   * menu closes. With no status or needs attention, the change only picks
+   * columns, so the grid has no new results to announce and the page stays.
    */
   const handleModulesChange = (values: string[]) => {
-    if (
-      values.length > MAX_GRID_MODULES &&
-      values.length < courseOptions.length
-    ) {
-      setStatusAnnouncement(modulesLimitText(courseOptions.length))
+    clearTimeout(refusalTimer.current)
+    setStatusAnnouncement("")
+    if (pastModulesCap(values.length, courseOptions.length)) {
+      setModulesAnnouncement("")
+      refusalTimer.current = setTimeout(
+        () => setModulesAnnouncement(modulesLimitText(courseOptions.length)),
+        100,
+      )
       setLimitRefused(true)
       return
     }
@@ -684,8 +727,11 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
       (!values.length ||
         (activeStatus === "not_enrolled_in_any" &&
           values.length < courseOptions.length))
-    setStatusAnnouncement(
-      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
+    const shown = values.length
+      ? `Showing ${values.length} of ${courseOptions.length} courses.`
+      : `No courses selected. Showing all ${courseOptions.length} courses.`
+    setModulesAnnouncement(
+      `${statusCleared ? "Status filter cleared. " : ""}${shown}`,
     )
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
@@ -1023,7 +1069,12 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     onChange={handleModulesChange}
                     error={coursesFailed}
                     limitRefused={limitRefused}
-                    onMenuClose={() => setLimitRefused(false)}
+                    announcement={modulesAnnouncement}
+                    onMenuClose={() => {
+                      clearTimeout(refusalTimer.current)
+                      setLimitRefused(false)
+                      setModulesAnnouncement("")
+                    }}
                   />
                 ) : null}
                 <StatusSelect

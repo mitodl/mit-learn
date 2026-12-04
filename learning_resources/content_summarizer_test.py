@@ -7,6 +7,7 @@ from learning_resources.constants import (
     PlatformType,
 )
 from learning_resources.content_summarizer import ContentSummarizer
+from learning_resources.etl.olx import get_edx_module_id
 from learning_resources.exceptions import (
     FlashcardsGenerationError,
     SummaryGenerationError,
@@ -631,3 +632,68 @@ def test_get_llm_openai_model_requires_openai_key(settings):
     settings.OPENAI_API_KEY = None
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         ContentSummarizer()._get_llm(model="gpt-4o")  # noqa: SLF001
+
+
+def test_assessments_are_never_summarized(mocker):
+    """
+    EdX problems and Canvas quizzes are neither selected nor summarized by
+    id, even where the config allows their extension. A video transcript
+    still is.
+    """
+    config = ContentSummarizerConfigurationFactory.create(
+        allowed_content_types=[CONTENT_TYPE_FILE],
+        allowed_extensions=[".srt", ".xml"],
+        is_active=True,
+    )
+    run = LearningResourceRunFactory.create(learning_resource__platform=config.platform)
+    problem_key = get_edx_module_id("problem/p1.xml", run)
+    quiz_path = "course/1234/assessment_qti.xml"
+    quiz_key = get_edx_module_id(quiz_path, run)
+    video_key = get_edx_module_id("course/static/video-en.srt", run)
+    files = {
+        name: ContentFileFactory.create(
+            run=run,
+            content="some content",
+            content_type=CONTENT_TYPE_FILE,
+            summary="",
+            flashcards=[],
+            **fields,
+        )
+        for name, fields in {
+            "problem": {
+                "key": problem_key,
+                "edx_module_id": problem_key,
+                "file_extension": ".xml",
+            },
+            "quiz": {
+                "key": quiz_key,
+                "edx_module_id": quiz_key,
+                "source_path": quiz_path,
+                "file_extension": ".xml",
+            },
+            "video": {
+                "key": video_key,
+                "edx_module_id": video_key,
+                "file_extension": ".srt",
+            },
+        }.items()
+    }
+    generate_summary = mocker.patch.object(
+        ContentSummarizer, "_generate_summary", return_value="summary"
+    )
+    mocker.patch.object(ContentSummarizer, "_generate_flashcards", return_value=[])
+    summarizer = ContentSummarizer()
+
+    assert summarizer.get_unprocessed_content_file_ids(overwrite=False) == [
+        files["video"].id
+    ]
+    summarizer.summarize_content_files_by_ids(
+        [content_file.id for content_file in files.values()], overwrite=True
+    )
+
+    generate_summary.assert_called_once()
+    for name in ("problem", "quiz"):
+        files[name].refresh_from_db()
+        assert files[name].summary == ""
+    files["video"].refresh_from_db()
+    assert files["video"].summary == "summary"
