@@ -11,6 +11,7 @@ import {
 } from "ol-components"
 import { ActionButton } from "@mitodl/smoot-design"
 import { useTestimonialList } from "api/hooks/testimonials"
+import { TESTIMONIALS_PARAMS } from "./queryParams"
 import type { Attestation } from "api/v0"
 import { RiArrowRightLine, RiArrowLeftLine } from "@remixicon/react"
 import Slider from "react-slick"
@@ -229,7 +230,7 @@ const TestimonialTruncateText = styled(TruncateText)({
 })
 
 const SlickCarousel = () => {
-  const { data } = useTestimonialList({ position: 1 })
+  const { data } = useTestimonialList(TESTIMONIALS_PARAMS)
   const [slick, setSlick] = React.useState<Slider | null>(null)
   const [shuffled, setShuffled] = useState<Attestation[]>()
   const [imageSequence, setImageSequence] = useState<number[]>()

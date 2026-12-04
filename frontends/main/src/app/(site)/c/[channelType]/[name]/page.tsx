@@ -38,6 +38,7 @@ import { notFound } from "next/navigation"
 import { getQueryClient } from "@/app/getQueryClient"
 import { isHybridSearchEnabled } from "@/common/hybridSearch"
 import { getServerFlags } from "@/common/serverFeatureFlags"
+import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 import {
   getVectorScoreTuning,
   toUnfacetedVectorSearchParams,
@@ -87,6 +88,7 @@ const Page: React.FC<AppPageProps<"/c/[channelType]/[name]">> = async ({
 
   await Promise.all([
     queryClient.prefetchQuery(offerorQueries.list({})),
+    prefetchDrawerResource(queryClient, searchParams),
     channelType === ChannelTypeEnum.Unit &&
       queryClient.prefetchQuery(
         learningResourceQueries.featured({

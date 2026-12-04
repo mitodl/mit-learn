@@ -12,6 +12,7 @@ import { useLearningResourceTopics } from "api/hooks/learningResources"
 import { RiArrowRightLine } from "@remixicon/react"
 import RootTopicIcon from "@/components/RootTopicIcon/RootTopicIcon"
 import { analytics } from "@/common/analytics"
+import { TOP_LEVEL_TOPICS_PARAMS } from "./queryParams"
 
 const Section = styled.section`
   background: #fff url("/images/backgrounds/open-bg-texture-with-gradient.svg")
@@ -105,7 +106,7 @@ const SeeAllButton = styled(ButtonLink)`
 `
 
 const BrowseTopicsSection: React.FC = () => {
-  const { data: topics } = useLearningResourceTopics({ is_toplevel: true })
+  const { data: topics } = useLearningResourceTopics(TOP_LEVEL_TOPICS_PARAMS)
 
   return (
     <Section>
