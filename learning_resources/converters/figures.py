@@ -408,6 +408,15 @@ def _line_pieces(obj) -> list[list[float]] | None:
     ]
 
 
+def paragraph_boxes(text_blocks: list[tuple[list[float], str]]) -> list[list[float]]:
+    """Return the boxes of the text blocks too long to be a figure's labels."""
+    return [
+        bbox
+        for bbox, text in text_blocks
+        if is_box(bbox) and text and len(text.split()) > MAX_LABEL_WORDS
+    ]
+
+
 def find_figure_boxes(
     page: pdfium.PdfPage, text_blocks: list[tuple[list[float], str]]
 ) -> list[tuple[list[float], list[list[float]]]]:
@@ -459,11 +468,7 @@ def find_figure_boxes(
         if b[2] - b[0] >= MIN_FIGURE_SIDE and b[3] - b[1] >= MIN_FIGURE_SIDE
     ]
 
-    paragraphs = [
-        bbox
-        for bbox, text in text_blocks
-        if is_box(bbox) and text and len(text.split()) > MAX_LABEL_WORDS
-    ]
+    paragraphs = paragraph_boxes(text_blocks)
     # a short block lying in a paragraph is a piece of it (the parser splits a
     # formula in a sentence into fragments), not a label: folding those in
     # walks a figure's box over the text beside it
@@ -487,10 +492,17 @@ def find_figure_boxes(
 
 def _continues(run: list[float], paragraph: list[float]) -> bool:
     """
-    Whether a run of text is a line of the paragraph: inside it, or the next
-    line below it, starting at its left edge.
+    Whether a run of text is a line of the paragraph: inside it, the tail of
+    one of its lines that runs on past the paragraph's right edge (starting
+    inside it, level with its lines), or the next line below it, starting at
+    its left edge.
     """
     if share_inside(run, paragraph) >= LABEL_IN_PARAGRAPH:
+        return True
+    if (
+        paragraph[0] <= run[0] < paragraph[2]
+        and paragraph[1] <= (run[1] + run[3]) / 2 <= paragraph[3]
+    ):
         return True
     line = run[3] - run[1]
     return (
@@ -788,11 +800,19 @@ SNAP_MARGIN = 0.12  # search this far (fraction of the box size) around the gues
 MIN_BLOB_AREA = 30
 
 
-def snap_to_ink(page_image: Image.Image, box: list[float]) -> list[float]:
+def snap_to_ink(
+    page_image: Image.Image,
+    box: list[float],
+    paragraphs: list[list[float]] | None = None,
+) -> list[float]:
     """
     Tighten an approximate box (pixels: left, top, right, bottom) to the ink
     of the graphic it covers: the dilated ink blobs mostly inside the guess,
     searched in a slightly larger area. Returns the guess if no ink is found.
+
+    Blobs mostly inside one of the paragraphs (pixel boxes) are the text beside
+    the graphic, which a loose guess reaches into, and are left out, unless
+    that would leave nothing.
     """
     gray = np.array(page_image.convert("L"))
     height, width = gray.shape
@@ -818,6 +838,11 @@ def snap_to_ink(page_image: Image.Image, box: list[float]) -> list[float]:
             keep.append((x + sx0, y + sy0, x + w + sx0, y + h + sy0))
     if not keep:
         return box
+    keep = [
+        k
+        for k in keep
+        if not any(share_inside(k, p) >= LABEL_IN_PARAGRAPH for p in paragraphs or [])
+    ] or keep
     return [
         min(k[0] for k in keep),
         min(k[1] for k in keep),

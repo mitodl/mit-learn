@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pymupdf
 import pypdfium2 as pdfium
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from learning_resources.converters.figures import (
     GRAPHIC,
@@ -16,6 +16,7 @@ from learning_resources.converters.figures import (
     find_figure_boxes,
     matching_part,
     parse_figure_mark,
+    snap_to_ink,
 )
 from learning_resources.converters.opendataloader_llm_converter import (
     OpenDataLoaderLLMConverter,
@@ -644,6 +645,33 @@ def test_a_label_block_without_paragraph_lines_is_folded_in_whole(tmp_path):
     assert box[2] > 475  # out to the end of "20 in"
 
 
+def test_a_paragraph_lines_tail_is_not_a_label(tmp_path):
+    """
+    A paragraph line that runs on past the parser's box, its tail split into a
+    short block next to the figure, is not folded into the figure
+    """
+    # (media box x; the crop box starts at 90) "1.050." is a run of its own,
+    # ending 10 pt left of the figure, which starts at 310
+    words = [
+        (190, 370, "The moment of inertia about the axis is"),
+        (190, 360, "given on the steel section page, MIT server"),
+        (368, 360, "1.050."),
+        (190, 350, "Use it to find the stress in the beam."),
+    ]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        paragraph = (
+            [100, 348, 285, 378],
+            "The moment of inertia about the axis is " * 2,
+        )
+        tail = ([272, 356, 300, 368], "1.050.")
+        [(box, _)] = find_figure_boxes(page, [paragraph, tail])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([310, 300, 410, 400], abs=1)
+
+
 @pytest.mark.parametrize(
     ("box", "expected"),
     [
@@ -659,6 +687,36 @@ def test_matching_part(box, expected):
     """A box the OCR placed takes the side-by-side part it stands for"""
     parts = [[80, 100, 191, 370], [231, 240, 495, 330]]
     assert matching_part(box, parts) == expected
+
+
+def _drawing_beside_text():
+    """Draw a drawing and, at its left, lines of a paragraph"""
+    image = Image.new("RGB", (400, 300), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([200, 50, 350, 250], outline="black", width=3)
+    for y in range(60, 240, 20):
+        draw.line([20, y, 170, y], fill="black", width=4)
+    return image
+
+
+@pytest.mark.parametrize(
+    ("paragraphs", "expected_left"),
+    [
+        # the guess reaches into the paragraph: its lines are left out
+        ([[10, 50, 175, 245]], 198),
+        # no paragraph known: the lines in the guess are kept
+        ([], 107),
+        # a paragraph over everything in the guess: nothing would be left
+        ([[0, 0, 400, 300]], 107),
+    ],
+)
+def test_snap_to_ink_leaves_out_paragraphs(paragraphs, expected_left):
+    """A loose guess at a graphic doesn't take the paragraph beside it"""
+    left, _top, right, _bottom = snap_to_ink(
+        _drawing_beside_text(), [140, 40, 360, 260], paragraphs
+    )
+    assert left == pytest.approx(expected_left, abs=3)
+    assert right == pytest.approx(355, abs=3)
 
 
 @pytest.mark.parametrize(
@@ -1448,3 +1506,16 @@ def test_a_lone_math_letter_is_not_inline_math(tmp_path):
         math = page_math(doc[0])
     assert math.math_chars == 1
     assert not math.flattened
+
+
+def test_extract_region_keeps_only_the_given_boxes(mocker):
+    """With keep, the clip shows those boxes and is white elsewhere"""
+    renderer = PDFPageRenderer(Path("test.pdf"), dpi=72)
+    page = Image.new("RGB", (612, 792), "black")
+    mocker.patch.object(renderer, "_get_cached_page", return_value=page)
+    # the clip spans x 100-400 and PDF y 400-600 (pixel rows 192-392)
+    crop = renderer.extract_region(1, [100, 400, 400, 600], keep=[[100, 500, 200, 600]])
+    assert crop.size == (300, 200)
+    assert crop.getpixel((50, 50)) == (0, 0, 0)  # inside the kept box
+    assert crop.getpixel((250, 50)) == (255, 255, 255)  # beside it
+    assert crop.getpixel((50, 150)) == (255, 255, 255)  # below it
