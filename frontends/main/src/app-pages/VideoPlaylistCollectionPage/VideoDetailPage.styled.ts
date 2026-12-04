@@ -240,10 +240,11 @@ export const MoreFromTitle = styled(Typography)<
 }))
 
 /**
- * On phones, a shorts playlist's "More from" section starts 32px below the
- * description, under a rule across the whole screen.
+ * On phones, a shorts playlist's "More from" starts 32px below the
+ * description, under a rule across the whole screen. Inside the section, so
+ * the rule only shows when there are cards under it.
  */
-export const ShortsMoreFromSection = styled.section(({ theme }) => ({
+export const ShortsMoreFrom = styled.div(({ theme }) => ({
   [theme.breakpoints.down("sm")]: {
     marginTop: "32px",
     marginInline: "-16px",

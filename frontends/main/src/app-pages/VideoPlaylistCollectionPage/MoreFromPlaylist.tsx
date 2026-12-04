@@ -139,8 +139,10 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
     // a short without linking to it.
     const hasMoreShorts =
       totalVideos > Math.min(videos.length, SHORTS_SHOWN_FROM_SM) + 1
+    // Its own wrapper draws the phone rule, so nothing draws it when there
+    // are no other shorts (this returns null above).
     return (
-      <>
+      <Styled.ShortsMoreFrom>
         <Styled.ShortsMoreFromTitle component="h2">
           More from {playlistLabel}
         </Styled.ShortsMoreFromTitle>
@@ -159,7 +161,7 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
             <RiArrowRightLine aria-hidden />
           </Styled.ShortsSeeAllLink>
         )}
-      </>
+      </Styled.ShortsMoreFrom>
     )
   }
 

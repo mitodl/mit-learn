@@ -2,7 +2,7 @@ import React from "react"
 import user from "@testing-library/user-event"
 import { setMockResponse, urls, factories } from "api/test-utils"
 import { absoluteUrl, videoDetailPath } from "@/common/urls"
-import { renderWithProviders, screen, within } from "@/test-utils"
+import { renderWithProviders, screen, waitFor, within } from "@/test-utils"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
 import VideoDetailPage from "./VideoDetailPage"
@@ -195,6 +195,19 @@ describe("VideoDetailPage", () => {
       ).toEqual(viewAll ? expect.anything() : null)
     },
   )
+
+  test("'more from this playlist' is empty for a playlist of one short", async () => {
+    const short = makeVideo({ resource_category: VIDEO_SHORT_CATEGORY })
+    renderPage({ video: short, playlistId: 99, playlistItems: [short] })
+
+    await screen.findByRole("heading", { level: 1, name: short.title })
+    // Nothing in it, so no phone rule above an empty space either.
+    await waitFor(() =>
+      expect(
+        document.getElementById("more-from-playlist"),
+      ).toBeEmptyDOMElement(),
+    )
+  })
 
   test("'more from this playlist' keeps rows when the current video is the playlist's only regular one", async () => {
     const current = makeVideo()
