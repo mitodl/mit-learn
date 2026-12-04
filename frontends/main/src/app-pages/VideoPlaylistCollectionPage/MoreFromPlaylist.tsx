@@ -1,6 +1,6 @@
 import React from "react"
 import Image from "next/image"
-import { Skeleton } from "ol-components"
+import { Skeleton, styled } from "ol-components"
 import { formatDurationClockTime } from "ol-utilities"
 import type { VideoResource } from "api/v1"
 import { videoDetailPath } from "@/common/urls"
@@ -26,6 +26,18 @@ type MoreFromPlaylistProps = {
   totalVideos: number
   isLoading: boolean
 }
+
+/** How many shorts' cards show from the `sm` breakpoint up: one row of 4. */
+const SHORTS_SHOWN_FROM_SM = 4
+
+/** Phones show every card given (four rows of 2); wider screens the first 4. */
+const ShortsMoreFromCards = styled(ListingShortCards)(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    [`li:nth-of-type(n + ${SHORTS_SHOWN_FROM_SM + 1})`]: {
+      display: "none",
+    },
+  },
+}))
 
 /** One row: thumbnail with duration badge and hover overlay, plus title/description. */
 const MoreFromPlaylistItem: React.FC<{
@@ -123,18 +135,22 @@ const MoreFromPlaylist: React.FC<MoreFromPlaylistProps> = ({
   const hasMore = totalVideos > videos.length + 1
 
   if (shorts) {
+    // Counted against the fewest cards any screen shows, so no screen hides
+    // a short without linking to it.
+    const hasMoreShorts =
+      totalVideos > Math.min(videos.length, SHORTS_SHOWN_FROM_SM) + 1
     return (
       <>
         <Styled.ShortsMoreFromTitle component="h2">
           More from {playlistLabel}
         </Styled.ShortsMoreFromTitle>
-        <ListingShortCards
+        <ShortsMoreFromCards
           videos={videos}
           getHref={(video) =>
             videoDetailPath(video.id, playlistId, video.url_slug)
           }
         />
-        {hasMore && (
+        {hasMoreShorts && (
           <Styled.ShortsSeeAllLink
             href={playlistHref}
             aria-label={`View all videos in ${playlistLabel}`}

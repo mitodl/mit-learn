@@ -26,8 +26,11 @@ import {
 
 /** How many sibling videos the "More from" list shows at most. */
 const MORE_FROM_LIMIT = 5
-/** Shorts show as cards: one row of 4 on desktop, two rows of 2 on phones. */
-const MORE_FROM_SHORTS_LIMIT = 4
+/**
+ * Shorts show as cards: four rows of 2 on phones. Wider screens show only the
+ * first 4 (see `MoreFromPlaylist`).
+ */
+const MORE_FROM_SHORTS_LIMIT = 8
 
 type VideoDetailPageProps = {
   videoId: number
