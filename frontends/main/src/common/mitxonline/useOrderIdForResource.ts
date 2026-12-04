@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { orderQueries } from "api/mitxonline-hooks/orders"
 import type {
   Line,
+  LineProductPurchasableObject,
   OrderHistory,
-  ProductPurchasableObject,
 } from "@mitodl/mitxonline-api-axios/v0"
 import { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
 
@@ -27,25 +27,20 @@ type OrderIdResolution = {
   orderId: number | null
 }
 
+type PurchasableType = LineProductPurchasableObject["type"]
+
 /**
- * `purchasable_object` is an untagged union whose variants all expose a bare `id`,
- * and those ids come from different tables — so match on shape, not id alone.
- * Program-run products match neither guard, which is fine: their id is the run's,
- * not the program's.
+ * Every `purchasable_object` variant has an `id`, and those ids come from
+ * different tables, so match on `type` too, not id alone. Nothing looks up
+ * `"programrun"` lines: a program run's id is the run's, not the program's.
  */
-const isCourseRun = (obj: ProductPurchasableObject): boolean =>
-  "course" in obj && obj.course !== undefined
-
-const isProgram = (obj: ProductPurchasableObject): boolean =>
-  !isCourseRun(obj) && !("run_tag" in obj && obj.run_tag !== undefined)
-
 const matchesLine = (
   line: Line,
   resourceId: number,
-  isVariant: (obj: ProductPurchasableObject) => boolean,
+  type: PurchasableType,
 ): boolean => {
   const purchased = line.product.purchasable_object
-  return purchased?.id === resourceId && isVariant(purchased)
+  return purchased?.type === type && purchased.id === resourceId
 }
 
 /**
@@ -63,7 +58,7 @@ const RECEIPT_STATES: string[] = [
 
 const useOrderIdForResource = (
   resourceId: number | null,
-  isVariant: (obj: ProductPurchasableObject) => boolean,
+  type: PurchasableType,
 ): OrderIdResolution => {
   const history = useQuery({
     ...orderQueries.historyList({ limit: ORDER_HISTORY_LIMIT }),
@@ -83,17 +78,17 @@ const useOrderIdForResource = (
   const match = history.data.results.find(
     (order: OrderHistory) =>
       RECEIPT_STATES.includes(order.state) &&
-      order.lines.some((line) => matchesLine(line, resourceId, isVariant)),
+      order.lines.some((line) => matchesLine(line, resourceId, type)),
   )
 
   return { isPending: false, isError: false, orderId: match?.id ?? null }
 }
 
 const useOrderIdForRun = (runId: number | null): OrderIdResolution =>
-  useOrderIdForResource(runId, isCourseRun)
+  useOrderIdForResource(runId, "courserun")
 
 const useOrderIdForProgram = (programId: number | null): OrderIdResolution =>
-  useOrderIdForResource(programId, isProgram)
+  useOrderIdForResource(programId, "program")
 
 export { useOrderIdForRun, useOrderIdForProgram }
 export type { OrderIdResolution }
