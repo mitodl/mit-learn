@@ -1504,6 +1504,75 @@ describe("ContractLearnersPage", () => {
       )
     })
 
+    test("reads the count when a Courses change beats the grid's first load", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      const firstLoad =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        }),
+        firstLoad.promise,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed A"), learnerNamed("Completed B")],
+        {},
+        { completion_status: ["passed", "certified"] },
+      )
+
+      await user.click(
+        await screen.findByRole("combobox", { name: /courses/i }),
+      )
+      await user.click(
+        await within(await screen.findByRole("listbox")).findByRole("option", {
+          name: "Module 5",
+        }),
+      )
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toBe(
+          "Showing 2 of 2 courses. 2 learners.",
+        ),
+      )
+    })
+
+    test("reads the grid's empty message when the reload finds no learners", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed In Module 6")],
+        {},
+        {
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        },
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["passed", "certified"] },
+      )
+
+      await screen.findByText("Completed In Module 6")
+      await toggleModuleUntil(
+        "Module 5",
+        "Showing 2 of 2 courses. No learners match this filter.",
+      )
+    })
+
     /** With no status, the rows don't change, so the grid has nothing new to announce. */
     test("announces a module change and keeps the page when it only picks columns", async () => {
       const { contractId, location } = renderGrid("/?page=2")

@@ -761,6 +761,17 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     placeholderData: keepPreviousData,
   })
 
+  const hasModuleFilter = activeGridModules.length > 0
+
+  const hasFilters =
+    activeView !== ALL || activeStatus !== ALL || hasModuleFilter
+
+  const emptyMessage = debouncedSearch
+    ? "No learners match your search."
+    : hasFilters
+      ? "No learners match this filter."
+      : "No learners found."
+
   /**
    * The open Courses menu hides the grid's own status region, so results that
    * load for new filters while it's open add their count to the menu's message.
@@ -774,15 +785,16 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
       return
     }
     const key = JSON.stringify(gridFilters)
-    const changed =
-      settledFilters.current !== null && settledFilters.current !== key
+    const changed = settledFilters.current !== key
     settledFilters.current = key
     if (!changed || !modulesMenuOpen.current) return
     const total = gridQuery.data.total_count
-    setModulesAnnouncement((text) =>
-      `${text} ${total} ${pluralize("learner", total)}.`.trim(),
-    )
+    const results = total
+      ? `${total} ${pluralize("learner", total)}.`
+      : emptyMessage
+    setModulesAnnouncement((text) => `${text} ${results}`.trim())
   }, [
+    emptyMessage,
     gridFilters,
     gridQuery.isFetching,
     gridQuery.isPlaceholderData,
@@ -933,17 +945,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     )
   }
 
-  const hasModuleFilter = activeGridModules.length > 0
-
-  const hasFilters =
-    activeView !== ALL || activeStatus !== ALL || hasModuleFilter
   const hasActiveFilters = !!searchQuery || hasFilters
-
-  const emptyMessage = debouncedSearch
-    ? "No learners match your search."
-    : hasFilters
-      ? "No learners match this filter."
-      : "No learners found."
 
   return (
     <Page>
