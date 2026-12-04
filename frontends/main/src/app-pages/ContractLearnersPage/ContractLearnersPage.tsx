@@ -20,6 +20,7 @@ import {
   Typography,
 } from "ol-components"
 import { Alert, Button, VisuallyHidden } from "@mitodl/smoot-design"
+import { pluralize } from "ol-utilities"
 import {
   analyticsContractQueries,
   type LearnerWithEnrollments,
@@ -366,6 +367,7 @@ const ModulesSelect: React.FC<{
   error: boolean
   limitRefused: boolean
   announcement: string
+  onMenuOpen: () => void
   onMenuClose: () => void
 }> = ({
   options,
@@ -374,6 +376,7 @@ const ModulesSelect: React.FC<{
   error,
   limitRefused,
   announcement,
+  onMenuOpen,
   onMenuClose,
 }) => {
   const [limitHovered, setLimitHovered] = useState(false)
@@ -432,6 +435,7 @@ const ModulesSelect: React.FC<{
             },
           },
         }}
+        onOpen={onMenuOpen}
         onClose={onMenuClose}
         options={[
           ...(options.length > 0
@@ -571,7 +575,8 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
   const [modulesAnnouncement, setModulesAnnouncement] = useState("")
   const refusalTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const filtersBeforeModulesChange = useRef<string | null>(null)
+  const modulesMenuOpen = useRef(false)
+  const settledFilters = useRef<string | null>(null)
   const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
@@ -715,7 +720,6 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
       ? `Showing ${values.length} of ${courseOptions.length} courses.`
       : `No courses selected. Showing all ${courseOptions.length} courses.`
     setModulesAnnouncement(`${cleared}${shown}`)
-    filtersBeforeModulesChange.current = JSON.stringify(gridFilters)
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
         ? [ALL_MODULES]
@@ -758,24 +762,25 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
   })
 
   /**
-   * The open Courses menu hides the grid's own status region, so when a
-   * Courses change reloads the grid, the menu's message gains the new count.
+   * The open Courses menu hides the grid's own status region, so results that
+   * load for new filters while it's open add their count to the menu's message.
    */
   useEffect(() => {
-    const before = filtersBeforeModulesChange.current
     if (
-      before === null ||
-      before === JSON.stringify(gridFilters) ||
       gridQuery.isFetching ||
       gridQuery.isPlaceholderData ||
       !gridQuery.data
     ) {
       return
     }
-    filtersBeforeModulesChange.current = null
+    const key = JSON.stringify(gridFilters)
+    const changed =
+      settledFilters.current !== null && settledFilters.current !== key
+    settledFilters.current = key
+    if (!changed || !modulesMenuOpen.current) return
     const total = gridQuery.data.total_count
-    setModulesAnnouncement(
-      (text) => `${text} ${total} ${total === 1 ? "learner" : "learners"}.`,
+    setModulesAnnouncement((text) =>
+      `${text} ${total} ${pluralize("learner", total)}.`.trim(),
     )
   }, [
     gridFilters,
@@ -1085,9 +1090,12 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     error={coursesFailed}
                     limitRefused={limitRefused}
                     announcement={modulesAnnouncement}
+                    onMenuOpen={() => {
+                      modulesMenuOpen.current = true
+                    }}
                     onMenuClose={() => {
                       clearTimeout(refusalTimer.current)
-                      filtersBeforeModulesChange.current = null
+                      modulesMenuOpen.current = false
                       setLimitRefused(false)
                       setModulesAnnouncement("")
                     }}

@@ -1456,6 +1456,54 @@ describe("ContractLearnersPage", () => {
       )
     })
 
+    test("reads the count in a reopened menu when the reload lands after reopening", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed In Module 6")],
+        {},
+        {
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        },
+      )
+      const everyModule =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+          completion_status: ["passed", "certified"],
+        }),
+        everyModule.promise,
+      )
+
+      await screen.findByText("Completed In Module 6")
+      await toggleModule("Module 5")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      await screen.findByRole("listbox")
+      expect(screen.getByRole("status")).toBeEmptyDOMElement()
+
+      await act(async () => {
+        everyModule.resolve(
+          analyticsFactories.learnersEnvelope(
+            analyticsFactories.learnersFromRows([
+              learnerNamed("Completed A"),
+              learnerNamed("Completed B"),
+            ]),
+          ),
+        )
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toBe("2 learners."),
+      )
+    })
+
     /** With no status, the rows don't change, so the grid has nothing new to announce. */
     test("announces a module change and keeps the page when it only picks columns", async () => {
       const { contractId, location } = renderGrid("/?page=2")
