@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "@mitodl/mit-learn-api-axios": "2026.1124.0",
-    "@mitodl/mitxonline-api-axios": "2026.11.16",
+    "@mitodl/mitxonline-api-axios": "2026.1207.1",
     "@mitodl/ol-analytics-dashboard-api-axios": "2026.1203.1",
     "@tanstack/react-query": "^5.66.0",
     "axios": "^1.20.0",
