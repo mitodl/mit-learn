@@ -28,6 +28,11 @@ Content files and transcripts have keys of their own (``CONTENT_FILE``,
 over separately: a source's course metadata can move to the warehouse while its
 content files and transcripts are still extracted here.
 
+Canvas tutor problem files have one too (``TUTOR_PROBLEM_FILE``). They hold
+problem sets and their solutions, so no warehouse view carries them, and Learn
+keeps reading them from the course archive after canvas course and content
+files move to the warehouse.
+
 The batch loaders call ``may_write`` again as a backstop, so a caller that
 skipped the entry check (a shell session, a new pipeline) still cannot write a
 pair it does not own.
@@ -57,6 +62,7 @@ Pipeline = ETLSourceOwnership.Pipeline
 # resource_type keys that are not LearningResourceTypes. See the module docstring.
 CONTENT_FILE = "content_file"
 TRANSCRIPT = "transcript"
+TUTOR_PROBLEM_FILE = "tutor_problem_file"
 
 _current_pipeline: ContextVar[str] = ContextVar(
     "etl_current_pipeline", default=Pipeline.LEGACY

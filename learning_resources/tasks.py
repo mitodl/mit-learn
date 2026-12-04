@@ -47,8 +47,9 @@ from learning_resources.etl import (
 )
 from learning_resources.etl.canvas import (
     sync_canvas_archive,
+    sync_canvas_tutor_files,
 )
-from learning_resources.etl.canvas_utils import canvas_course_folder
+from learning_resources.etl.canvas_utils import latest_canvas_archives
 from learning_resources.etl.constants import (
     MARKETING_PAGE_FILE_TYPE,
     RESOURCE_FILE_ETL_SOURCES,
@@ -67,6 +68,7 @@ from learning_resources.etl.loaders import (
 from learning_resources.etl.ownership import (
     CONTENT_FILE,
     TRANSCRIPT,
+    TUTOR_PROBLEM_FILE,
     Pipeline,
     get_owner,
     is_shadow_run,
@@ -883,13 +885,21 @@ def summarize_unprocessed_content(
 @app.task(acks_late=True, reject_on_worker_lost=True)
 def ingest_canvas_course(archive_path, overwrite):
     # reached from sync_canvas_courses and from the content_files webhook. The
-    # archive is both the course's metadata and its content files.
-    if not may_write(
+    # archive is the course's metadata, its content files and its tutor problem
+    # files. Once the course and content files move, the archive is still read
+    # for its tutor problem files, which no warehouse view carries.
+    owns_course = may_write(
         ETLSource.canvas.name, [LearningResourceType.course.name, CONTENT_FILE]
-    ):
+    )
+    owns_tutor_files = may_write(ETLSource.canvas.name, TUTOR_PROBLEM_FILE)
+    if not (owns_course or owns_tutor_files):
         return None
     bucket = get_bucket_by_name(settings.COURSE_ARCHIVE_BUCKET_NAME)
-    return sync_canvas_archive(bucket, archive_path, overwrite=overwrite)
+    if owns_course:
+        return sync_canvas_archive(
+            bucket, archive_path, overwrite=overwrite, tutor_files=owns_tutor_files
+        )
+    return sync_canvas_tutor_files(bucket, archive_path, overwrite=overwrite)
 
 
 @app.task(acks_late=True)
@@ -973,42 +983,27 @@ def sync_canvas_courses(canvas_course_ids=None, overwrite=False):  # noqa: FBT00
 
     Args:
         canvas_course_ids (list or None): If set, sync only these canvas course
-            ids. If None, sync every course and unpublish stale ones.
+            ids. If None, sync every course, and unpublish stale ones while
+            legacy owns canvas courses and content files.
         overwrite (bool): Whether to overwrite existing content files
 
     Returns:
         int or None: the number of courses queued, or None if no archives were found
     """
-    # every archive it queues is ingested by ingest_canvas_course, which needs
-    # both pairs, so with either one moved there is nothing to queue
-    if not may_write(
+    # every archive it queues is ingested by ingest_canvas_course, which loads
+    # the whole course only while legacy owns both pairs, and otherwise only the
+    # tutor problem files, so the sweep of removed courses needs both pairs too
+    owns_course = may_write(
         ETLSource.canvas.name, [LearningResourceType.course.name, CONTENT_FILE]
-    ):
+    )
+    if not (owns_course or may_write(ETLSource.canvas.name, TUTOR_PROBLEM_FILE)):
         return None
 
     bucket = get_bucket_by_name(settings.COURSE_ARCHIVE_BUCKET_NAME)
     s3_prefix = get_s3_prefix_for_source(ETLSource.canvas.name)
     exports = bucket.objects.filter(Prefix=s3_prefix)
     log.info("syncing all canvas courses")
-    latest_archives = {}
-
-    for archive in exports:
-        key = archive.key
-        course_folder = canvas_course_folder(key)
-        log.info("processing course folder %s", course_folder)
-
-        if (
-            key.endswith("imscc")
-            and (not canvas_course_ids or course_folder in canvas_course_ids)
-            and (
-                (course_folder not in latest_archives)
-                or max(
-                    archive.last_modified, latest_archives[course_folder].last_modified
-                )
-                == archive.last_modified
-            )
-        ):
-            latest_archives[course_folder] = archive
+    latest_archives = latest_canvas_archives(exports, canvas_course_ids)
 
     if not latest_archives:
         # an empty listing would sweep every canvas course away, so treat it as
@@ -1016,7 +1011,7 @@ def sync_canvas_courses(canvas_course_ids=None, overwrite=False):  # noqa: FBT00
         log.error("No canvas archives found under %s", s3_prefix)
         return None
 
-    if not canvas_course_ids:
+    if not canvas_course_ids and owns_course:
         # only a full run lists every archive; a run filtered to specific
         # courses must not unpublish the rest. Sweeping before the fan-out
         # means a culled import can't hold up (or lose) the cleanup.
@@ -2404,7 +2399,9 @@ class SyncCanvasContentFilesTask(SyncContentFilesTask):
     content_file. Those write a course and its files from one archive, so this
     writes every course in integrations__learn__canvas_courses first, then
     unpublishes the Canvas courses the view no longer lists, and then queues
-    the loads of the changed runs' files. Tutor problem files aren't written.
+    the loads of the changed runs' files. Tutor problem files aren't in the
+    warehouse: ingest_canvas_course keeps loading them from the archive while
+    canvas tutor_problem_file is legacy.
     """
 
     name = "learning_resources.tasks.SyncCanvasContentFilesTask"
