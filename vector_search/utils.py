@@ -54,9 +54,7 @@ from vector_search.constants import (
     NULLABLE_ORDER_BY_KEYS,
     ORDER_BY_MISSING_VALUE,
     PROGRAM_SCORE_BOOST_NAME,
-    QDRANT_CONTENT_FILE_INDEXES,
     QDRANT_CONTENT_FILE_PARAM_MAP,
-    QDRANT_LEARNING_RESOURCE_INDEXES,
     QDRANT_OPTIMIZER_FLUSH_INTERVAL_LARGE,
     QDRANT_OPTIMIZER_FLUSH_INTERVAL_MEDIUM,
     QDRANT_OPTIMIZER_FLUSH_INTERVAL_SMALL,
@@ -69,8 +67,6 @@ from vector_search.constants import (
     QDRANT_OPTIMIZER_THRESHOLD_LARGE,
     QDRANT_OPTIMIZER_THRESHOLD_MEDIUM,
     QDRANT_OPTIMIZER_THRESHOLD_SMALL,
-    QDRANT_RESOURCE_PARAM_MAP,
-    QDRANT_TOPIC_INDEXES,
     RESOURCE_AGE_DATE_PAYLOAD_KEY,
     RESOURCE_EMBEDDING_CHECKSUM_FIELD,
     RESOURCE_EMBEDDING_VERSION,
@@ -97,16 +93,15 @@ MARKDOWN_HEADERS_TO_SPLIT_ON = [
 ]
 
 
-@cache
-def qdrant_client():
+def _build_client(client_class, url, api_key):
     enable_cloud_inference = (
         dense_encoder().requires_cloud_inferencing
         or sparse_encoder().requires_cloud_inferencing
     )
 
-    return QdrantClient(
-        url=settings.QDRANT_HOST,
-        api_key=settings.QDRANT_API_KEY,
+    return client_class(
+        url=url,
+        api_key=api_key,
         grpc_port=6334,
         prefer_grpc=True,
         cloud_inference=enable_cloud_inference,
@@ -114,21 +109,70 @@ def qdrant_client():
     )
 
 
-@cache
-def async_qdrant_client():
-    enable_cloud_inference = (
-        dense_encoder().requires_cloud_inferencing
-        or sparse_encoder().requires_cloud_inferencing
-    )
+def _cluster(collection_name):
+    """
+    Return the (host, API key) of the cluster that holds a collection. Only the
+    content-file collection can be elsewhere (QDRANT_CONTENT_FILES_HOST).
+    """
+    if collection_name == CONTENT_FILES_COLLECTION_NAME:
+        return (
+            settings.QDRANT_CONTENT_FILES_HOST or settings.QDRANT_HOST,
+            settings.QDRANT_CONTENT_FILES_API_KEY or settings.QDRANT_API_KEY,
+        )
+    return settings.QDRANT_HOST, settings.QDRANT_API_KEY
 
-    return AsyncQdrantClient(
-        url=settings.QDRANT_HOST,
-        api_key=settings.QDRANT_API_KEY,
-        grpc_port=6334,
-        prefer_grpc=True,
-        cloud_inference=enable_cloud_inference,
-        timeout=settings.QDRANT_CLIENT_TIMEOUT,
-    )
+
+@cache
+def _cluster_client(host, api_key):
+    return _build_client(QdrantClient, host, api_key)
+
+
+@cache
+def _async_cluster_client(host, api_key):
+    return _build_client(AsyncQdrantClient, host, api_key)
+
+
+def qdrant_client(collection_name=None):
+    """
+    Return the client for the cluster that holds ``collection_name``, or for
+    the main cluster if none is named. One client per cluster: with the
+    default settings every collection shares one.
+    """
+    return _cluster_client(*_cluster(collection_name))
+
+
+def async_qdrant_client(collection_name=None):
+    """Return the async client for the cluster that holds ``collection_name``"""
+    return _async_cluster_client(*_cluster(collection_name))
+
+
+def collection_param_map(collection_name):
+    """
+    Return the request-param to payload-key map for a collection. A name the
+    map doesn't know can only come from the content-file search endpoint's
+    collection_name (e.g. a platform collection compared side by side), so it
+    gets the content-file map.
+    """
+    return COLLECTION_PARAM_MAP.get(collection_name, QDRANT_CONTENT_FILE_PARAM_MAP)
+
+
+def managed_collections():
+    """
+    Return the collections Learn creates, indexes and tunes. A content-file
+    collection set in QDRANT_CONTENT_FILES_* is someone else's (or an alias),
+    so Learn reads and writes its points but never creates, recreates or
+    reconfigures it.
+    """
+    if (
+        settings.QDRANT_CONTENT_FILES_COLLECTION_NAME
+        or settings.QDRANT_CONTENT_FILES_HOST
+    ):
+        return [RESOURCES_COLLECTION_NAME, TOPICS_COLLECTION_NAME]
+    return [
+        RESOURCES_COLLECTION_NAME,
+        CONTENT_FILES_COLLECTION_NAME,
+        TOPICS_COLLECTION_NAME,
+    ]
 
 
 def points_generator(
@@ -225,13 +269,7 @@ def create_qdrant_collections(force_recreate):
         force_recreate (bool): Whether to recreate the collections
         even if they already exist
     """
-
-    collections = [
-        RESOURCES_COLLECTION_NAME,
-        CONTENT_FILES_COLLECTION_NAME,
-        TOPICS_COLLECTION_NAME,
-    ]
-    for collection_name in collections:
+    for collection_name in managed_collections():
         create_qdrant_collection(collection_name, force_recreate)
 
     update_qdrant_indexes()
@@ -246,13 +284,8 @@ def tune_qdrant_collections():
         )
         return
 
-    client = qdrant_client()
-    collections = [
-        RESOURCES_COLLECTION_NAME,
-        CONTENT_FILES_COLLECTION_NAME,
-        TOPICS_COLLECTION_NAME,
-    ]
-    for collection_name in collections:
+    for collection_name in managed_collections():
+        client = qdrant_client(collection_name)
         if not client.collection_exists(collection_name=collection_name):
             continue
         tune_collection(client, collection_name)
@@ -262,7 +295,7 @@ def create_qdrant_collection(collection_name, force_recreate):
     """
     Create or recreate a QDrant collection
     """
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     encoder_dense = dense_encoder()
     encoder_sparse = sparse_encoder()
     # True if either of the collections were recreated
@@ -311,15 +344,9 @@ def update_qdrant_indexes():
     """
     Create or update Qdrant indexes based on mapping in constants
     """
-    client = qdrant_client()
-
-    for index in [
-        (QDRANT_LEARNING_RESOURCE_INDEXES, RESOURCES_COLLECTION_NAME),
-        (QDRANT_CONTENT_FILE_INDEXES, CONTENT_FILES_COLLECTION_NAME),
-        (QDRANT_TOPIC_INDEXES, TOPICS_COLLECTION_NAME),
-    ]:
-        indexes = index[0]
-        collection_name = index[1]
+    for collection_name in managed_collections():
+        indexes = COLLECTION_INDEX_MAP[collection_name]
+        client = qdrant_client(collection_name)
         collection = client.get_collection(collection_name=collection_name)
         for index_field in indexes:
             if (
@@ -351,7 +378,7 @@ def embed_topics():
     """
     Embed and store new (sub)topics and remove non-existent ones from Qdrant
     """
-    client = qdrant_client()
+    client = qdrant_client(TOPICS_COLLECTION_NAME)
     create_qdrant_collections(force_recreate=False)
     indexed_count = client.count(collection_name=TOPICS_COLLECTION_NAME).count
 
@@ -680,7 +707,7 @@ def update_learning_resource_payload(serialized_document):
     Refresh a resource's Qdrant payload without re-embedding.
     """
     point_id = vector_point_id(vector_point_key(serialized_document))
-    qdrant_client().overwrite_payload(
+    qdrant_client(RESOURCES_COLLECTION_NAME).overwrite_payload(
         collection_name=RESOURCES_COLLECTION_NAME,
         payload=serialized_document,
         points=[point_id],
@@ -700,7 +727,7 @@ def update_featured_ranks(featured_ranks):
     Args:
         featured_ranks (dict): featured rank by LearningResource
     """
-    client = qdrant_client()
+    client = qdrant_client(RESOURCES_COLLECTION_NAME)
     point_ids = []
     for resource, rank in featured_ranks.items():
         point_id = vector_point_id(
@@ -768,7 +795,7 @@ def _set_payload(points, document, param_map, collection_name):
         param_map (dict): Mapping of document fields to Qdrant payload fields
         collection_name (str): Name of the Qdrant collection
     """
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     payload = {}
     for key in param_map:
         if key in document:
@@ -813,7 +840,7 @@ def should_generate_resource_embeddings(serialized_document, embedding_context):
     re-embedded once, which is what pulls the existing catalog onto a new
     context format.
     """
-    client = qdrant_client()
+    client = qdrant_client(RESOURCES_COLLECTION_NAME)
     point_id = vector_point_id(vector_point_key(serialized_document))
     response = client.retrieve(
         collection_name=RESOURCES_COLLECTION_NAME,
@@ -829,7 +856,7 @@ def should_generate_resource_embeddings(serialized_document, embedding_context):
 def _retrieve_content_file_point(
     serialized_document: dict, point_id: str | None = None
 ):
-    client = qdrant_client()
+    client = qdrant_client(CONTENT_FILES_COLLECTION_NAME)
     if not point_id:
         # we just need metadata from the first chunk
         point_id = vector_point_id(
@@ -857,7 +884,7 @@ def _stored_content_payloads(
     per-file retrieves for the existence filter, summary-change check, and
     embed gate.
     """
-    client = qdrant_client()
+    client = qdrant_client(CONTENT_FILES_COLLECTION_NAME)
     stored = {}
     for id_batch in chunks(
         point_ids, chunk_size=settings.QDRANT_POINT_UPLOAD_BATCH_SIZE
@@ -888,7 +915,7 @@ def _embed_course_metadata_as_contentfile(serialized_resources):
     """
     Embed general course info as a document in the contentfile collection
     """
-    client = qdrant_client()
+    client = qdrant_client(CONTENT_FILES_COLLECTION_NAME)
     encoder_dense = dense_encoder()
     encoder_sparse = sparse_encoder()
     serializer_context = _metadata_serializer_context()
@@ -1133,7 +1160,7 @@ def _summarize_content_files_for_embedding(
     return refreshed_docs
 
 
-def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C901
+def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0912, PLR0915, C901
     """
     Embed learning resources
 
@@ -1148,7 +1175,6 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
     ):
         return
 
-    client = qdrant_client()
     ensure_qdrant_collections()
     if resource_type != CONTENT_FILE_TYPE:
         serialized_resources = list(serialize_bulk_learning_resources(ids))
@@ -1166,6 +1192,7 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
             ]
 
         collection_name = RESOURCES_COLLECTION_NAME
+        client = qdrant_client(collection_name)
 
         # A resource's current point is either upserted below or already exists
         # and had its payload refreshed; any other point carrying its database
@@ -1179,7 +1206,6 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
             if (point.payload or {}).get("id") is not None:
                 current_point_ids[point.payload["id"]] = point.id
         stale_points_filter = _stale_resource_points_filter(current_point_ids)
-        _embed_course_metadata_as_contentfile(serialized_resources)
     else:
         serialized_resources = _iter_serialized_content_files(ids)
 
@@ -1188,6 +1214,7 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
         current_batch_size = 0
 
         collection_name = CONTENT_FILES_COLLECTION_NAME
+        client = qdrant_client(collection_name)
 
         def process_batch(docs_batch):
             """Process a batch of documents"""
@@ -1330,6 +1357,10 @@ def embed_learning_resources(ids, resource_type, overwrite):  # noqa: PLR0915, C
             update_operations=update_operations,
             wait=False,
         )
+    if resource_type != CONTENT_FILE_TYPE:
+        # After the resource batch: the content-file collection can be on
+        # another cluster, and its failure shouldn't hold back the resources
+        _embed_course_metadata_as_contentfile(serialized_resources)
 
 
 def _stale_resource_points_filter(current_point_ids):
@@ -1575,7 +1606,7 @@ async def check_missing_content_file_ids(edx_module_ids, collection_name):
         )
     if not present:
         return
-    client = async_qdrant_client()
+    client = async_qdrant_client(collection_name)
 
     async def _check_index(edx_module_id):
         count_filter = qdrant_query_conditions(
@@ -1698,7 +1729,7 @@ def vector_point_key(
 
 
 def document_exists(document, collection_name=RESOURCES_COLLECTION_NAME):
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     count_result = client.count(
         collection_name=collection_name,
         count_filter=qdrant_query_conditions(document, collection_name=collection_name),
@@ -1731,8 +1762,8 @@ async def async_qdrant_aggregations(
     if not aggregation_keys:
         return {}
 
-    param_map = COLLECTION_PARAM_MAP.get(collection_name, QDRANT_RESOURCE_PARAM_MAP)
-    client = async_qdrant_client()
+    param_map = collection_param_map(collection_name)
+    client = async_qdrant_client(collection_name)
 
     async def _get_facet(agg_key: str):
         qdrant_field = param_map.get(agg_key)
@@ -1838,7 +1869,7 @@ async def async_content_file_chunks_for_resource(
         list[dict]: chunk payloads, highest scoring first, each with the
             Qdrant point id added as "point_id"
     """
-    client = async_qdrant_client()
+    client = async_qdrant_client(CONTENT_FILES_COLLECTION_NAME)
     encoder_dense = dense_encoder()
     encoder_dense.cache = True
 
@@ -1868,7 +1899,7 @@ def qdrant_query_conditions(params, collection_name=RESOURCES_COLLECTION_NAME):
     Return a list of Qdrant FieldCondition objects based on params
     """
 
-    qdrant_param_map = COLLECTION_PARAM_MAP.get(collection_name)
+    qdrant_param_map = collection_param_map(collection_name)
     if not params or not qdrant_param_map:
         return None
     must = []
@@ -1924,7 +1955,7 @@ def filter_existing_qdrant_points_by_ids(
     """
     Return only points that dont exist in qdrant
     """
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     # existence check only: payloads/vectors would be fetched and discarded, and for
     # content files the payload carries the chunked text
     response = client.retrieve(
@@ -1945,7 +1976,7 @@ def filter_existing_qdrant_points(
     """
     Return only values that dont exist in qdrant
     """
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     results = client.scroll(
         collection_name=collection_name,
         scroll_filter=models.Filter(
@@ -2057,7 +2088,7 @@ def remove_qdrant_records(ids, resource_type):
     if resource_type != CONTENT_FILE_TYPE and ids:
         # Also catch stale points the resources left behind under an old
         # platform or readable_id, which the current values above cannot match.
-        qdrant_client().delete(
+        qdrant_client(collection_name).delete(
             collection_name=collection_name,
             points_selector=models.FilterSelector(
                 filter=models.Filter(
@@ -2079,7 +2110,7 @@ def remove_points_matching_params(
     """
     Delete points from Qdrant matching the provided params
     """
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     qdrant_conditions = qdrant_query_conditions(params, collection_name=collection_name)
     if qdrant_conditions:
         """
@@ -2104,7 +2135,7 @@ def retrieve_points_matching_params(
     """
     Retrieve points from Qdrant matching params and yield them one by one.
     """
-    client = qdrant_client()
+    client = qdrant_client(collection_name)
     search_filter = qdrant_query_conditions(params, collection_name=collection_name)
     if not search_filter:
         return

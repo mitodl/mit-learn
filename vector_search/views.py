@@ -17,14 +17,12 @@ from learning_resources.constants import GROUP_CONTENT_FILE_CONTENT_VIEWERS
 from main.utils import cache_page_for_anonymous_users, db_sync_to_async
 from main.views import AsyncAPIView
 from vector_search.constants import (
-    COLLECTION_PARAM_MAP,
     CONTENT_FILES_COLLECTION_NAME,
     CONTENT_FILES_RETRIEVE_PAYLOAD,
     DEFAULT_EMPTY_QUERY_ORDER_BY,
     NULLABLE_ORDER_BY_KEYS,
     ORDER_BY_MISSING_TAIL_DEFAULT,
     ORDER_BY_MISSING_TAIL_ORDER,
-    QDRANT_RESOURCE_PARAM_MAP,
     RESOURCES_COLLECTION_NAME,
 )
 from vector_search.serializers import (
@@ -42,6 +40,7 @@ from vector_search.utils import (
     async_qdrant_client,
     best_run_ids_for_resources,
     check_missing_content_file_ids,
+    collection_param_map,
     dense_encoder,
     order_by_query,
     qdrant_query_conditions,
@@ -446,7 +445,7 @@ class QdrantView(AsyncAPIView):
         """
         Execute vector search and return hydrated hits
         """
-        client = async_qdrant_client()
+        client = async_qdrant_client(search_collection)
         encoder_dense = dense_encoder()
         encoder_sparse = sparse_encoder()
 
@@ -587,9 +586,7 @@ class QdrantView(AsyncAPIView):
                 "aggregations": aggregations,
             }
 
-        param_map = COLLECTION_PARAM_MAP.get(
-            search_collection, QDRANT_RESOURCE_PARAM_MAP
-        )
+        param_map = collection_param_map(search_collection)
 
         for agg_key in aggregation_keys:
             qdrant_field = param_map.get(agg_key)
@@ -623,7 +620,7 @@ class QdrantView(AsyncAPIView):
         """
         Compute total count and aggregations/facets
         """
-        client = async_qdrant_client()
+        client = async_qdrant_client(search_collection)
         search_filter = qdrant_query_conditions(
             params, collection_name=search_collection
         )
@@ -834,7 +831,9 @@ class ContentFilesVectorSearchView(QdrantView):
             offset = request_data.data.get("offset", 0)
             collection_name_override = request_data.data.get("collection_name")
             collection_name = CONTENT_FILES_COLLECTION_NAME
-            if collection_name_override:
+            # Syllabus chat names "content_files" explicitly: that means the
+            # configured content-file collection, wherever it is
+            if collection_name_override and collection_name_override != "content_files":
                 collection_name = (
                     f"{settings.QDRANT_BASE_COLLECTION_NAME}.{collection_name_override}"
                 )

@@ -2,7 +2,10 @@ from django.conf import settings
 from qdrant_client import models
 
 RESOURCES_COLLECTION_NAME = f"{settings.QDRANT_BASE_COLLECTION_NAME}.resources"
-CONTENT_FILES_COLLECTION_NAME = f"{settings.QDRANT_BASE_COLLECTION_NAME}.content_files"
+CONTENT_FILES_COLLECTION_NAME = (
+    settings.QDRANT_CONTENT_FILES_COLLECTION_NAME
+    or f"{settings.QDRANT_BASE_COLLECTION_NAME}.content_files"
+)
 TOPICS_COLLECTION_NAME = f"{settings.QDRANT_BASE_COLLECTION_NAME}.topics"
 
 # ContentFile columns (beyond checksum, which only covers content) compared by the
