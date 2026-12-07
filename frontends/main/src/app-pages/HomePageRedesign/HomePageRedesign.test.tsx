@@ -265,16 +265,21 @@ describe("HomePageRedesign", () => {
     },
   )
 
-  test("AskTIM and 'Our commitment' have no destination yet", () => {
+  test("AskTIM has no destination yet", () => {
     setupAPIs()
     renderWithProviders(<HomePageRedesign />)
     expect(screen.getByRole("link", { name: /^Ask\s?TIM$/ })).toHaveAttribute(
       "href",
       PLACEHOLDER_HREF,
     )
+  })
+
+  test("'Our commitment' goes to the OCW unit page", () => {
+    setupAPIs()
+    renderWithProviders(<HomePageRedesign />)
     expect(
       screen.getByRole("link", { name: "Our commitment" }),
-    ).toHaveAttribute("href", PLACEHOLDER_HREF)
+    ).toHaveAttribute("href", "/c/unit/ocw")
   })
 
   test("Stories & Events lists the stories and events", async () => {

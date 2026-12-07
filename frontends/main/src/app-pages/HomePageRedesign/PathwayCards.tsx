@@ -368,7 +368,9 @@ const Badge = styled.span<{ $paid?: boolean }>(({ theme, $paid }) => ({
   svg: { width: "12px", height: "12px", flexShrink: 0 },
 }))
 
+/** At the bottom, so the three cards' links line up whatever their items. */
 const LinkRow = styled.div({
+  marginTop: "auto",
   paddingTop: "24px",
 })
 

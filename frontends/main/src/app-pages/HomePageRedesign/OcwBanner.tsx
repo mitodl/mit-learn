@@ -1,7 +1,7 @@
 import React from "react"
 import { Container, styled } from "ol-components"
 import CtaLink from "./CtaLink"
-import { PLACEHOLDER_HREF } from "./links"
+import { OCW_UNIT_HREF } from "./links"
 
 const Strip = styled.aside(({ theme }) => ({
   backgroundColor: theme.custom.colors.white,
@@ -47,7 +47,7 @@ const OcwBanner: React.FC = () => (
           </strong>{" "}
           with the same commitment, since 2001, to sharing MIT knowledge freely.
         </Text>
-        <Cta href={PLACEHOLDER_HREF}>Our commitment</Cta>
+        <Cta href={OCW_UNIT_HREF}>Our commitment</Cta>
       </Row>
     </Container>
   </Strip>

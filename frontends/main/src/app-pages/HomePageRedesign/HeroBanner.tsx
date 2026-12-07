@@ -229,6 +229,19 @@ const AskTimLink = styled(Link)(({ theme }) => ({
   "&:hover": { color: theme.custom.colors.red },
 }))
 
+/**
+ * 80px below the cards, as between the hero's other parts, and none below:
+ * the banner's padding ends it.
+ */
+const UniversalAICard = styled(UAIAnnouncementCard)(({ theme }) => ({
+  marginTop: "80px",
+  marginBottom: 0,
+  [theme.breakpoints.down("md")]: {
+    marginTop: "48px",
+    marginBottom: 0,
+  },
+}))
+
 const HeroSearchForm: React.FC = () => {
   const [text, setText] = useState("")
   const router = useRouter()
@@ -318,7 +331,7 @@ const HeroBanner: React.FC = () => (
         </SearchBlock>
       </Top>
       <PathwayCards />
-      <UAIAnnouncementCard />
+      <UniversalAICard />
     </Content>
   </Banner>
 )
