@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 from django.conf import settings
 from django.db import IntegrityError, transaction
 
+from learning_resources.etl.warehouse_view_counts import may_write_view_counts
 from learning_resources.models import LearningResource, LearningResourceViewEvent
 from learning_resources.utils import resource_upserted_actions
 from main.utils import chunks
@@ -436,6 +437,11 @@ def load_posthog_lrd_view_events(
         loaded,
         len(learning_resource_ids),
     )
+
+    # A run already past get_learning_resource_views' check when the warehouse
+    # took the counts over keeps its events but must not overwrite the counts.
+    if not may_write_view_counts():
+        return learning_resource_ids
 
     for resource_id in learning_resource_ids:
         learning_resource = LearningResource.objects.filter(

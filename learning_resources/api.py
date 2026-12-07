@@ -11,6 +11,7 @@ from learning_resources.constants import (
     WEBSITE_CONTENT_READABLE_ID_PREFIX,
     LearningResourceType,
 )
+from learning_resources.etl.warehouse_view_counts import may_write_view_counts
 from learning_resources.models import LearningResource, LearningResourceViewEvent
 from learning_resources.utils import (
     add_parent_topics_to_learning_resource,
@@ -44,11 +45,14 @@ def _update_view_counts_batch(resource_ids: list[int]) -> int:
 
 def update_resource_view_counts() -> int:
     """
-    Update the view counts on all resources
+    Recount the view counts on all resources from their stored view events,
+    unless the warehouse owns the counts: the events stop at its flip.
 
     Returns:
         int: the number of resources updated
     """
+    if not may_write_view_counts():
+        return 0
     updated = 0
     published_resource_ids = LearningResource.objects.filter(
         published=True

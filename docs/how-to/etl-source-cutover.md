@@ -164,6 +164,17 @@ The views are too large to read in one query, so a sync never does. It reads one
 
 Between the flip and the new owner's first run, the legacy task only skips. The source's data goes stale but nothing is unpublished.
 
+### View counts
+
+`LearningResource.view_count` is keyed `posthog`/`view_count`. Type it into the admin form as written. With `warehouse` as owner, `get_learning_resource_views` (beat entry `update_posthog_events`) returns before reading PostHog, and `SyncViewCountsTask` (every 3 hours, at :40) writes the counts in the data platform's `integrations__learn__resource_view_counts`, which counts PostHog's events per resource by this app's rule.
+
+- Don't flip until the platform holds PostHog's whole history. Its live ingest starts at 2026-09-18 11:00 UTC, and the earlier events come from a backfill. Until that has loaded every hour back to 2025-01-01 and `stg__posthog__learn__s3__learning_resource_events` has been rebuilt with `--full-refresh`, the view counts fewer events than Learn stored for any resource viewed before then, and the first sync lowers those counts, which reorders the `views` sort.
+- Only published resources are written, and only those whose count changed. Each one is reindexed, as the legacy recount does. A resource the view doesn't list keeps its count.
+- Nothing notifies Learn when the view is rebuilt (the data platform's `LEARN_WAREHOUSE_VIEWS` doesn't list it), so the beat entry is the only trigger. The view is rebuilt every 4 hours, so a count trails PostHog by up to about 4 hours plus the time to the next sync.
+- The view can't be shadowed. Before the flip, compare its `view_count` with the stored counts by hand. Expect small differences on recently viewed resources, since each side counts up to its own last load. The sync logs how many counts it lowered: a lowered count means the view holds fewer events for the resource than Learn stored.
+- `LearningResourceViewEvent` stops growing after the flip. The `calculate_view_counts` command, which recounts from it, does nothing while the warehouse owns the counts. A resource whose `view_count` is null still counts its stored events for the `views` API field.
+- Roll back by deleting the row or setting it to `legacy`. The next legacy run reads PostHog from the last stored event, so it loads everything since the flip and recounts the resources it touches.
+
 ## After the flip
 
 - The new owner's run succeeded: for the webhook, a successful Dagster run and a Learn log line `learning_resources webhook processed: {...}` with each group `loaded`; for the warehouse, the task's logged row count.
