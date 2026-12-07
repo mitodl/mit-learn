@@ -5,28 +5,11 @@ import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next-nprogress-bar"
 import { Container, styled } from "ol-components"
-import {
-  RiArrowRightLine,
-  RiAwardLine,
-  RiFileAddLine,
-  RiSearch2Line,
-  RiThumbUpLine,
-  RiTimeLine,
-  RiVerifiedBadgeLine,
-} from "@remixicon/react"
-import {
-  SEARCH,
-  SEARCH_CERTIFICATE,
-  SEARCH_FREE,
-  SEARCH_NEW,
-  SEARCH_POPULAR,
-  SEARCH_UPCOMING,
-  TOPICS,
-  querifiedSearchUrl,
-} from "@/common/urls"
+import { RiArrowRightLine, RiSearch2Line } from "@remixicon/react"
+import { SEARCH, TOPICS, querifiedSearchUrl } from "@/common/urls"
 import { analytics } from "@/common/analytics"
 import PathwayCards from "./PathwayCards"
-import UniversalLearning from "./UniversalLearning"
+import UAIAnnouncementCard from "@/app-pages/HomePage/UAIAnnouncementCard"
 import { PLACEHOLDER_HREF } from "./links"
 
 /**
@@ -209,24 +192,26 @@ const SearchButton = styled.button(({ theme }) => ({
   },
 }))
 
-/** "Browse by Topic or AskTIM". */
+/** "Browse by Topic | AskTIM | Explore all". */
 const Links = styled.div(({ theme }) => ({
   display: "flex",
   alignItems: "center",
   flexWrap: "wrap",
   gap: "24px",
-  ...theme.typography.body2,
+  ...theme.typography.subtitle2,
   color: theme.custom.colors.silverGrayDark,
   p: { margin: 0 },
 }))
 
-const Or = styled.p(({ theme }) => ({
-  ...theme.typography.subtitle2,
-}))
+const Separator = styled.span({
+  userSelect: "none",
+})
 
-const TopicLink = styled(Link)(({ theme }) => ({
+/** "Topic" and "Explore all". */
+const RedLink = styled(Link)(({ theme }) => ({
   color: theme.custom.colors.red,
-  textDecoration: "underline",
+  textDecoration: "none",
+  "&:hover": { textDecoration: "underline" },
 }))
 
 const AskTimLink = styled(Link)(({ theme }) => ({
@@ -237,56 +222,12 @@ const AskTimLink = styled(Link)(({ theme }) => ({
   color: theme.custom.colors.darkGray2,
   textDecoration: "none",
   fontFamily: theme.typography.fontFamily,
+  fontWeight: theme.typography.fontWeightRegular,
   fontSize: theme.typography.pxToRem(16),
   lineHeight: theme.typography.pxToRem(18),
   strong: { fontWeight: theme.typography.fontWeightBold },
   "&:hover": { color: theme.custom.colors.red },
 }))
-
-const Pills = styled.ul({
-  listStyle: "none",
-  margin: 0,
-  padding: 0,
-  display: "flex",
-  flexWrap: "wrap",
-  gap: "12px",
-})
-
-const Pill = styled(Link, {
-  shouldForwardProp: (prop) => prop !== "$dark",
-})<{ $dark?: boolean }>(({ theme, $dark }) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  padding: "8px 16px",
-  borderRadius: "100px",
-  border: `1px solid ${$dark ? theme.custom.colors.darkGray2 : theme.custom.colors.lightGray2}`,
-  backgroundColor: $dark
-    ? theme.custom.colors.darkGray2
-    : theme.custom.colors.white,
-  color: $dark ? theme.custom.colors.white : theme.custom.colors.silverGrayDark,
-  ...theme.typography.subtitle3,
-  textDecoration: "none",
-  whiteSpace: "nowrap",
-  transition: "background-color 0.2s, border-color 0.2s",
-  svg: { width: "16px", height: "16px", flexShrink: 0 },
-  "&:hover": $dark
-    ? { backgroundColor: theme.custom.colors.darkGray1 }
-    : {
-        backgroundColor: theme.custom.colors.lightGray1,
-        borderColor: theme.custom.colors.silverGrayLight,
-        color: theme.custom.colors.darkGray1,
-      },
-}))
-
-const PILLS = [
-  { label: "Recently Added", href: SEARCH_NEW, Icon: RiFileAddLine },
-  { label: "Popular", href: SEARCH_POPULAR, Icon: RiThumbUpLine },
-  { label: "Upcoming", href: SEARCH_UPCOMING, Icon: RiTimeLine },
-  { label: "Free", href: SEARCH_FREE, Icon: RiVerifiedBadgeLine },
-  { label: "With Certificate", href: SEARCH_CERTIFICATE, Icon: RiAwardLine },
-  { label: "Explore All", href: SEARCH, Icon: RiSearch2Line, dark: true },
-]
 
 const HeroSearchForm: React.FC = () => {
   const [text, setText] = useState("")
@@ -318,7 +259,7 @@ const HeroSearchForm: React.FC = () => {
 
 /**
  * The top of the redesigned home page: the title and search, the Explore,
- * Learn and Earn cards, and Universal Learning.
+ * Learn and Earn cards, and the Universal AI card the current page has.
  */
 const HeroBanner: React.FC = () => (
   <Banner>
@@ -352,14 +293,14 @@ const HeroBanner: React.FC = () => (
           <Links>
             <p>
               Browse by{" "}
-              <TopicLink
+              <RedLink
                 href={TOPICS}
                 onClick={() => analytics.heroBrowseTopicsClicked()}
               >
                 Topic
-              </TopicLink>
+              </RedLink>
             </p>
-            <Or>or</Or>
+            <Separator aria-hidden>|</Separator>
             <AskTimLink href={PLACEHOLDER_HREF}>
               <Image
                 src="/images/home-redesign/ask-tim.svg"
@@ -371,21 +312,13 @@ const HeroBanner: React.FC = () => (
                 Ask<strong>TIM</strong>
               </span>
             </AskTimLink>
+            <Separator aria-hidden>|</Separator>
+            <RedLink href={SEARCH}>Explore all</RedLink>
           </Links>
-          <Pills>
-            {PILLS.map(({ label, href, Icon, dark }) => (
-              <li key={label}>
-                <Pill href={href} $dark={dark}>
-                  <Icon aria-hidden />
-                  {label}
-                </Pill>
-              </li>
-            ))}
-          </Pills>
         </SearchBlock>
       </Top>
       <PathwayCards />
-      <UniversalLearning />
+      <UAIAnnouncementCard />
     </Content>
   </Banner>
 )

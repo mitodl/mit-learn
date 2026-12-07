@@ -140,8 +140,8 @@ const flagOn = (on: boolean) =>
 
 describe("HomePageFlagGate", () => {
   test.each([
-    { on: true, shown: "Universal Learning", hidden: "Featured Courses" },
-    { on: false, shown: "Featured Courses", hidden: "Universal Learning" },
+    { on: true, shown: "Free MIT courses", hidden: "Featured Courses" },
+    { on: false, shown: "Featured Courses", hidden: "Free MIT courses" },
   ])(
     "home-page-redesign $on shows $shown, not $hidden",
     async ({ on, shown, hidden }) => {
@@ -171,21 +171,20 @@ describe("HomePageRedesign", () => {
     )
   })
 
-  test("the hero links to topics and the search filters", () => {
+  test("the hero links to topics and to search, without filter pills", () => {
     setupAPIs()
     renderWithProviders(<HomePageRedesign />)
-    const expected = [
-      { name: "Topic", href: "/topics" },
-      { name: "Recently Added", href: routes.SEARCH_NEW },
-      { name: "Popular", href: routes.SEARCH_POPULAR },
-      { name: "Upcoming", href: routes.SEARCH_UPCOMING },
-      { name: "Free", href: routes.SEARCH_FREE },
-      { name: "With Certificate", href: routes.SEARCH_CERTIFICATE },
-      { name: "Explore All", href: routes.SEARCH },
-    ]
-    expected.forEach(({ name, href }) => {
-      expect(screen.getByRole("link", { name })).toHaveAttribute("href", href)
-    })
+    expect(screen.getByRole("link", { name: "Topic" })).toHaveAttribute(
+      "href",
+      "/topics",
+    )
+    expect(screen.getByRole("link", { name: "Explore all" })).toHaveAttribute(
+      "href",
+      routes.SEARCH,
+    )
+    for (const name of ["Recently Added", "Popular", "Upcoming", "Free"]) {
+      expect(screen.queryByRole("link", { name })).not.toBeInTheDocument()
+    }
   })
 
   test("Explore, Learn and Earn each feature two resources and link to search", async () => {
@@ -244,6 +243,28 @@ describe("HomePageRedesign", () => {
     expect(within(earn).queryByText("Free")).not.toBeInTheDocument()
   })
 
+  test.each([
+    { universalAI: true, shown: true },
+    { universalAI: false, shown: false },
+  ])(
+    "the current page's Universal AI card shows with universal-ai $universalAI",
+    ({ universalAI, shown }) => {
+      setupAPIs()
+      mockedUseFeatureFlag.mockImplementation(
+        (flag) =>
+          flag === FeatureFlags.HomePageRedesign ||
+          (universalAI && flag === FeatureFlags.UniversalAI),
+      )
+      renderWithProviders(<HomePageRedesign />)
+      const heading = screen.queryByRole("heading", { name: "Universal AI" })
+      if (shown) {
+        expect(heading).toBeInTheDocument()
+      } else {
+        expect(heading).not.toBeInTheDocument()
+      }
+    },
+  )
+
   test("AskTIM and 'Our commitment' have no destination yet", () => {
     setupAPIs()
     renderWithProviders(<HomePageRedesign />)
@@ -300,7 +321,6 @@ describe("HomePageRedesign", () => {
         "Free learning materials",
         "Free MIT courses",
         "Certificates and credentials",
-        "Universal Learning",
         "Personalize Your Journey",
         "Browse by Topic",
         "From Our Community",
