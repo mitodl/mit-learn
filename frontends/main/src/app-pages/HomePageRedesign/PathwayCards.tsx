@@ -1,122 +1,170 @@
 import React from "react"
 import Image from "next/image"
-import { styled } from "ol-components"
+import moment from "moment"
+import { LinkAdapter, Skeleton, styled } from "ol-components"
 import { RiAwardLine, RiPlayFill } from "@remixicon/react"
+import {
+  CourseResourceCertificationTypeCodeEnum,
+  FeaturedListOfferedByEnum,
+  ResourceTypeEnum,
+  type FeaturedApiFeaturedListRequest as FeaturedListParams,
+  type LearningResource,
+  type LearningResourcesSearchApiLearningResourcesSearchRetrieveRequest as LearningResourcesSearchRetrieveRequest,
+} from "api"
+import {
+  useFeaturedLearningResourcesList,
+  useLearningResourceDetailSetCache,
+  useLearningResourcesSearch,
+} from "api/hooks/learningResources"
+import {
+  DEFAULT_RESOURCE_IMG,
+  formatDate,
+  formatDurationHuman,
+  getLearningResourcePrices,
+  resourceContentFilesImageSrc,
+  useImageWithFallback,
+} from "ol-utilities"
+import { resourceDrawerPushUrl } from "@/page-components/LearningResourceDrawer/resourceDrawerPushUrl"
 import CtaLink from "./CtaLink"
 import { EARN_HREF, EXPLORE_HREF, LEARN_HREF } from "./links"
 
-type FeaturedItem = {
-  type: string
-  title: string
-  /** Duration, author, pace, or format and schedule. */
-  detail: string
-  image: string
-  /** Videos show a play button on their thumbnail. */
-  video?: boolean
-  price: string
-  /** "Open license" for free items; the credential for paid ones. */
-  badge: string
+/** Each card features two items. */
+const ITEM_COUNT = 2
+
+/**
+ * As the current home page's featured carousel: Sloan and Professional
+ * Education items show on their own channel pages only.
+ */
+const FEATURED_OFFERORS = Object.values(FeaturedListOfferedByEnum).filter(
+  (offeror) => offeror !== "see" && offeror !== "mitpe",
+)
+
+/** Learn: featured free courses. */
+export const LEARN_PARAMS: FeaturedListParams = {
+  limit: ITEM_COUNT,
+  offered_by: FEATURED_OFFERORS,
+  resource_type: ["course"],
+  free: true,
+}
+
+/** Earn: featured paid courses and programs that come with a certificate. */
+export const EARN_PARAMS: FeaturedListParams = {
+  limit: ITEM_COUNT,
+  offered_by: FEATURED_OFFERORS,
+  free: false,
+  certification: true,
+}
+
+/** Explore: the most viewed video, and the most viewed open textbook. */
+export const EXPLORE_VIDEO_PARAMS: LearningResourcesSearchRetrieveRequest = {
+  resource_type: ["video"],
+  sortby: "-views",
+  limit: 1,
+}
+export const EXPLORE_TEXTBOOK_PARAMS: LearningResourcesSearchRetrieveRequest = {
+  resource_category: ["Open Textbook"],
+  sortby: "-views",
+  limit: 1,
 }
 
 type Pathway = {
   eyebrow: string
   title: string
   description: string
-  items: FeaturedItem[]
   linkLabel: string
   href: string
   /** The Earn card: dark gray, white text. */
   dark?: boolean
 }
 
-const IMAGES = "/images/home-redesign"
+const EXPLORE: Pathway = {
+  eyebrow: "Explore",
+  title: "Free learning materials",
+  description:
+    "Ideas from MIT teaching and research, in videos, articles, podcasts, and more.",
+  linkLabel: "Explore learning materials",
+  href: EXPLORE_HREF,
+}
+
+const LEARN: Pathway = {
+  eyebrow: "Learn",
+  title: "Free MIT courses",
+  description:
+    "Study subjects in depth with free MIT courses, from approachable introductions to rigorous academic materials.",
+  linkLabel: "Browse free courses",
+  href: LEARN_HREF,
+}
+
+const EARN: Pathway = {
+  eyebrow: "Earn",
+  title: "Certificates and credentials",
+  description:
+    "Build practical expertise and earn an MIT certificate or credential through paid courses and programs.",
+  linkLabel: "Browse certificates and credentials",
+  href: EARN_HREF,
+  dark: true,
+}
 
 /**
- * Hard-coded for now, from the design. The items aren't links yet: where
- * they come from (and so where they go) is still to be decided.
+ * The start date of the resource's best run, if it's still to come. Past
+ * starts aren't news.
  */
-const PATHWAYS: Pathway[] = [
-  {
-    eyebrow: "Explore",
-    title: "Free learning materials",
-    description:
-      "Ideas from MIT teaching and research, in videos, articles, podcasts, and more.",
-    items: [
-      {
-        type: "Video",
-        title: "How to Speak",
-        detail: "20 min",
-        image: `${IMAGES}/explore-how-to-speak.jpg`,
-        video: true,
-        price: "Free",
-        badge: "Open license",
-      },
-      {
-        type: "Textbook",
-        title: "Street-Fighting Mathematics",
-        detail: "Sanjoy Mahajan",
-        image: `${IMAGES}/explore-street-fighting-math.jpg`,
-        price: "Free",
-        badge: "Open license",
-      },
-    ],
-    linkLabel: "Explore learning materials",
-    href: EXPLORE_HREF,
-  },
-  {
-    eyebrow: "Learn",
-    title: "Free MIT courses",
-    description:
-      "Study subjects in depth with free MIT courses, from approachable introductions to rigorous academic materials.",
-    items: [
-      {
-        type: "Course",
-        title: "Linear Algebra",
-        detail: "Self-paced",
-        image: `${IMAGES}/learn-linear-algebra.jpg`,
-        price: "Free",
-        badge: "Open license",
-      },
-      {
-        type: "Course",
-        title: "Introduction to Biology",
-        detail: "Instructor-paced",
-        image: `${IMAGES}/learn-intro-biology.jpg`,
-        price: "Free",
-        badge: "Open license",
-      },
-    ],
-    linkLabel: "Browse free courses",
-    href: LEARN_HREF,
-  },
-  {
-    eyebrow: "Earn",
-    title: "Certificates and credentials",
-    description:
-      "Build practical expertise and earn an MIT certificate or credential through paid courses and programs.",
-    items: [
-      {
-        type: "Course",
-        title: "Supply Chain Management",
-        detail: "5 courses + exam · Online",
-        image: `${IMAGES}/earn-supply-chain.jpg`,
-        price: "$1,525",
-        badge: "MicroMasters® credential",
-      },
-      {
-        type: "Course",
-        title: "Introduction to Quantum Computing",
-        detail: "Starts Feb 8, 2027 · 4 weeks · Online",
-        image: `${IMAGES}/earn-quantum-computing.jpg`,
-        price: "$1,600",
-        badge: "MicroMasters® credential",
-      },
-    ],
-    linkLabel: "Browse certificates and credentials",
-    href: EARN_HREF,
-    dark: true,
-  },
-]
+const upcomingStart = (resource: LearningResource) => {
+  const run = resource.runs?.find((r) => r.id === resource.best_run_id)
+  const start = run?.start_date
+  return start && moment(start).isAfter() ? start : null
+}
+
+/**
+ * The line under the title: a video's length, a document's author, a free
+ * course's pace, or a paid one's start, length and format.
+ */
+const getDetail = (resource: LearningResource): string => {
+  if (resource.resource_type === ResourceTypeEnum.Video) {
+    return formatDurationHuman(resource.video?.duration ?? "")
+  }
+  if (resource.resource_type === ResourceTypeEnum.Document) {
+    return (
+      resource.content_files?.find((file) => file.content_author)
+        ?.content_author ??
+      resource.offered_by?.name ??
+      ""
+    )
+  }
+  if (resource.free) {
+    return resource.pace?.[0]?.name ?? ""
+  }
+  const start = upcomingStart(resource)
+  return [
+    start && `Starts ${formatDate(start)}`,
+    resource.duration,
+    resource.delivery?.[0]?.name,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+}
+
+/** As on resource cards: a certificate of completion is just "Certificate". */
+const certificateName = (resource: LearningResource) =>
+  resource.certification_type.code ===
+  CourseResourceCertificationTypeCodeEnum.Completion
+    ? "Certificate"
+    : resource.certification_type.name || "Certificate"
+
+const getPrice = (resource: LearningResource) => {
+  if (resource.free) {
+    return {
+      price: "Free",
+      badge: resource.license_cc ? "Open license" : null,
+      paid: false,
+    }
+  }
+  return {
+    price: getLearningResourcePrices(resource).course.display ?? "Paid",
+    badge: resource.certification ? certificateName(resource) : null,
+    paid: true,
+  }
+}
 
 const Cards = styled.div(({ theme }) => ({
   display: "grid",
@@ -206,7 +254,9 @@ const Items = styled.ul({
   padding: 0,
 })
 
+/** The whole row is clickable, through the title's link. */
 const Item = styled.li({
+  position: "relative",
   display: "flex",
   gap: "16px",
   alignItems: "flex-start",
@@ -269,6 +319,20 @@ const ItemTitle = styled.h3(({ theme }) => ({
   textOverflow: "ellipsis",
 }))
 
+/** Stretched over the row, so the thumbnail and details click through too. */
+const ItemLink = styled(LinkAdapter)({
+  color: "inherit",
+  textDecoration: "none",
+  "&::after": {
+    content: '""',
+    position: "absolute",
+    inset: 0,
+  },
+  "&:hover": {
+    textDecoration: "underline",
+  },
+})
+
 const ItemDetail = styled.p(({ theme }) => ({
   ...theme.typography.body3,
   color: "var(--card-muted)",
@@ -308,7 +372,80 @@ const LinkRow = styled.div({
   paddingTop: "24px",
 })
 
-const PathwayCard: React.FC<{ pathway: Pathway }> = ({ pathway }) => {
+const FeaturedItem: React.FC<{ resource: LearningResource }> = ({
+  resource,
+}) => {
+  const image = useImageWithFallback(
+    resource.image?.url ?? resourceContentFilesImageSrc(resource),
+    DEFAULT_RESOURCE_IMG,
+  )
+  const onClick = useLearningResourceDetailSetCache(resource)
+  const detail = getDetail(resource)
+  const { price, badge, paid } = getPrice(resource)
+  return (
+    <Item>
+      <Thumbnail>
+        <Image
+          src={image.src}
+          unoptimized={image.unoptimized}
+          onError={image.onError}
+          alt=""
+          fill
+          sizes="60px"
+          style={{ objectFit: "cover" }}
+        />
+        {resource.resource_type === ResourceTypeEnum.Video && (
+          <PlayIcon aria-hidden>
+            <RiPlayFill />
+          </PlayIcon>
+        )}
+      </Thumbnail>
+      <ItemText>
+        <ItemHeading>
+          <ItemType>{resource.resource_category}</ItemType>
+          <ItemTitle title={resource.title}>
+            {/* As resource cards: the resource's page for crawlers, its
+                drawer on click. */}
+            <ItemLink
+              href={resource.learn_url}
+              pushUrl={() => resourceDrawerPushUrl(resource)}
+              onClick={onClick}
+            >
+              {resource.title}
+            </ItemLink>
+          </ItemTitle>
+          {detail && <ItemDetail>{detail}</ItemDetail>}
+        </ItemHeading>
+        <PriceRow>
+          <Price>{price}</Price>
+          {badge && (
+            <Badge $paid={paid}>
+              {paid && <RiAwardLine aria-hidden />}
+              {badge}
+            </Badge>
+          )}
+        </PriceRow>
+      </ItemText>
+    </Item>
+  )
+}
+
+const ItemSkeleton: React.FC = () => (
+  <Item aria-hidden>
+    <Skeleton variant="rectangular" width={60} height={60} />
+    <ItemText>
+      <Skeleton variant="text" width="30%" />
+      <Skeleton variant="text" width="80%" />
+      <Skeleton variant="text" width="50%" />
+    </ItemText>
+  </Item>
+)
+
+const PathwayCard: React.FC<{
+  pathway: Pathway
+  resources: LearningResource[]
+  isLoading: boolean
+}> = ({ pathway, resources, isLoading }) => {
   const titleId = `pathway-${pathway.eyebrow.toLowerCase()}`
   return (
     <Card $dark={pathway.dark} aria-labelledby={titleId}>
@@ -319,42 +456,14 @@ const PathwayCard: React.FC<{ pathway: Pathway }> = ({ pathway }) => {
       </Intro>
       <Featured>
         <FeaturedLabel>Featured</FeaturedLabel>
-        <Items>
-          {pathway.items.map((item) => {
-            const paid = item.price !== "Free"
-            return (
-              <Item key={item.title}>
-                <Thumbnail>
-                  <Image
-                    src={item.image}
-                    alt=""
-                    fill
-                    sizes="60px"
-                    style={{ objectFit: "cover" }}
-                  />
-                  {item.video && (
-                    <PlayIcon aria-hidden>
-                      <RiPlayFill />
-                    </PlayIcon>
-                  )}
-                </Thumbnail>
-                <ItemText>
-                  <ItemHeading>
-                    <ItemType>{item.type}</ItemType>
-                    <ItemTitle title={item.title}>{item.title}</ItemTitle>
-                    <ItemDetail>{item.detail}</ItemDetail>
-                  </ItemHeading>
-                  <PriceRow>
-                    <Price>{item.price}</Price>
-                    <Badge $paid={paid}>
-                      {paid && <RiAwardLine aria-hidden />}
-                      {item.badge}
-                    </Badge>
-                  </PriceRow>
-                </ItemText>
-              </Item>
-            )
-          })}
+        <Items aria-busy={isLoading}>
+          {isLoading
+            ? Array.from({ length: ITEM_COUNT }, (_, i) => (
+                <ItemSkeleton key={i} />
+              ))
+            : resources.map((resource) => (
+                <FeaturedItem key={resource.id} resource={resource} />
+              ))}
         </Items>
         <LinkRow>
           <CtaLink href={pathway.href} light={pathway.dark}>
@@ -367,12 +476,34 @@ const PathwayCard: React.FC<{ pathway: Pathway }> = ({ pathway }) => {
 }
 
 /** Explore, Learn and Earn: three ways in, each with two featured items. */
-const PathwayCards: React.FC = () => (
-  <Cards>
-    {PATHWAYS.map((pathway) => (
-      <PathwayCard key={pathway.eyebrow} pathway={pathway} />
-    ))}
-  </Cards>
-)
+const PathwayCards: React.FC = () => {
+  const video = useLearningResourcesSearch(EXPLORE_VIDEO_PARAMS)
+  const textbook = useLearningResourcesSearch(EXPLORE_TEXTBOOK_PARAMS)
+  const learn = useFeaturedLearningResourcesList(LEARN_PARAMS)
+  const earn = useFeaturedLearningResourcesList(EARN_PARAMS)
+  const explore = [
+    ...(video.data?.results ?? []),
+    ...(textbook.data?.results ?? []),
+  ]
+  return (
+    <Cards>
+      <PathwayCard
+        pathway={EXPLORE}
+        resources={explore}
+        isLoading={video.isLoading || textbook.isLoading}
+      />
+      <PathwayCard
+        pathway={LEARN}
+        resources={(learn.data?.results ?? []).slice(0, ITEM_COUNT)}
+        isLoading={learn.isLoading}
+      />
+      <PathwayCard
+        pathway={EARN}
+        resources={(earn.data?.results ?? []).slice(0, ITEM_COUNT)}
+        isLoading={earn.isLoading}
+      />
+    </Cards>
+  )
+}
 
 export default PathwayCards

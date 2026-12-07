@@ -1,13 +1,24 @@
 import React from "react"
 import { urls, setMockResponse } from "api/test-utils"
-import { newsEvents, testimonials } from "api/test-utils/factories"
+import {
+  learningResources as lrFactories,
+  newsEvents,
+  testimonials,
+} from "api/test-utils/factories"
 import { renderWithProviders, screen, user, within } from "@/test-utils"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as routes from "@/common/urls"
 import HomePageFlagGate from "@/app-pages/HomePage/HomePageFlagGate"
 import HomePageRedesign from "./HomePageRedesign"
+import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePage/carousels"
 import { PLACEHOLDER_HREF } from "./links"
+import {
+  EARN_PARAMS,
+  EXPLORE_TEXTBOOK_PARAMS,
+  EXPLORE_VIDEO_PARAMS,
+  LEARN_PARAMS,
+} from "./PathwayCards"
 
 jest.mock("@/common/useFeatureFlag")
 jest.mock("@/common/analytics/posthog", () => ({
@@ -27,10 +38,13 @@ const setupAPIs = ({ authenticated = false } = {}) => {
   })
   setMockResponse.get(urls.userLists.membershipList(), [])
   setMockResponse.get(urls.learningPaths.membershipList(), [])
-  setMockResponse.get(
-    expect.stringContaining(urls.learningResources.featured()),
-    { count: 0, next: null, previous: null, results: [] },
-  )
+  // The current page's featured carousel.
+  setMockResponse.get(urls.learningResources.featured(FEATURED_COMMON_PARAMS), {
+    count: 0,
+    next: null,
+    previous: null,
+    results: [],
+  })
   const news = newsEvents.newsItems({ count: 6 })
   const events = newsEvents.eventItems({ count: 5 })
   setMockResponse.get(
@@ -65,13 +79,58 @@ const setupAPIs = ({ authenticated = false } = {}) => {
     expect.stringContaining(urls.testimonials.list({})),
     testimonials.testimonials({ count: 3 }),
   )
-  setMockResponse.get(expect.stringContaining(urls.search.resources()), {
-    count: 0,
+  // Exact URLs, not `stringContaining`: jest-when counts a URL that matches
+  // a loose matcher as the same mock, and replaces it.
+  setMockResponse.get(
+    urls.search.resources({
+      limit: 50,
+      resource_category: ["Video Short"],
+      resource_type: ["video"],
+      sortby: "new",
+    }),
+    { count: 0, next: null, previous: null, results: [] },
+  )
+  // The Explore, Learn and Earn cards' items.
+  const pathways = {
+    video: lrFactories.video({ free: true, license_cc: true }),
+    textbook: lrFactories.documentResource({
+      resource_category: "Open Textbook",
+      free: true,
+      license_cc: true,
+    }),
+    learn: lrFactories.courses({ count: 2 }).results.map((course) => ({
+      ...course,
+      free: true,
+    })),
+    earn: lrFactories.courses({ count: 2 }).results.map((course) => ({
+      ...course,
+      free: false,
+      certification: true,
+    })),
+  }
+  const page = <T,>(results: T[]) => ({
+    count: results.length,
     next: null,
     previous: null,
-    results: [],
+    results,
   })
-  return { news, events }
+  setMockResponse.get(
+    urls.search.resources(EXPLORE_VIDEO_PARAMS),
+    page([pathways.video]),
+  )
+  setMockResponse.get(
+    urls.search.resources(EXPLORE_TEXTBOOK_PARAMS),
+    page([pathways.textbook]),
+  )
+  setMockResponse.get(
+    urls.learningResources.featured(LEARN_PARAMS),
+    page(pathways.learn),
+  )
+  setMockResponse.get(
+    urls.learningResources.featured(EARN_PARAMS),
+    page(pathways.earn),
+  )
+  return { news, events, pathways }
 }
 
 const flagOn = (on: boolean) =>
@@ -129,34 +188,60 @@ describe("HomePageRedesign", () => {
     })
   })
 
-  test("Explore, Learn and Earn each feature two items and link to search", () => {
-    setupAPIs()
+  test("Explore, Learn and Earn each feature two resources and link to search", async () => {
+    const { pathways } = setupAPIs()
     renderWithProviders(<HomePageRedesign />)
     const cards = [
       {
         title: "Free learning materials",
+        items: [pathways.video, pathways.textbook],
         link: "Explore learning materials",
         href: routes.SEARCH_LEARNING_MATERIAL,
       },
       {
         title: "Free MIT courses",
+        items: pathways.learn,
         link: "Browse free courses",
         href: routes.SEARCH_FREE_COURSE,
       },
       {
         title: "Certificates and credentials",
+        items: pathways.earn,
         link: "Browse certificates and credentials",
         href: routes.SEARCH_CERTIFICATE,
       },
     ]
-    cards.forEach(({ title, link, href }) => {
+    for (const { title, items, link, href } of cards) {
       const card = screen.getByRole("region", { name: title })
+      for (const item of items) {
+        expect(
+          await within(card).findByRole("link", { name: item.title }),
+        ).toHaveAttribute("href", item.learn_url)
+      }
       expect(within(card).getAllByRole("listitem")).toHaveLength(2)
       expect(within(card).getByRole("link", { name: link })).toHaveAttribute(
         "href",
         href,
       )
+    }
+  })
+
+  test("free items show Free and their license; paid ones their certificate", async () => {
+    const { pathways } = setupAPIs()
+    renderWithProviders(<HomePageRedesign />)
+    const explore = screen.getByRole("region", {
+      name: "Free learning materials",
     })
+    await within(explore).findByRole("link", { name: pathways.video.title })
+    expect(within(explore).getAllByText("Free")).toHaveLength(2)
+    expect(within(explore).getAllByText("Open license")).toHaveLength(2)
+    expect(within(explore).getByText("Open Textbook")).toBeInTheDocument()
+
+    const earn = screen.getByRole("region", {
+      name: "Certificates and credentials",
+    })
+    await within(earn).findByRole("link", { name: pathways.earn[0].title })
+    expect(within(earn).queryByText("Free")).not.toBeInTheDocument()
   })
 
   test("AskTIM and 'Our commitment' have no destination yet", () => {
