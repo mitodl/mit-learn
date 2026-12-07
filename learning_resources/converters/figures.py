@@ -32,6 +32,8 @@ MIN_DRAWING_SIZE = 36
 # Text blocks of at most this many words near a figure are its labels
 MAX_LABEL_WORDS = 6
 LABEL_DISTANCE = 12
+# ...if level with the figure on one axis, or no wider than this (points)
+CORNER_LABEL_WIDTH = 24
 # ...unless this share of one lies inside a longer text block
 LABEL_IN_PARAGRAPH = 0.5
 # a run of the page's text with this share inside a label block is part of it
@@ -546,7 +548,11 @@ def _without_paragraph_runs(
             kept.append(label)
             continue
         own = [r for r in inside if not any(_continues(r, p) for p in paragraphs)]
-        if own:
+        if len(own) == len(inside):
+            # nothing dropped: the block's own box, a little looser than its
+            # runs, so labels near LABEL_DISTANCE still join
+            kept.append(label)
+        elif own:
             box = own[0]
             for run in own[1:]:
                 box = union(box, run)
@@ -559,8 +565,11 @@ def matching_part(box: list[float], parts: list[list[float]]) -> list[float] | N
     Return the part of a side-by-side candidate that an approximate box (one the OCR
     placed, snapped to the ink) stands for: most of the part inside the box and
     most of the box inside the part. The part is the PDF's own drawing with its
-    labels, so it is exact where the approximate box can cut a label off.
+    labels, so it is exact where the approximate box can cut a label off. A box
+    that takes in more than one part stands for all of them: it has no match.
     """
+    if sum(share_inside(part, box) >= PART_MATCH for part in parts) > 1:
+        return None
     best, best_share = None, 0.0
     for part in parts:
         share = min(
@@ -571,10 +580,24 @@ def matching_part(box: list[float], parts: list[list[float]]) -> list[float] | N
     return list(best) if best else None
 
 
+def _beside(box: list[float], label: list[float]) -> bool:
+    """
+    Whether a label lies beside, above or below a box (level with it on one
+    axis), or is no wider than a letter or two. A wider one that only meets
+    the box at a corner is a line of text that ends near it, e.g. an
+    instruction under the text column beside a figure.
+    """
+    return (
+        (label[0] < box[2] and box[0] < label[2])
+        or (label[1] < box[3] and box[1] < label[3])
+        or label[2] - label[0] <= CORNER_LABEL_WIDTH
+    )
+
+
 def _with_labels(box: list[float], labels: list[list[float]]) -> list[float]:
     """Grow a box over each label touching it (or what it has grown into)."""
     for label in labels:
-        if boxes_near(box, label, LABEL_DISTANCE):
+        if boxes_near(box, label, LABEL_DISTANCE) and _beside(box, label):
             box = union(box, label)
     return box
 

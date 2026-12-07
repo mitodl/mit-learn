@@ -645,6 +645,47 @@ def test_a_label_block_without_paragraph_lines_is_folded_in_whole(tmp_path):
     assert box[2] > 475  # out to the end of "20 in"
 
 
+def test_a_label_keeps_its_own_box(tmp_path):
+    """
+    A label block none of whose runs is a paragraph line keeps the parser's
+    box, a little looser than its runs: a label just within LABEL_DISTANCE of
+    the figure still joins it when the page has a paragraph
+    """
+    # (media box x; the crop box starts at 90) the run's top is about 14 pt
+    # below the figure, which starts at y 300; the block's is 10 pt below
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, [(400, 280, "x>a")]))
+    try:
+        page = pdf[0]
+        paragraph = ([100, 600, 285, 630], "a sentence of the problem " * 3)
+        label = ([308, 278, 330, 290], "x>a")
+        [(box, _)] = find_figure_boxes(page, [paragraph, label])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([308, 278, 410, 400], abs=1)
+
+
+@pytest.mark.parametrize(
+    ("block", "joins"),
+    [
+        # a line of text ending near the figure's corner
+        (([200, 288, 305, 296], "Complete the diagram below."), False),
+        # a letter at its corner
+        (([296, 288, 306, 296], "A"), True),
+        # a line right under it
+        (([300, 288, 400, 296], "Complete the diagram below."), True),
+    ],
+)
+def test_a_label_at_a_corner_is_only_a_letter(tmp_path, block, joins):
+    """A wide block that only meets a figure at a corner isn't its label"""
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path))
+    try:
+        [(box, _)] = find_figure_boxes(pdf[0], [block])
+    finally:
+        pdf.close()
+    figure = [310, 300, 410, 400]
+    assert (box != pytest.approx(figure, abs=1)) == joins
+
+
 def test_a_paragraph_lines_tail_is_not_a_label(tmp_path):
     """
     A paragraph line that runs on past the parser's box, its tail split into a
@@ -687,6 +728,15 @@ def test_matching_part(box, expected):
     """A box the OCR placed takes the side-by-side part it stands for"""
     parts = [[80, 100, 191, 370], [231, 240, 495, 330]]
     assert matching_part(box, parts) == expected
+
+
+def test_a_box_over_two_parts_matches_neither():
+    """
+    A box taking in a big part and a small one stands for both, even though
+    the big part fills most of it
+    """
+    parts = [[80, 100, 400, 370], [420, 100, 460, 140]]
+    assert matching_part([80, 100, 470, 370], parts) is None
 
 
 def _drawing_beside_text():
@@ -1508,14 +1558,21 @@ def test_a_lone_math_letter_is_not_inline_math(tmp_path):
     assert not math.flattened
 
 
-def test_extract_region_keeps_only_the_given_boxes(mocker):
-    """With keep, the clip shows those boxes and is white elsewhere"""
+def test_extract_region_erases_all_but_the_spared_boxes(mocker):
+    """The erase boxes are painted white, except where they overlap a spare box"""
     renderer = PDFPageRenderer(Path("test.pdf"), dpi=72)
     page = Image.new("RGB", (612, 792), "black")
     mocker.patch.object(renderer, "_get_cached_page", return_value=page)
     # the clip spans x 100-400 and PDF y 400-600 (pixel rows 192-392)
-    crop = renderer.extract_region(1, [100, 400, 400, 600], keep=[[100, 500, 200, 600]])
+    crop = renderer.extract_region(
+        1,
+        [100, 400, 400, 600],
+        erase=[[100, 400, 300, 600]],
+        spare=[[100, 500, 200, 600]],
+    )
     assert crop.size == (300, 200)
-    assert crop.getpixel((50, 50)) == (0, 0, 0)  # inside the kept box
-    assert crop.getpixel((250, 50)) == (255, 255, 255)  # beside it
-    assert crop.getpixel((50, 150)) == (255, 255, 255)  # below it
+    assert crop.getpixel((50, 50)) == (0, 0, 0)  # erased, but spared
+    assert crop.getpixel((150, 50)) == (255, 255, 255)  # erased
+    assert crop.getpixel((50, 150)) == (255, 255, 255)  # erased, below the spare
+    assert crop.getpixel((250, 50)) == (0, 0, 0)  # neither: as drawn
+    assert page.getpixel((150, 250)) == (0, 0, 0)  # the page render is untouched

@@ -811,14 +811,20 @@ class OpenDataLoaderLLMConverter:
             self.figure_output.directory.mkdir(parents=True, exist_ok=True)
         for figure in self.graphics:
             padded = _padded(figure.bounding_box)
-            # several items side by side kept as one graphic: their box spans
-            # the text between and around them, which is left out
-            keep = (
-                [_padded(part) for part in figure.parts]
+            # several items side by side kept as one graphic: their box can
+            # span a paragraph between or around them, which is left out (but
+            # not where it runs into an item, nor labels the items share)
+            erase, spare = (
+                (
+                    self._paragraphs.get(figure.page_number, []),
+                    [_padded(part) for part in figure.parts],
+                )
                 if figure.kind == GRAPHIC and figure.side_by_side
-                else None
+                else (None, None)
             )
-            image = self._page_renderer.extract_region(figure.page_number, padded, keep)
+            image = self._page_renderer.extract_region(
+                figure.page_number, padded, erase, spare
+            )
             if image is None:
                 continue
             if figure.kind == GRAPHIC and is_blank(image):

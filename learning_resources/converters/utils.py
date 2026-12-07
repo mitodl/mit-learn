@@ -21,7 +21,7 @@ import pdf2image
 import pymupdf
 from django.conf import settings
 from litellm import batch_completion
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from learning_resources.converters.figures import (
     MAX_FIGURE_PAGE_FRACTION,
@@ -1251,11 +1251,12 @@ class PDFPageRenderer:
         self,
         page_number: int,
         bbox: list[float],
-        keep: list[list[float]] | None = None,
+        erase: list[list[float]] | None = None,
+        spare: list[list[float]] | None = None,
     ) -> Image.Image | None:
         """
-        Clip a specific region on a page as an image. With keep (boxes in PDF
-        points), everything in the clip outside those boxes is painted white.
+        Clip a specific region on a page as an image. The erase boxes (PDF
+        points) are painted white, except where they overlap a spare box.
         """
         page_image = self._get_cached_page(page_number)
         page_width, page_height = page_image.size
@@ -1284,19 +1285,29 @@ class PDFPageRenderer:
             return None
 
         crop = page_image.crop((left, upper, right, lower))
-        if keep:
-            kept = Image.new(crop.mode, crop.size, "white")
-            for x1, y1, x2, y2 in keep:
-                box = (
+        if erase:
+
+            def in_crop(box: list[float]) -> tuple[int, int, int, int]:
+                x1, y1, x2, y2 = box
+                return (
                     max(0, int(x1 * self.scale) - left),
                     max(0, int(page_height - y2 * self.scale) - upper),
                     min(width, int(x2 * self.scale) - left),
                     min(height, int(page_height - y1 * self.scale) - upper),
                 )
+
+            spared = [
+                (box, crop.crop(box))
+                for box in (in_crop(b) for b in spare or [])
+                if box[2] > box[0] and box[3] > box[1]
+            ]
+            draw = ImageDraw.Draw(crop)
+            for box in (in_crop(b) for b in erase):
                 if box[2] > box[0] and box[3] > box[1]:
-                    kept.paste(crop.crop(box), box[:2])
-            crop.close()
-            crop = kept
+                    draw.rectangle((box[0], box[1], box[2] - 1, box[3] - 1), "white")
+            for box, piece in spared:
+                crop.paste(piece, box[:2])
+                piece.close()
         return crop
 
     def cleanup(self) -> None:
