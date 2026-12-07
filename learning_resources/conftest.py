@@ -163,7 +163,11 @@ def summarizer_configuration(mocker):
     mocker.patch(
         "learning_resources.content_summarizer.truncate_to_tokens", autospec=True
     )
-    mocker.patch("learning_resources.content_summarizer.get_max_tokens", autospec=True)
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens",
+        autospec=True,
+        return_value=16384,
+    )
     return ContentSummarizerConfigurationFactory.create()
 
 

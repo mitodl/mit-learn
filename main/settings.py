@@ -15,6 +15,8 @@ import datetime
 import logging
 import os
 import platform
+from importlib.util import find_spec
+from pathlib import Path
 from urllib.parse import urljoin
 
 import dj_database_url
@@ -972,6 +974,12 @@ EMBEDDINGS_EXTERNAL_FETCH_USE_WEBDRIVER = get_bool(
 WEBDRIVER_WAIT_SECONDS = get_int(name="WEBDRIVER_WAIT_SECONDS", default=10)
 LITELLM_TOKEN_ENCODING_NAME = get_string(
     name="LITELLM_TOKEN_ENCODING_NAME", default=None
+)
+# litellm 1.103+ no longer points tiktoken at its bundled encodings on import,
+# and tiktoken downloads them on first use otherwise. Found without importing it.
+os.environ.setdefault(
+    "TIKTOKEN_CACHE_DIR",
+    str(Path(find_spec("litellm").origin).parent / "litellm_core_utils" / "tokenizers"),
 )
 LITELLM_CUSTOM_PROVIDER = get_string(name="LITELLM_CUSTOM_PROVIDER", default="openai")
 LITELLM_API_BASE = get_string(name="LITELLM_API_BASE", default=None)
