@@ -270,9 +270,9 @@ describe("VideoPage", () => {
     const makeShorts = (count: number) =>
       Array.from({ length: count }, (_, i) => makeShort(`Short ${i + 1}`))
 
-    test("features the newest short, lists the next three, and grids the rest", async () => {
+    test("features the newest short, lists the next four, and grids the rest", async () => {
       const playlist = makePlaylist()
-      const shorts = makeShorts(6)
+      const shorts = makeShorts(7)
       const [pick, ...others] = shorts
       setupApis({ playlistId: playlist.id, videos: shorts, playlist })
 
@@ -281,7 +281,7 @@ describe("VideoPage", () => {
       const hrefOf = (short: (typeof shorts)[number]) =>
         videoDetailPath(short.id, playlist.id, short.url_slug)
       const featured = await screen.findByRole("region", { name: pick.title })
-      expect(within(featured).getByText("Editor’s pick")).toBeInTheDocument()
+      expect(within(featured).queryByText("Editor’s pick")).toBeNull()
       expect(
         within(featured).getByRole("heading", { level: 2, name: pick.title }),
       ).toBeInTheDocument()
@@ -289,18 +289,19 @@ describe("VideoPage", () => {
         within(featured).getByRole("link", { name: `Play ${pick.title}` }),
       ).toHaveAttribute("href", hrefOf(pick))
 
-      const alsoNew = within(featured).getByRole("heading", {
-        name: "Also new this month",
-      })
-      const listed = within(alsoNew.parentElement!).getAllByRole("link")
-      expect(listed.map((link) => link.getAttribute("href"))).toEqual(
-        others.slice(0, 3).map(hrefOf),
-      )
+      // Listed twice, as rows and (on phones, which hide the rows) as cards.
+      const [rows, phoneCards] = within(featured).getAllByRole("list")
+      for (const list of [rows, phoneCards]) {
+        const listed = within(list).getAllByRole("link")
+        expect(listed.map((link) => link.getAttribute("href"))).toEqual(
+          others.slice(0, 4).map(hrefOf),
+        )
+      }
 
       const grid = screen.getByRole("region", { name: "Videos" })
       const cards = within(grid).getAllByRole("listitem")
       expect(cards).toHaveLength(2)
-      others.slice(3).forEach((short, i) => {
+      others.slice(4).forEach((short, i) => {
         // Named by its title, then its duration.
         expect(
           within(cards[i]).getByRole("link", {
@@ -327,7 +328,7 @@ describe("VideoPage", () => {
       const playlist = makePlaylist()
       setupApis({
         playlistId: playlist.id,
-        videos: makeShorts(5),
+        videos: makeShorts(6),
         playlist,
         similarCollections: [
           factories.learningResources.videoPlaylist({
@@ -350,9 +351,9 @@ describe("VideoPage", () => {
       ).toBe(false)
     })
 
-    test("loads the featured thumbnails eagerly, the pick's first, and the grid's lazily", async () => {
+    test("loads the pick's thumbnail eagerly and first, and the rest lazily", async () => {
       const playlist = makePlaylist()
-      const shorts = makeShorts(6)
+      const shorts = makeShorts(7)
       setupApis({ playlistId: playlist.id, videos: shorts, playlist })
 
       renderWithProviders(<VideoPage playlistId={playlist.id} />)
@@ -365,21 +366,16 @@ describe("VideoPage", () => {
         ...featured.querySelectorAll("img"),
         ...grid.querySelectorAll("img"),
       ]
+      // The pick, then the four rows and their phone cards (each hidden at
+      // the other sizes, so lazy keeps the hidden ones from loading) and the
+      // grid's two.
       expect(images.map((img) => img.getAttribute("loading"))).toEqual([
         "eager",
-        "eager",
-        "eager",
-        "eager",
-        "lazy",
-        "lazy",
+        ...Array(10).fill("lazy"),
       ])
       expect(images.map((img) => img.getAttribute("fetchpriority"))).toEqual([
         "high",
-        null,
-        null,
-        null,
-        null,
-        null,
+        ...Array(10).fill(null),
       ])
     })
 
@@ -439,9 +435,9 @@ describe("VideoPage", () => {
       const grid = await screen.findByRole("region", { name: "Videos" })
       await user.click(screen.getByRole("button", { name: /Load more videos/ }))
       await within(grid).findByText(regular.title)
-      // All but the four featured above it.
+      // All but the five featured above it.
       expect(within(grid).getAllByRole("listitem")).toHaveLength(
-        VIDEOS_PAGE_SIZE + 1 - 4,
+        VIDEOS_PAGE_SIZE + 1 - 5,
       )
     })
   })

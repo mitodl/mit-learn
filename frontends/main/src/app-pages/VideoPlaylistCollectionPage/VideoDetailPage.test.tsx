@@ -2,7 +2,7 @@ import React from "react"
 import user from "@testing-library/user-event"
 import { setMockResponse, urls, factories } from "api/test-utils"
 import { absoluteUrl, videoDetailPath } from "@/common/urls"
-import { renderWithProviders, screen, within } from "@/test-utils"
+import { renderWithProviders, screen, waitFor, within } from "@/test-utils"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
 import VideoDetailPage from "./VideoDetailPage"
@@ -129,21 +129,22 @@ describe("VideoDetailPage", () => {
     )
   })
 
-  test("'more from this playlist' shows shorts as a grid of four cards", async () => {
+  test("'more from this playlist' shows shorts as a grid of eight cards", async () => {
     const makeShort = () =>
       makeVideo({ resource_category: VIDEO_SHORT_CATEGORY })
-    const [current, ...siblings] = Array.from({ length: 6 }, makeShort)
+    const [current, ...siblings] = Array.from({ length: 10 }, makeShort)
     renderPage({
       video: current,
       playlistId: 99,
       playlistItems: [current, ...siblings],
     })
 
-    const shown = siblings.slice(0, 4)
+    // Eight for phones; CSS shows the first four on wider screens.
+    const shown = siblings.slice(0, 8)
     await screen.findByText(shown[0].title)
     const section = document.getElementById("more-from-playlist")!
     const cards = within(section).getAllByRole("listitem")
-    expect(cards).toHaveLength(4)
+    expect(cards).toHaveLength(8)
     cards.forEach((card, i) => {
       expect(
         within(card).getByRole("link", {
@@ -162,12 +163,50 @@ describe("VideoDetailPage", () => {
     expect(
       within(section).queryByRole("link", { name: /^Open video / }),
     ).not.toBeInTheDocument()
-    // 6 videos: the current one and four cards leave one unseen.
+    // 10 videos: the current one and eight cards leave one unseen.
     within(section).getByRole("link", { name: /^View all videos in / })
     // The short is the page's only column beside its player.
     expect(
       screen.queryByRole("region", { name: /^Up next/ }),
     ).not.toBeInTheDocument()
+  })
+
+  test.each([
+    { total: 5, viewAll: false },
+    { total: 6, viewAll: true },
+  ])(
+    "'more from this playlist' links to the rest of $total shorts: $viewAll",
+    async ({ total, viewAll }) => {
+      const makeShort = () =>
+        makeVideo({ resource_category: VIDEO_SHORT_CATEGORY })
+      const [current, ...siblings] = Array.from({ length: total }, makeShort)
+      renderPage({
+        video: current,
+        playlistId: 99,
+        playlistItems: [current, ...siblings],
+      })
+
+      await screen.findByText(siblings[0].title)
+      const section = document.getElementById("more-from-playlist")!
+      // Phones show every other short, but wider screens show only four.
+      expect(within(section).getAllByRole("listitem")).toHaveLength(total - 1)
+      expect(
+        within(section).queryByRole("link", { name: /^View all videos in / }),
+      ).toEqual(viewAll ? expect.anything() : null)
+    },
+  )
+
+  test("'more from this playlist' is empty for a playlist of one short", async () => {
+    const short = makeVideo({ resource_category: VIDEO_SHORT_CATEGORY })
+    renderPage({ video: short, playlistId: 99, playlistItems: [short] })
+
+    await screen.findByRole("heading", { level: 1, name: short.title })
+    // Nothing in it, so no phone rule above an empty space either.
+    await waitFor(() =>
+      expect(
+        document.getElementById("more-from-playlist"),
+      ).toBeEmptyDOMElement(),
+    )
   })
 
   test("'more from this playlist' keeps rows when the current video is the playlist's only regular one", async () => {
