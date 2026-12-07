@@ -4,6 +4,7 @@ import type { ResourceCarouselProps } from "./ResourceCarousel"
 import {
   act,
   expectLastProps,
+  fireEvent,
   renderWithProviders,
   screen,
   user,
@@ -65,6 +66,23 @@ describe("ResourceCarousel", () => {
     return { resources, resolve, searchResponse }
   }
 
+  const TWO_TABS: ResourceCarouselProps["config"] = [
+    {
+      label: "Resources",
+      data: { type: "resources", params: {} },
+      size: "small",
+    },
+    {
+      label: "Search",
+      data: { type: "lr_search", params: {} },
+      size: "small",
+    },
+  ]
+  const searchRequested = () =>
+    makeRequest.mock.calls.some(([args]) =>
+      args.url.includes(urls.search.resources()),
+    )
+
   it("Shows loading state then renders results from the correct endpoint with expected props", async () => {
     const config: ResourceCarouselProps["config"] = [
       {
@@ -105,12 +123,81 @@ describe("ResourceCarousel", () => {
     await screen.findByText(resources.list.results[1].title)
     await screen.findByText(resources.list.results[2].title)
     expectLastProps(jest.mocked(ResourceCardView), { size: "small" })
+    expect(searchRequested()).toBe(false)
 
-    await user.click(tabs[1])
+    // fireEvent, not user.click: user.click hovers and focuses the tab before
+    // clicking, and either one prefetches it, so the tab would load without
+    // exercising selection. `skipHover` doesn't help; the focus still happens.
+    fireEvent.click(tabs[1])
     await screen.findByText(resources.search.results[0].title)
     await screen.findByText(resources.search.results[1].title)
     await screen.findByText(resources.search.results[2].title)
     expectLastProps(jest.mocked(ResourceCardView), { size: "small" })
+  })
+
+  it("Keeps the selected tab's button when its data comes back empty", async () => {
+    const { resources } = setupApis()
+    setMockResponse.get(expect.stringContaining(urls.search.resources()), {
+      ...resources.search,
+      count: 0,
+      results: [],
+    })
+    const { queryClient } = renderWithProviders(
+      <ResourceCarousel title="My Carousel" config={TWO_TABS} />,
+    )
+
+    await screen.findByText(resources.list.results[0].title)
+    fireEvent.click(screen.getByRole("tab", { name: "Search" }))
+    await waitFor(() => expect(searchRequested()).toBe(true))
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(screen.getByRole("tab", { name: "Search" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+  })
+
+  it("Keeps the other tabs when the first tab's request fails", async () => {
+    allowConsoleErrors()
+    const { resources } = setupApis()
+    setMockResponse.get(
+      expect.stringContaining(urls.learningResources.list()),
+      {},
+      { code: 500 },
+    )
+    const { queryClient } = renderWithProviders(
+      <ResourceCarousel title="My Carousel" config={TWO_TABS} />,
+    )
+
+    await waitFor(() =>
+      expect(
+        jest
+          .mocked(makeRequest)
+          .mock.calls.some(([args]) =>
+            args.url.includes(urls.learningResources.list()),
+          ),
+      ).toBe(true),
+    )
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    fireEvent.click(screen.getByRole("tab", { name: "Search" }))
+    await screen.findByText(resources.search.results[0].title)
+  })
+
+  it.each([
+    { event: "hover", interact: (tab: HTMLElement) => user.hover(tab) },
+    { event: "focus", interact: (tab: HTMLElement) => act(() => tab.focus()) },
+  ])("Prefetches an unselected tab's data on $event", async ({ interact }) => {
+    const { resources } = setupApis()
+    renderWithProviders(
+      <ResourceCarousel title="My Carousel" config={TWO_TABS} />,
+    )
+
+    await screen.findByText(resources.list.results[0].title)
+    const tabs = screen.getAllByRole("tab")
+    expect(searchRequested()).toBe(false)
+
+    await interact(tabs[1])
+    await waitFor(() => expect(searchRequested()).toBe(true))
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
   })
 
   it.each([{ isLoading: true }, { isLoading: false }])(

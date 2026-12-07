@@ -312,6 +312,13 @@ if (
                 "schedule": crontab(minute=30, hour=14),
                 "kwargs": {"full_refresh": True},
             },
+            # Writes Canvas courses with their files. The platform reads the
+            # day's exports at 05:05 UTC and builds the views after 06:00.
+            "warehouse-sync-canvas-content-files-every-1-days": {
+                "task": "learning_resources.tasks.SyncCanvasContentFilesTask",
+                "schedule": crontab(minute=0, hour=15),
+                "kwargs": {"full_refresh": True},
+            },
             # The data platform loads the feeds once a day at 04:50 UTC and
             # rebuilds the feed views after 06:00; the legacy pipelines poll
             # every 3 hours. The warehouse_views_rebuilt webhook queues these

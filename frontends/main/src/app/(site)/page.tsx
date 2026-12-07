@@ -37,52 +37,6 @@ const Page: React.FC<AppPageProps<"/">> = async () => {
         ...FEATURED_COMMON_PARAMS,
       }),
     ),
-    // Featured Courses carousel "Free"
-    queryClient.prefetchQuery(
-      learningResourceQueries.featured({
-        ...FEATURED_COMMON_PARAMS,
-        free: true,
-      }),
-    ),
-    // Featured Courses carousel "With Certificate"
-    queryClient.prefetchQuery(
-      learningResourceQueries.featured({
-        ...FEATURED_COMMON_PARAMS,
-        certification: true,
-        professional: false,
-      }),
-    ),
-    // Featured Courses carousel "Professional & Executive Learning"
-    queryClient.prefetchQuery(
-      learningResourceQueries.featured({
-        ...FEATURED_COMMON_PARAMS,
-        professional: true,
-      }),
-    ),
-    // Media carousel "All"
-    queryClient.prefetchQuery(
-      learningResourceQueries.list({
-        resource_type: ["video", "podcast_episode"],
-        limit: 12,
-        sortby: "new",
-      }),
-    ),
-    // Media carousel "Videos"
-    queryClient.prefetchQuery(
-      learningResourceQueries.list({
-        resource_type: ["video"],
-        limit: 12,
-        sortby: "new",
-      }),
-    ),
-    // Media carousel "Podcasts"
-    queryClient.prefetchQuery(
-      learningResourceQueries.list({
-        resource_type: ["podcast_episode"],
-        limit: 12,
-        sortby: "new",
-      }),
-    ),
     // Browse by Topic
     queryClient.prefetchQuery(topicQueries.list({ is_toplevel: true })),
 

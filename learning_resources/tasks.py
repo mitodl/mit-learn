@@ -38,6 +38,7 @@ from learning_resources.etl import (
     podcast,
     shadow,
     warehouse_content_files,
+    warehouse_guards,
     warehouse_media,
     warehouse_mitxonline,
     warehouse_ocw,
@@ -67,6 +68,7 @@ from learning_resources.etl.ownership import (
     CONTENT_FILE,
     TRANSCRIPT,
     Pipeline,
+    get_owner,
     is_shadow_run,
     may_write,
     writing_as,
@@ -912,7 +914,9 @@ def ingest_edx_run_archive(
     )
 
 
-def unpublish_removed_canvas_courses(course_folders: list[str]) -> int:
+def unpublish_removed_canvas_courses(
+    course_folders: list[str], *, allow_mass_unpublish: bool = True
+) -> int:
     """
     Unpublish and delete canvas courses that no longer have an archive in S3.
 
@@ -924,25 +928,38 @@ def unpublish_removed_canvas_courses(course_folders: list[str]) -> int:
 
     Args:
         course_folders (list of str): folders of every archive currently in S3
+        allow_mass_unpublish (bool): False refuses a sweep that would take more
+            than warehouse_guards.MAX_UNPUBLISH_SHARE of the live courses, as
+            the warehouse syncs do. The S3 sweep doesn't apply it.
 
     Returns:
         int: the number of stale courses deleted
+
+    Raises:
+        ExtractException: the sweep would take too many live courses
     """
     if not course_folders:
         log.error("No canvas archives listed, skipping stale course cleanup")
         return 0
 
     current_folders = set(course_folders)
+    # a course swept or orphaned earlier is neither, and is left alone
+    live = LearningResource.objects.filter(
+        Q(published=True) | Q(test_mode=True), etl_source=ETLSource.canvas.name
+    )
     stale_ids = [
         resource_id
-        for resource_id, readable_id in LearningResource.objects.filter(
-            etl_source=ETLSource.canvas.name
-        ).values_list("id", "readable_id")
+        for resource_id, readable_id in live.values_list("id", "readable_id")
         if readable_id.split("-", 1)[0] not in current_folders
     ]
     if not stale_ids:
         log.info("No stale canvas courses to delete")
         return 0
+
+    if not allow_mass_unpublish:
+        warehouse_guards.refuse_unpublish_share(
+            "canvas courses", live.count(), len(stale_ids)
+        )
 
     stale_courses = LearningResource.objects.filter(id__in=stale_ids)
     stale_courses.update(test_mode=False, published=False)
@@ -1143,6 +1160,24 @@ def marketing_page_for_resources(resource_ids):
         generate_embeddings.delay(content_file_ids, CONTENT_FILE_TYPE, overwrite=True)
 
 
+def cleanup_content_file_etl_sources() -> list[str]:
+    """
+    Return the sources whose unpublished content files cleanup reaps.
+
+    Canvas only while the warehouse owns both its pairs. The legacy
+    run_for_canvas_archive reloads a run whose files are all unpublished, so
+    reaping them under the legacy ETL would leave that run empty until its
+    archive changes.
+    """
+    canvas = ETLSource.canvas.name
+    if all(
+        get_owner(canvas, resource_type) == Pipeline.WAREHOUSE
+        for resource_type in warehouse_content_files.WRITES[canvas]
+    ):
+        return [*RESOURCE_FILE_ETL_SOURCES, canvas]
+    return RESOURCE_FILE_ETL_SOURCES
+
+
 @app.task(
     autoretry_for=(RetryError,),
     retry_backoff=True,
@@ -1154,11 +1189,12 @@ def cleanup_deleted_content_files():
     (published=False) for longer than settings.CONTENT_FILE_RETENTION_DAYS.
 
     Scoped to ETL sources whose contentfiles are managed by the soft-delete
-    flow (RESOURCE_FILE_ETL_SOURCES) so that contentfiles owned by other
+    flow (cleanup_content_file_etl_sources) so that contentfiles owned by other
     sources are not affected.
     """
     from learning_resources_search.tasks import wrap_retry_exception
 
+    etl_sources = cleanup_content_file_etl_sources()
     try:
         with wrap_retry_exception(*CLEANUP_RETRY_EXCEPTIONS):
             cutoff = now_in_utc() - datetime_module.timedelta(
@@ -1174,7 +1210,7 @@ def cleanup_deleted_content_files():
                     ContentFile.objects.filter(
                         published=False,
                         updated_on__lt=cutoff,
-                        run__learning_resource__etl_source__in=RESOURCE_FILE_ETL_SOURCES,
+                        run__learning_resource__etl_source__in=etl_sources,
                         id__gt=last_id,
                     )
                     .order_by("id")
@@ -1195,7 +1231,7 @@ def cleanup_deleted_content_files():
                     id__in=chunk,
                     published=False,
                     updated_on__lt=cutoff,
-                    run__learning_resource__etl_source__in=RESOURCE_FILE_ETL_SOURCES,
+                    run__learning_resource__etl_source__in=etl_sources,
                 ).delete()
                 total_deleted += per_model.get(content_file_label, 0)
     except (RetryError, Ignore):
@@ -2108,48 +2144,11 @@ class SyncOCWCoursesTask(BaseWarehouseETLTask):
 SyncOCWCoursesTask = app.register_task(SyncOCWCoursesTask())
 
 
-# The warehouse syncs, each with the views whose rebuild reruns it, in the order a
-# batch naming several queues them: programs look their courses up, so a
-# source's programs follow its courses. A program's course view reruns it too:
-# the xPRO programs sync drops a course Learn doesn't have yet, so a course
-# rebuild reruns it to add the course, and the MITx Online one reads that view.
-WAREHOUSE_VIEW_SYNCS = (
-    (SyncOCWCoursesTask, {"integrations__learn__ocw_courses"}),
-    (
-        SyncXproCoursesTask,
-        {"integrations__learn__xpro_courses", "integrations__learn__xpro_runs"},
-    ),
-    (
-        SyncXproProgramsTask,
-        {"integrations__learn__xpro_programs", "integrations__learn__xpro_courses"},
-    ),
-    (
-        SyncMITxOnlineCoursesTask,
-        {
-            "integrations__learn__mitxonline_courses",
-            "integrations__learn__mitxonline_runs",
-        },
-    ),
-    (
-        SyncMITxOnlineProgramsTask,
-        {
-            "integrations__learn__mitxonline_programs",
-            "integrations__learn__mitxonline_program_children",
-            "integrations__learn__mitxonline_courses",
-        },
-    ),
-    # One sync per feed, each reading its own rows of the feed view
-    (SyncMediumMITNewsTask, {news_warehouse.NEWS_VIEW}),
-    (SyncMITPENewsTask, {news_warehouse.NEWS_VIEW}),
-    (SyncOLEventsTask, {news_warehouse.EVENTS_VIEW}),
-    (SyncMITPEEventsTask, {news_warehouse.EVENTS_VIEW}),
-)
-
-
 def queue_warehouse_syncs(view_names):
     """
-    Queue a full run of each catalog sync that one of the named views reruns
-    (see WAREHOUSE_VIEW_SYNCS).
+    Queue a full run of each warehouse sync that one of the named views reruns
+    (see WAREHOUSE_VIEW_SYNCS): the catalog syncs, and the Canvas content-file
+    sync, which loads only the runs whose fingerprint changed.
 
     A source's syncs are chained in WAREHOUSE_VIEW_SYNCS order, and the sources
     run side by side. Each sync checks ownership when it runs, so this queues
@@ -2205,7 +2204,9 @@ def load_warehouse_content_files(  # noqa: PLR0913
     """
     Load one run's content files from the warehouse, and an Open edX run's
     units. A failed read of the units keeps the run's units, as the archive
-    ETL does when it can't build them, and doesn't hold up the files.
+    ETL does when it can't build them, and doesn't hold up the files. A Canvas
+    run's course is written from its row first, as the archive ETL writes it
+    from the archive, so a course Learn doesn't have yet loads too.
 
     Args:
         etl_source (str): the run's source
@@ -2224,10 +2225,12 @@ def load_warehouse_content_files(  # noqa: PLR0913
     """
     with writing_as(Pipeline.WAREHOUSE):
         # ownership can change between the sync that queued this and now
-        if not may_write(etl_source, CONTENT_FILE):
+        if not may_write(etl_source, warehouse_content_files.WRITES[etl_source]):
             return 0
+        course_view = warehouse_content_files.COURSE_VIEWS.get(etl_source)
         run = warehouse_content_files.loadable_run(etl_source, run_id)
-        if run is None:
+        # a source that writes its course with the files can load a new one
+        if run is None and course_view is None:
             log.info("No run to load %s content files for: %s", etl_source, run_id)
             return 0
         run_scope = {
@@ -2238,6 +2241,17 @@ def load_warehouse_content_files(  # noqa: PLR0913
         def load():
             conn = connect_to_warehouse()
             try:
+                course_rows = (
+                    list(
+                        iter_rows(
+                            conn,
+                            BaseWarehouseETLTask.qualified_name(course_view),
+                            where={"run_id": run_id},
+                        )
+                    )
+                    if course_view is not None
+                    else None
+                )
                 rows = list(
                     iter_rows(
                         conn,
@@ -2267,8 +2281,14 @@ def load_warehouse_content_files(  # noqa: PLR0913
                         units_unread = True
             finally:
                 conn.close()
+            target = run
+            if course_rows is not None:
+                if not course_rows:
+                    log.info("No course in %s for run %s", course_view, run_id)
+                    return 0
+                target = warehouse_content_files.load_canvas_course(course_rows[0])
             return warehouse_content_files.load_run(
-                run,
+                target,
                 rows,
                 expected_count=expected_count,
                 allow_mass_unpublish=allow_mass_unpublish is True,
@@ -2382,3 +2402,121 @@ class SyncXproContentFilesTask(SyncContentFilesTask):
 
 
 SyncXproContentFilesTask = app.register_task(SyncXproContentFilesTask())
+
+
+class SyncCanvasContentFilesTask(SyncContentFilesTask):
+    """
+    Replaces sync_canvas_courses and the ingest_canvas_course loads it queues
+    once ETLSourceOwnership names the warehouse for canvas course and
+    content_file. Those write a course and its files from one archive, so this
+    writes every course in integrations__learn__canvas_courses first, then
+    unpublishes the Canvas courses the view no longer lists, and then queues
+    the loads of the changed runs' files. Tutor problem files aren't written.
+    """
+
+    name = "learning_resources.tasks.SyncCanvasContentFilesTask"
+    table_name = warehouse_content_files.CANVAS_VIEW
+    writes = (
+        ETLSource.canvas.name,
+        warehouse_content_files.WRITES[ETLSource.canvas.name],
+    )
+
+    def fetch_and_upsert(
+        self,
+        conn,
+        *,
+        since=None,
+        allow_mass_unpublish: bool = False,
+    ) -> int:
+        """
+        Write the courses, sweep the removed ones, then queue changed runs.
+
+        An incremental run (``since`` set) writes only the courses changed
+        since then, and sweeps nothing, since its read isn't every course.
+        """
+        if is_shadow_run():
+            # content_file can't be shadowed, so this is canvas/course shadowed
+            # beside an owned canvas/content_file. The course writes below and
+            # the loads it queues aren't batch loads a shadow can roll back.
+            log.warning(
+                "Canvas can't be shadowed: flip canvas/course and "
+                "canvas/content_file to the warehouse together"
+            )
+            return 0
+        courses = list(
+            iter_rows(
+                conn,
+                self.qualified_name(warehouse_content_files.CANVAS_COURSES_VIEW),
+                since=since,
+            )
+        )
+        if since is None:
+            warehouse_guards.refuse_empty(
+                **{warehouse_content_files.CANVAS_COURSES_VIEW: courses}
+            )
+        for row in courses:
+            # one bad row loses that course, as one bad archive did
+            try:
+                with transaction.atomic():
+                    warehouse_content_files.load_canvas_course(row)
+            except Exception:
+                log.exception("Canvas course %s not written", row["run_id"])
+        if since is None:
+            unpublish_removed_canvas_courses(
+                [row["course_id"] for row in courses],
+                allow_mass_unpublish=allow_mass_unpublish,
+            )
+        return super().fetch_and_upsert(
+            conn, since=since, allow_mass_unpublish=allow_mass_unpublish
+        )
+
+
+SyncCanvasContentFilesTask = app.register_task(SyncCanvasContentFilesTask())
+
+
+# The warehouse syncs, each with the views whose rebuild reruns it, in the order a
+# batch naming several queues them: programs look their courses up, so a
+# source's programs follow its courses. A program's course view reruns it too:
+# the xPRO programs sync drops a course Learn doesn't have yet, so a course
+# rebuild reruns it to add the course, and the MITx Online one reads that view.
+WAREHOUSE_VIEW_SYNCS = (
+    (SyncOCWCoursesTask, {"integrations__learn__ocw_courses"}),
+    (
+        SyncXproCoursesTask,
+        {"integrations__learn__xpro_courses", "integrations__learn__xpro_runs"},
+    ),
+    (
+        SyncXproProgramsTask,
+        {"integrations__learn__xpro_programs", "integrations__learn__xpro_courses"},
+    ),
+    (
+        SyncMITxOnlineCoursesTask,
+        {
+            "integrations__learn__mitxonline_courses",
+            "integrations__learn__mitxonline_runs",
+        },
+    ),
+    (
+        SyncMITxOnlineProgramsTask,
+        {
+            "integrations__learn__mitxonline_programs",
+            "integrations__learn__mitxonline_program_children",
+            "integrations__learn__mitxonline_courses",
+        },
+    ),
+    # Canvas content files have no per-run sender: the platform's Canvas export
+    # webhook fires before the export reaches the warehouse, so a rebuild of the
+    # views is the signal (ol-data-platform contentfile_scoped_pull_contract.md)
+    (
+        SyncCanvasContentFilesTask,
+        {
+            warehouse_content_files.CANVAS_COURSES_VIEW,
+            warehouse_content_files.CANVAS_VIEW,
+        },
+    ),
+    # One sync per feed, each reading its own rows of the feed view
+    (SyncMediumMITNewsTask, {news_warehouse.NEWS_VIEW}),
+    (SyncMITPENewsTask, {news_warehouse.NEWS_VIEW}),
+    (SyncOLEventsTask, {news_warehouse.EVENTS_VIEW}),
+    (SyncMITPEEventsTask, {news_warehouse.EVENTS_VIEW}),
+)

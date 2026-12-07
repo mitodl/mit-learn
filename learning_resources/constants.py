@@ -460,3 +460,9 @@ CREDENTIAL_METADATA_RESOURCE_TYPES = (
     LearningResourceType.course.name,
     LearningResourceType.program.name,
 )
+
+# Course assessments: edX problem blocks and Canvas quiz QTI. A Canvas file's
+# key is its source path minus ".xml" (outside static/), see
+# learning_resources.etl.olx.get_edx_module_id.
+EDX_PROBLEM_MARKER = "+type@problem+"
+QTI_SUFFIXES = ("+block@assessment_qti", "assessment_qti.xml")

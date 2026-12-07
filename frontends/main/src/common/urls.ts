@@ -122,21 +122,28 @@ export const contractAnalyticsView = (orgSlug: string, contractSlug: string) =>
 export const CONTRACT_LEARNERS_VIEW =
   "/organization/[orgSlug]/contract/[contractSlug]/learners"
 /**
- * The learner directory's Status filter values. `passed` covers both `passed`
- * and `certified` (see `STATUS_FILTER_COMPLETION_STATUS`), which is why the
- * URL param is `status` rather than the API's `completion_status`.
+ * The learner directory's Overall status views, which are also the dashboard's Learner
+ * progress tiles. Each reads a learner across every course, so it is the API's
+ * `completion_status` value as is.
  */
-export const CONTRACT_LEARNERS_STATUSES = [
+export const CONTRACT_LEARNERS_VIEWS = [
   "not_enrolled_in_any",
-  "not_started",
-  "in_progress",
-  "passed",
+  "completed_in_all",
+  "inactive_in_all",
 ] as const
-export type ContractLearnersStatus = (typeof CONTRACT_LEARNERS_STATUSES)[number]
-/** The Learners page's own Status values: the dashboard's, plus `not_enrolled`, which has no tile. */
+export type ContractLearnersView = (typeof CONTRACT_LEARNERS_VIEWS)[number]
+/**
+ * The learner directory's Status filter values, each judged per course.
+ * `passed` covers both `passed` and `certified` (see
+ * `STATUS_FILTER_COMPLETION_STATUS`), which is why the URL param is `status`
+ * rather than the API's `completion_status`.
+ */
 export const LEARNERS_PAGE_STATUSES = [
   "not_enrolled",
-  ...CONTRACT_LEARNERS_STATUSES,
+  "not_started",
+  "in_progress",
+  "in_progress_inactive",
+  "passed",
 ] as const
 export type LearnersPageStatus = (typeof LEARNERS_PAGE_STATUSES)[number]
 
@@ -153,9 +160,9 @@ export const STATUS_FILTER_COMPLETION_STATUS: Record<
   LearnerStatusFilter[]
 > = {
   not_enrolled: ["not_enrolled"],
-  not_enrolled_in_any: ["not_enrolled_in_any"],
   not_started: ["not_started"],
   in_progress: ["in_progress"],
+  in_progress_inactive: ["in_progress_inactive"],
   passed: ["passed", "certified"],
 }
 
@@ -172,21 +179,16 @@ export const SHARED_COMPLETION_STATUSES: CompletionStatusFilter[] = [
   "certified",
 ]
 
-/** The `completion_status` filter for a Status option, or for all learners who shared their progress. */
-export const completionStatusFilter = (status?: ContractLearnersStatus) =>
-  status ? STATUS_FILTER_COMPLETION_STATUS[status] : SHARED_COMPLETION_STATUSES
+/** The `completion_status` filter for an Overall status view, or for all learners who shared their progress. */
+export const completionStatusFilter = (
+  view?: ContractLearnersView,
+): LearnerStatusFilter[] => (view ? [view] : SHARED_COMPLETION_STATUSES)
 
 /** The `modules` value that selects every module on the Learners page. */
 export const ALL_MODULES = "all"
 
 export type ContractLearnersFilters = {
-  /**
-   * Also selects every module: on a contract with more than one, the page
-   * ignores `status` unless a module is selected, and `not_enrolled_in_any`
-   * unless every module is. On a one-module contract, it opens `not_enrolled`.
-   */
-  status?: ContractLearnersStatus
-  needsAttention?: boolean
+  show?: ContractLearnersView
   page?: number
 }
 export const contractLearnersView = (
@@ -196,11 +198,7 @@ export const contractLearnersView = (
 ) => {
   const path = generatePath(CONTRACT_LEARNERS_VIEW, { orgSlug, contractSlug })
   const params = new URLSearchParams()
-  if (filters.status) {
-    params.set("modules", ALL_MODULES)
-    params.set("status", filters.status)
-  }
-  if (filters.needsAttention) params.set("needs_attention", "true")
+  if (filters.show) params.set("show", filters.show)
   if (filters.page && filters.page > 1) params.set("page", String(filters.page))
   const search = params.toString()
   return search ? `${path}?${search}` : path
