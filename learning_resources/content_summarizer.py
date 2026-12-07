@@ -37,11 +37,19 @@ SUMMARY_OUTPUT_RESERVE = 1000
 FLASHCARDS_OUTPUT_RESERVE = 2048
 
 # gpt-6-luna sometimes summarized an English transcript in another language
-# (Spanish, Chinese) when only asked for "the same language as the transcript"
+# (Spanish, Chinese) when only asked for "the same language as the transcript".
+# gpt-4o-mini sometimes returned the transcript itself, copied or translated,
+# unless told to reply with the summary only. The format is what gpt-4o-mini
+# wrote unprompted; the language rule comes last because gpt-4o-mini follows
+# it less often when the format instruction comes after it.
 SUMMARY_PROMPT = (
-    "Summarize the key points from this video. CRITICAL: write the summary in"
-    " the language the transcript is written in (for example, English for an"
-    " English transcript). Do not translate it. Transcript:{content}"
+    "Summarize the key points from this video. Reply with the summary only,"
+    " never the transcript itself. Format it as a one-sentence introduction"
+    " followed by a numbered list of the key points, each starting with a"
+    " short bold heading. CRITICAL: write all of it, headings included, in the"
+    " language the transcript is written in (for example, English for an"
+    " English transcript); do not write it in any other language."
+    " Transcript:{content}"
 )
 
 
