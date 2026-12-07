@@ -1,6 +1,35 @@
 Release Notes
 =============
 
+Version 0.89.4
+--------------
+
+- Reduce layout shift from the resource drawer and search AI Overview (#4441)
+- Match the shorts playlist and short pages to their designs (#4422)
+- Find options by text in the ContractLearnersPage 52-course menu tests (#4439)
+- Show Not enrolled, Completed and Inactive across all courses (#4434)
+- Open external links in CMS HTML in a new tab (#4400)
+- feat: add a sitemap index of OCW course sitemaps (#4387)
+- Pull Canvas courses and content files from the warehouse (#4416)
+- Keep course assessments out of vector search and summaries (#4408)
+- Remove unused and rarely-used prefetches on Learn homepage (#4431)
+- Export Node heap, off-heap and GC metrics from the Next.js server (#4424)
+- Add a command to backfill global_id from scim_external_id (#4340)
+- chore(deps): mitol-django-scim 2026.10.30 -> 2026.11.13 (#4331)
+- Upgrade isomorphic-dompurify to stop the SSR heap leak (#4428)
+- Fix screen reader announcements in the Learners page Courses filter (#4418)
+- fix: return 400 for a bad collection_name or group_by on content file search (#4390)
+- fix: return DRF error responses from Qdrant views instead of 500s (#4378)
+- docs: RFC 0007 — security headers for learn.mit.edu and the Learn API (#4157)
+- Admin Learning Resource embedding context viewer (#4421)
+- Add Optibot configuration (#4426)
+- Hide the seat count on uncapped contracts' Seat utilization stat (#4419)
+- Integrate Rustfs for S3 like storage support (#4407)
+- fix: build the profile name from SCIM name parts when fullName is missing (#4411)
+- fix: show saved certificate and education answers on the profile page (#4412)
+- fix: render Vietnamese names in certificate PDFs (#4414)
+- Evaluate PostHog feature flags on the Next.js server (#4350)
+
 Version 0.89.3
 --------------
 
