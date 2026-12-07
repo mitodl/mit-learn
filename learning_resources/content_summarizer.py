@@ -26,6 +26,37 @@ logger = logging.getLogger(__name__)
 # drop unsupported model params
 litellm.drop_params = True
 
+# Output token caps, lowered to the model's output limit (litellm's
+# get_max_tokens). Reasoning models spend part of the cap on reasoning before
+# writing anything, so a cap near the visible length can leave nothing.
+SUMMARY_MAX_OUTPUT_TOKENS = 4000
+FLASHCARDS_MAX_OUTPUT_TOKENS = 8192
+# Tokens held back from the input budget for the answer. Kept apart from the
+# caps so raising a cap doesn't shorten the transcript a model is sent.
+SUMMARY_OUTPUT_RESERVE = 1000
+FLASHCARDS_OUTPUT_RESERVE = 2048
+
+# gpt-6-luna sometimes summarized an English transcript in another language
+# (Spanish, Chinese) when only asked for "the same language as the transcript".
+# gpt-4o-mini sometimes returned the transcript itself, copied or translated,
+# unless told to reply with the summary only. The format is what gpt-4o-mini
+# wrote unprompted; the language rule comes last because gpt-4o-mini follows
+# it less often when the format instruction comes after it.
+SUMMARY_PROMPT = (
+    "Summarize the key points from this video. Reply with the summary only,"
+    " never the transcript itself. Format it as a one-sentence introduction"
+    " followed by a numbered list of the key points, each starting with a"
+    " short bold heading. CRITICAL: write all of it, headings included, in the"
+    " language the transcript is written in (for example, English for an"
+    " English transcript); do not write it in any other language."
+    " Transcript:{content}"
+)
+
+
+def _was_cut_off(message) -> bool:
+    """Return True if the model stopped at its output token cap"""
+    return message.response_metadata.get("finish_reason") == "length"
+
 
 class Flashcard(TypedDict):
     """Flashcard structure model"""
@@ -251,20 +282,28 @@ class ContentSummarizer:
             - str: Generated summary
         """
         try:
-            max_output_tokens = 1000
-            max_input_tokens = get_max_tokens(llm_model)
+            model_max_tokens = get_max_tokens(llm_model)
             summarizer_message = truncate_to_tokens(
-                f"Summarize the key points from this video. Transcript:{content}",
-                max_input_tokens - max_output_tokens,
+                SUMMARY_PROMPT.format(content=content),
+                model_max_tokens - SUMMARY_OUTPUT_RESERVE,
                 llm_model,
             )
             llm = self._get_llm(
-                model=llm_model, temperature=0.3, max_tokens=max_output_tokens
+                model=llm_model,
+                temperature=0.3,
+                max_tokens=min(SUMMARY_MAX_OUTPUT_TOKENS, model_max_tokens),
             )
             response = llm.invoke(summarizer_message)
             logger.debug("Generating Summary using model: %s", llm)
-            generated_summary = response.content
+            generated_summary = sanitize_llm_text(response.content or "")
             logger.debug("Generated summary: %s", generated_summary)
+            if _was_cut_off(response):
+                # e.g. a reasoning model that spent most of the cap reasoning
+                msg = "The summary was cut off at the output token cap"
+                raise ValueError(msg)  # noqa: TRY301
+            if not generated_summary.strip():
+                msg = "The model returned an empty summary"
+                raise ValueError(msg)  # noqa: TRY301
 
         except Exception as exc:
             # We do not want to raise the exception as is, we will log the exception and
@@ -276,7 +315,7 @@ class ContentSummarizer:
             raise SummaryGenerationError(exc) from exc
 
         else:
-            return sanitize_llm_text(generated_summary)
+            return generated_summary
 
     def _generate_flashcards(
         self, content: str, llm_model: str
@@ -289,28 +328,41 @@ class ContentSummarizer:
             - list[dict[str, str]]: List of flashcards
         """
         try:
-            max_output_tokens = 2048
-            max_input_tokens = get_max_tokens(llm_model)
+            model_max_tokens = get_max_tokens(llm_model)
             llm = self._get_llm(
-                model=llm_model, temperature=1, max_tokens=max_output_tokens
+                model=llm_model,
+                temperature=1,
+                max_tokens=min(FLASHCARDS_MAX_OUTPUT_TOKENS, model_max_tokens),
             )
             logger.debug("Generating flashcards using model: %s", llm)
-            structured_llm = llm.with_structured_output(FlashcardsResponse)
+            # include_raw returns the model's message as well, for its finish
+            # reason, and reports a parsing error instead of raising it
+            structured_llm = llm.with_structured_output(
+                FlashcardsResponse, include_raw=True
+            )
 
             flashcard_prompt = settings.CONTENT_SUMMARIZER_FLASHCARD_PROMPT.format(
                 content=content
             )
             flashcard_prompt = truncate_to_tokens(
                 flashcard_prompt,
-                max_input_tokens - max_output_tokens,
+                model_max_tokens - FLASHCARDS_OUTPUT_RESERVE,
                 llm_model,
             )
             response = structured_llm.invoke(flashcard_prompt)
-            if response:
-                generated_flashcards = response.get("flashcards", [])
-                logger.debug("Generated flashcards: %s", generated_flashcards)
-            else:
-                return []
+            # Raising rolls back the file's save, so an overwrite run keeps the
+            # flashcards it already has
+            if _was_cut_off(response["raw"]):
+                # The parser repairs cut-off JSON into fewer or partial cards
+                msg = "The flashcards were cut off at the output token cap"
+                raise ValueError(msg)  # noqa: TRY301
+            if response["parsing_error"]:
+                raise response["parsing_error"]  # noqa: TRY301
+            generated_flashcards = (response["parsed"] or {}).get("flashcards") or []
+            logger.debug("Generated flashcards: %s", generated_flashcards)
+            if not generated_flashcards:
+                msg = "The model returned no flashcards"
+                raise ValueError(msg)  # noqa: TRY301
         except Exception as exc:
             # We do not want to raise the exception as is, we will log the exception and
             # raise FlashcardsGenerationError that will be used to make further
