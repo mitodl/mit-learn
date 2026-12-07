@@ -35,12 +35,25 @@ import { useFeatureFlag } from "@/common/useFeatureFlag"
 
 /**
  * The redesign's links, in place of "For Organizations": the same places as
- * the home page's Explore, Learn and Earn cards.
+ * the home page's Explore, Learn and Earn cards. Explore and Earn report the
+ * drawer's events for the same searches.
  */
 const REDESIGN_NAV_LINKS = [
-  { label: "Explore", href: SEARCH_LEARNING_MATERIAL },
-  { label: "Learn", href: SEARCH_FREE_COURSE },
-  { label: "Earn", href: SEARCH_CERTIFICATE },
+  {
+    label: "Explore",
+    href: SEARCH_LEARNING_MATERIAL,
+    event: PostHogEvents.ClickedNavBrowseLearningMaterials,
+  },
+  {
+    label: "Learn",
+    href: SEARCH_FREE_COURSE,
+    event: PostHogEvents.ClickedNavBrowseFreeCourses,
+  },
+  {
+    label: "Earn",
+    href: SEARCH_CERTIFICATE,
+    event: PostHogEvents.ClickedNavBrowseCertificate,
+  },
 ]
 
 const Bar = styled(AppBar)(({ theme }) => ({
@@ -265,8 +278,15 @@ const Header: FunctionComponent = () => {
               <LeftSpacer />
               <StyledLearnLogoLink logo="learn" />
               <LeftSpacer />
-              {REDESIGN_NAV_LINKS.map(({ label, href }) => (
-                <HeaderNavLink key={label} href={href} label={label} />
+              {REDESIGN_NAV_LINKS.map(({ label, href, event }) => (
+                <HeaderNavLink
+                  key={label}
+                  href={href}
+                  label={label}
+                  onClick={() =>
+                    analytics.navItemClicked(event, { placement: "headerBar" })
+                  }
+                />
               ))}
             </DesktopOnly>
           ) : (

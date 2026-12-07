@@ -12,8 +12,14 @@ import * as urlConstants from "@/common/urls"
 import { setMockResponse, urls } from "api/test-utils"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
+import { PostHogEvents } from "@/common/constants"
+import { capturePostHog } from "@/common/analytics/posthog"
 
 jest.mock("@/common/useFeatureFlag")
+jest.mock("@/common/analytics/posthog", () => ({
+  capturePostHog: jest.fn(),
+  initPostHog: jest.fn(),
+}))
 const mockedUseFeatureFlag = jest.mocked(useFeatureFlag)
 
 beforeEach(() => {
@@ -76,6 +82,25 @@ describe("Header with home-page-redesign", () => {
       within(header).getAllByRole("button", { name: "Explore MIT" }),
     ).toHaveLength(2)
   })
+
+  test.each([
+    { name: "Explore", event: PostHogEvents.ClickedNavBrowseLearningMaterials },
+    { name: "Learn", event: PostHogEvents.ClickedNavBrowseFreeCourses },
+    { name: "Earn", event: PostHogEvents.ClickedNavBrowseCertificate },
+  ])(
+    "clicking $name reports $event from the header bar",
+    async ({ name, event }) => {
+      setMockResponse.get(urls.userMe.get(), { is_authenticated: false })
+      renderWithProviders(<Header />)
+      const header = screen.getByRole("banner")
+      const link = within(header).getByRole("link", { name })
+      // A plain link: a full page load.
+      await expectWindowNavigation(() => user.click(link))
+      expect(capturePostHog).toHaveBeenCalledWith(event, {
+        placement: "headerBar",
+      })
+    },
+  )
 
   test("signed-in users get a link to their lists", async () => {
     setMockResponse.get(urls.userMe.get(), { is_authenticated: true })

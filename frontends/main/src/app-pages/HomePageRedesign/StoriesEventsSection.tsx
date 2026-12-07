@@ -1,7 +1,7 @@
 import React from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { Container, styled } from "ol-components"
+import { Container, styled, truncateText } from "ol-components"
 import { ButtonLink } from "@mitodl/smoot-design"
 import {
   useNewsEventsList,
@@ -141,20 +141,15 @@ const StoryBody = styled.span({
   padding: "16px",
 })
 
-const clamp = (lines: number) => ({
-  overflow: "hidden",
-  display: "-webkit-box",
-  WebkitLineClamp: lines,
-  WebkitBoxOrient: "vertical" as const,
-})
-
-const StoryTitle = styled.span(({ theme }) => ({
-  ...theme.typography.subtitle1,
-  lineHeight: 1.5,
-  color: theme.custom.colors.darkGray2,
-  transition: "color 0.2s",
-  ...clamp(2),
-}))
+const StoryTitle = styled.span(({ theme }) => [
+  {
+    ...theme.typography.subtitle1,
+    lineHeight: 1.5,
+    color: theme.custom.colors.darkGray2,
+    transition: "color 0.2s",
+  },
+  truncateText(2),
+])
 
 const Published = styled.span(({ theme }) => ({
   ...theme.typography.body3,
@@ -231,13 +226,15 @@ const EventLabel = styled.span(({ theme }) => ({
   color: theme.custom.colors.silverGrayDark,
 }))
 
-const EventTitle = styled.span(({ theme }) => ({
-  ...theme.typography.subtitle1,
-  lineHeight: 1.5,
-  color: theme.custom.colors.darkGray2,
-  transition: "color 0.2s",
-  ...clamp(2),
-}))
+const EventTitle = styled.span(({ theme }) => [
+  {
+    ...theme.typography.subtitle1,
+    lineHeight: 1.5,
+    color: theme.custom.colors.darkGray2,
+    transition: "color 0.2s",
+  },
+  truncateText(2),
+])
 
 const Story: React.FC<{ item: NewsFeedItem }> = ({ item }) => (
   <li>
