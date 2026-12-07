@@ -36,36 +36,34 @@ const HubspotPageTracker = () => {
     // On navigation Next blanks document.title and sets the new one shortly
     // after the route changes, and HubSpot reads the title when the pageview
     // is pushed. Wait for a new title, capped for pages sharing a title.
-    let observer: MutationObserver | null = null
-    let fallback: ReturnType<typeof setTimeout> | undefined
     let sent = false
     const titleReady = () =>
       document.title !== "" && document.title !== lastTrackedTitle
     const send = () => {
       if (sent) return
       sent = true
-      observer?.disconnect()
+      observer.disconnect()
       clearTimeout(fallback)
       lastTrackedTitle = document.title
       window._hsq = window._hsq || []
       window._hsq.push(["setPath", path])
       window._hsq.push(["trackPageView"])
     }
+    const observer = new MutationObserver(() => {
+      if (titleReady()) send()
+    })
+    const fallback = setTimeout(send, TITLE_WAIT_MS)
     if (titleReady()) {
       send()
       return
     }
-    observer = new MutationObserver(() => {
-      if (titleReady()) send()
-    })
     observer.observe(document.head, {
       subtree: true,
       childList: true,
       characterData: true,
     })
-    fallback = setTimeout(send, TITLE_WAIT_MS)
     return () => {
-      observer?.disconnect()
+      observer.disconnect()
       clearTimeout(fallback)
     }
   }, [path])

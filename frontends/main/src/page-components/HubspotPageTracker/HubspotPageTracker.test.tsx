@@ -18,12 +18,6 @@ describe("HubspotPageTracker", () => {
     process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID = "12345"
   })
 
-  const changeTitle = (title: string) => {
-    document.title = title
-    // flush MutationObserver callbacks
-    return act(async () => {})
-  }
-
   afterEach(() => {
     jest.useRealTimers()
     delete window._hsq
@@ -51,7 +45,9 @@ describe("HubspotPageTracker", () => {
     mockPathname = "/c"
     rerender(<HubspotPageTracker />)
     expect(window._hsq).toEqual([])
-    await changeTitle("C title")
+    document.title = "C title"
+    // MutationObserver callbacks are delivered as microtasks
+    await Promise.resolve()
     expect(window._hsq).toEqual([["setPath", "/c"], ["trackPageView"]])
   })
 
