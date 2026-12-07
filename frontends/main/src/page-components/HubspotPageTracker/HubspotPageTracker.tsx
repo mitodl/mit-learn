@@ -11,12 +11,17 @@ import { env } from "@/env"
  * route change pushes setPath then trackPageView.
  *
  * A page is its pathname plus the `page` param: paginated listings (Articles,
- * News) show different results per page, while other query params (search
- * filters) don't change which page the visitor is on.
+ * News, channel/topic pages and search results) show different results per
+ * page, so paging counts as a new pageview. Other query params (search
+ * filters, the search query itself) don't change which page the visitor is on.
  *
  * The first render is skipped: the HubSpot script sends the initial
  * pageview itself once it loads.
  */
+let lastTrackedTitle = typeof document === "undefined" ? "" : document.title
+
+const TITLE_WAIT_MS = 1000
+
 const HubspotPageTracker = () => {
   const pathname = usePathname()
   const page = useAppSearchParams().get("page")
@@ -28,13 +33,41 @@ const HubspotPageTracker = () => {
     previousPath.current = path
     if (!env("NEXT_PUBLIC_HUBSPOT_PORTAL_ID")) return
 
-    // Let Next update document.title for the new route before HubSpot reads it.
-    const timeout = setTimeout(() => {
+    // On navigation Next blanks document.title and sets the new one shortly
+    // after the route changes, and HubSpot reads the title when the pageview
+    // is pushed. Wait for a new title, capped for pages sharing a title.
+    let observer: MutationObserver | null = null
+    let fallback: ReturnType<typeof setTimeout> | undefined
+    let sent = false
+    const titleReady = () =>
+      document.title !== "" && document.title !== lastTrackedTitle
+    const send = () => {
+      if (sent) return
+      sent = true
+      observer?.disconnect()
+      clearTimeout(fallback)
+      lastTrackedTitle = document.title
       window._hsq = window._hsq || []
       window._hsq.push(["setPath", path])
       window._hsq.push(["trackPageView"])
-    }, 0)
-    return () => clearTimeout(timeout)
+    }
+    if (titleReady()) {
+      send()
+      return
+    }
+    observer = new MutationObserver(() => {
+      if (titleReady()) send()
+    })
+    observer.observe(document.head, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    })
+    fallback = setTimeout(send, TITLE_WAIT_MS)
+    return () => {
+      observer?.disconnect()
+      clearTimeout(fallback)
+    }
   }, [path])
 
   return null

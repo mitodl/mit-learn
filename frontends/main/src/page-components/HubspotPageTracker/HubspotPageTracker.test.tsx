@@ -18,6 +18,12 @@ describe("HubspotPageTracker", () => {
     process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID = "12345"
   })
 
+  const changeTitle = (title: string) => {
+    document.title = title
+    // flush MutationObserver callbacks
+    return act(async () => {})
+  }
+
   afterEach(() => {
     jest.useRealTimers()
     delete window._hsq
@@ -32,15 +38,37 @@ describe("HubspotPageTracker", () => {
 
   test("sets the path and tracks a pageview on route change", () => {
     const { rerender } = render(<HubspotPageTracker />)
+    document.title = "A"
     mockPathname = "/b"
     rerender(<HubspotPageTracker />)
     act(() => jest.runAllTimers())
     expect(window._hsq).toEqual([["setPath", "/b"], ["trackPageView"]])
   })
 
+  test("waits for the new document title before tracking", async () => {
+    const { rerender } = render(<HubspotPageTracker />)
+    document.title = ""
+    mockPathname = "/c"
+    rerender(<HubspotPageTracker />)
+    expect(window._hsq).toEqual([])
+    await changeTitle("C title")
+    expect(window._hsq).toEqual([["setPath", "/c"], ["trackPageView"]])
+  })
+
+  test("tracks after a timeout when the title does not change", () => {
+    const { rerender } = render(<HubspotPageTracker />)
+    mockSearch = "page=2"
+    document.title = ""
+    rerender(<HubspotPageTracker />)
+    expect(window._hsq).toEqual([])
+    act(() => jest.advanceTimersByTime(1000))
+    expect(window._hsq).toEqual([["setPath", "/a?page=2"], ["trackPageView"]])
+  })
+
   test("tracks a page param change on the same path", () => {
     const { rerender } = render(<HubspotPageTracker />)
     mockSearch = "page=2"
+    document.title = "Page 2"
     rerender(<HubspotPageTracker />)
     act(() => jest.runAllTimers())
     expect(window._hsq).toEqual([["setPath", "/a?page=2"], ["trackPageView"]])
