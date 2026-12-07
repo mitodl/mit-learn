@@ -210,6 +210,18 @@ const toggleModule = async (name: string) => {
   return announcement
 }
 
+/** For a change that reloads the grid, whose count the open menu adds to its announcement. */
+const toggleModuleUntil = async (name: string, announcement: string) => {
+  await user.click(screen.getByRole("combobox", { name: /courses/i }))
+  await user.click(
+    within(await screen.findByRole("listbox")).getByRole("option", { name }),
+  )
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe(announcement),
+  )
+  await user.keyboard("{Escape}")
+}
+
 /** A contract with one module has no Modules filter, so Status applies to that module. */
 const oneModule = () => [
   analyticsFactories.course({
@@ -956,6 +968,77 @@ describe("ContractLearnersPage", () => {
       expect(statusField()).toHaveTextContent("Select a course first")
     })
 
+    test("toggles the focused course with Space, but not with the Space that opens it", async () => {
+      const { contractId, location } = renderGrid()
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+      await screen.findByText("Ada Lovelace")
+      act(() => screen.getByRole("combobox", { name: /courses/i }).focus())
+      await user.keyboard(" ")
+      const listbox = await screen.findByRole("listbox")
+      for (const option of within(listbox).getAllByRole("option")) {
+        expect(option).toHaveAttribute("aria-selected", "false")
+      }
+
+      await user.keyboard("{ArrowDown}")
+      const course = within(listbox).getByRole("option", { name: "Module 5" })
+      expect(course).toHaveFocus()
+      await user.keyboard(" ")
+      expect(course).toHaveAttribute("aria-selected", "true")
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Showing 1 of 2 courses.",
+      )
+      await user.keyboard(" ")
+      expect(course).toHaveAttribute("aria-selected", "false")
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "No courses selected. Showing all 2 courses.",
+      )
+      await user.keyboard("{ArrowUp} ")
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Showing 2 of 2 courses.",
+      )
+      await user.keyboard("{Escape}")
+
+      expect(location.current.searchParams.getAll("modules")).toEqual([
+        ALL_MODULES,
+      ])
+    })
+
+    test("leaves a Space typed into a typeahead search to the search", async () => {
+      const { contractId } = renderGrid()
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+      await screen.findByText("Ada Lovelace")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      const listbox = await screen.findByRole("listbox")
+      await user.keyboard("module 6")
+
+      expect(
+        within(listbox).getByRole("option", { name: "Module 6" }),
+      ).toHaveFocus()
+      for (const option of within(listbox).getAllByRole("option")) {
+        expect(option).toHaveAttribute("aria-selected", "false")
+      }
+      expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    })
+
+    test("lets typeahead find the next course right after Space toggles one", async () => {
+      const { contractId } = renderGrid()
+      mockGridPage(contractId, 0, [learnerNamed("Ada Lovelace")])
+
+      await screen.findByText("Ada Lovelace")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      const listbox = await screen.findByRole("listbox")
+      await user.keyboard("{ArrowDown} module 6")
+
+      expect(
+        within(listbox).getByRole("option", { name: "Module 5" }),
+      ).toHaveAttribute("aria-selected", "true")
+      const next = within(listbox).getByRole("option", { name: "Module 6" })
+      expect(next).toHaveFocus()
+      expect(next).toHaveAttribute("aria-selected", "false")
+    })
+
     describe("past the API's 50-course cap", () => {
       const LIMIT_TEXT =
         "Select up to 50 courses, or use Select all to include all 52."
@@ -1060,6 +1143,12 @@ describe("ContractLearnersPage", () => {
         expect(optionOf("Course 49")).not.toHaveAttribute("aria-disabled")
         expect(optionOf("Course 49")).not.toHaveAccessibleDescription()
         expect(optionOf("Select all")).not.toHaveAttribute("aria-disabled")
+
+        await user.keyboard("{End}")
+        expect(optionOf("Course 51")).toHaveFocus()
+        await user.keyboard(" ")
+        expect(optionOf("Course 51")).toHaveAttribute("aria-selected", "false")
+        expect(screen.getByRole("status")).toBeEmptyDOMElement()
       })
     })
 
@@ -1326,14 +1415,187 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Completed In Module 6")
       expect(statusField()).toHaveTextContent("Completed")
 
-      expect(await toggleModule("Module 6")).toBe(
-        "Status filter cleared. No courses selected. Showing all 2 courses.",
+      await toggleModuleUntil(
+        "Module 6",
+        "Status filter cleared. No courses selected. Showing all 2 courses. 1 learner.",
       )
       await screen.findByText("Everyone")
       expect(location.current.search).toBe("")
       expect(statusField()).toHaveAttribute("aria-disabled", "true")
 
       expect(await toggleModule("Module 6")).toBe("Showing 1 of 2 courses.")
+    })
+
+    test("adds the reloaded grid's learner count to the open menu's announcement", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed In Module 6")],
+        {},
+        {
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        },
+      )
+      const everyModule =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+          completion_status: ["passed", "certified"],
+        }),
+        everyModule.promise,
+      )
+
+      await screen.findByText("Completed In Module 6")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      await user.click(
+        within(await screen.findByRole("listbox")).getByRole("option", {
+          name: "Module 5",
+        }),
+      )
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /^Showing 2 of 2 courses\.$/,
+      )
+
+      await act(async () => {
+        everyModule.resolve(
+          analyticsFactories.learnersEnvelope(
+            analyticsFactories.learnersFromRows([
+              learnerNamed("Completed A"),
+              learnerNamed("Completed B"),
+            ]),
+          ),
+        )
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent(
+          /^Showing 2 of 2 courses\. 2 learners\.$/,
+        ),
+      )
+    })
+
+    test("reads the count in a reopened menu when the reload lands after reopening", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed In Module 6")],
+        {},
+        {
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        },
+      )
+      const everyModule =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+          completion_status: ["passed", "certified"],
+        }),
+        everyModule.promise,
+      )
+
+      await screen.findByText("Completed In Module 6")
+      await toggleModule("Module 5")
+      await user.click(screen.getByRole("combobox", { name: /courses/i }))
+      await screen.findByRole("listbox")
+      expect(screen.getByRole("status")).toBeEmptyDOMElement()
+
+      await act(async () => {
+        everyModule.resolve(
+          analyticsFactories.learnersEnvelope(
+            analyticsFactories.learnersFromRows([
+              learnerNamed("Completed A"),
+              learnerNamed("Completed B"),
+            ]),
+          ),
+        )
+      })
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toBe("2 learners."),
+      )
+    })
+
+    test("reads the count when a Courses change beats the grid's first load", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      const firstLoad =
+        Promise.withResolvers<
+          ReturnType<typeof analyticsFactories.learnersEnvelope>
+        >()
+      setMockResponse.get(
+        analyticsUrls.contracts.learners(ORG_UUID, contractId, {
+          limit: GRID_PAGE_SIZE,
+          offset: 0,
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        }),
+        firstLoad.promise,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed A"), learnerNamed("Completed B")],
+        {},
+        { completion_status: ["passed", "certified"] },
+      )
+
+      await user.click(
+        await screen.findByRole("combobox", { name: /courses/i }),
+      )
+      await user.click(
+        await within(await screen.findByRole("listbox")).findByRole("option", {
+          name: "Module 5",
+        }),
+      )
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toBe(
+          "Showing 2 of 2 courses. 2 learners.",
+        ),
+      )
+    })
+
+    test("reads the grid's empty message when the reload finds no learners", async () => {
+      const { contractId } = renderGrid(
+        `/?modules=${encodeURIComponent(M6)}&status=passed`,
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [learnerNamed("Completed In Module 6")],
+        {},
+        {
+          completion_status: ["passed", "certified"],
+          course_readable_id: [M6],
+        },
+      )
+      mockGridPage(
+        contractId,
+        0,
+        [],
+        {},
+        { completion_status: ["passed", "certified"] },
+      )
+
+      await screen.findByText("Completed In Module 6")
+      await toggleModuleUntil(
+        "Module 5",
+        "Showing 2 of 2 courses. No learners match this filter.",
+      )
     })
 
     /** With no status, the rows don't change, so the grid has nothing new to announce. */
@@ -1703,8 +1965,9 @@ describe("ContractLearnersPage", () => {
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
 
       await screen.findByText("Finisher")
-      expect(await toggleModule("Module 6")).toBe(
-        "Overall status filter cleared. Showing 1 of 2 courses.",
+      await toggleModuleUntil(
+        "Module 6",
+        "Overall status filter cleared. Showing 1 of 2 courses. 1 learner.",
       )
 
       await screen.findByText("Everyone")
