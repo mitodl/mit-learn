@@ -265,14 +265,17 @@ const Event: React.FC<{ item: EventFeedItem }> = ({ item }) => {
   return (
     <li>
       <EventLink href={item.url}>
-        <EventDate>
-          <EventMonth>
-            <LocalDate date={date} format="MMM" />
-          </EventMonth>
-          <EventDay>
-            <LocalDate date={date} format="DD" />
-          </EventDay>
-        </EventDate>
+        {/* No date, no tile: an empty one would look broken. */}
+        {date && (
+          <EventDate>
+            <EventMonth>
+              <LocalDate date={date} format="MMM" />
+            </EventMonth>
+            <EventDay>
+              <LocalDate date={date} format="DD" />
+            </EventDay>
+          </EventDate>
+        )}
         <EventText>
           <EventLabel>Event</EventLabel>
           <EventTitle className="event-title">{item.title}</EventTitle>

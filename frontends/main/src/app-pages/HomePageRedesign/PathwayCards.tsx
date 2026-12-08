@@ -3,11 +3,7 @@ import Image from "next/image"
 import moment from "moment"
 import { LinkAdapter, Skeleton, styled } from "ol-components"
 import { RiAwardLine, RiPlayFill } from "@remixicon/react"
-import {
-  CourseResourceCertificationTypeCodeEnum,
-  ResourceTypeEnum,
-  type LearningResource,
-} from "api"
+import { ResourceTypeEnum, type LearningResource } from "api"
 import { useLearningResourceDetailSetCache } from "api/hooks/learningResources"
 import { useInfiniteLearningPathItems } from "api/hooks/learningPaths"
 import {
@@ -19,6 +15,7 @@ import {
   useImageWithFallback,
 } from "ol-utilities"
 import { resourceDrawerPushUrl } from "@/page-components/LearningResourceDrawer/resourceDrawerPushUrl"
+import { certificateType } from "@/page-components/ResourceCard/learningResourceCardContent"
 import { env } from "@/env"
 import CtaLink from "./CtaLink"
 import { EARN_HREF, EXPLORE_HREF, LEARN_HREF } from "./links"
@@ -129,13 +126,6 @@ const getDetail = (resource: LearningResource): string => {
     .join(" · ")
 }
 
-/** As on resource cards: a certificate of completion is just "Certificate". */
-const certificateName = (resource: LearningResource) =>
-  resource.certification_type.code ===
-  CourseResourceCertificationTypeCodeEnum.Completion
-    ? "Certificate"
-    : resource.certification_type.name || "Certificate"
-
 const getPrice = (resource: LearningResource) => {
   if (resource.free) {
     return {
@@ -146,7 +136,8 @@ const getPrice = (resource: LearningResource) => {
   }
   return {
     price: getLearningResourcePrices(resource).course.display ?? "Paid",
-    badge: resource.certification ? certificateName(resource) : null,
+    // Labeled as on resource cards.
+    badge: resource.certification ? certificateType(resource) : null,
     paid: true,
   }
 }

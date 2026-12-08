@@ -46,7 +46,7 @@ const getMetadata = (resource: LearningResource): MetadataItem[] => {
  * certificate of completion reads plainly "Certificate"; other types keep
  * their name ("Professional Certificate").
  */
-const certificateType = (resource: LearningResource) =>
+export const certificateType = (resource: LearningResource) =>
   resource.certification_type.code ===
   CourseResourceCertificationTypeCodeEnum.Completion
     ? "Certificate"

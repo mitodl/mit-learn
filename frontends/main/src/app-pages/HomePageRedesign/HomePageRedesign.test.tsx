@@ -341,6 +341,26 @@ describe("HomePageRedesign", () => {
     })
   })
 
+  test("an event without a date shows no date tile", async () => {
+    const { events } = setupAPIs()
+    const [dated, undated] = events.results
+    const withoutDate = { ...undated, event_details: undefined }
+    setMockResponse.get(
+      urls.newsEvents.list({
+        feed_type: ["events"],
+        limit: 5,
+        sortby: "event_date",
+      }),
+      { ...events, results: [dated, withoutDate] },
+    )
+    renderWithProviders(<HomePageRedesign />)
+    const eventsRegion = await screen.findByRole("region", { name: "Events" })
+    const [datedLink, undatedLink] = within(eventsRegion).getAllByRole("link")
+    // The tile's month and day come before the label.
+    expect(datedLink.textContent).not.toBe(`Event${dated.title}`)
+    expect(undatedLink.textContent).toBe(`Event${undated.title}`)
+  })
+
   test("signed-out visitors get the redesign's Personalize copy", async () => {
     setupAPIs()
     renderWithProviders(<HomePageRedesign />)

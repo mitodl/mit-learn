@@ -174,34 +174,36 @@ const StyledSearchIcon = styled(RiSearch2Line)(({ theme }) => ({
   },
 }))
 
-const SearchButton: FunctionComponent = () => {
-  return (
-    <StyledSearchButton
-      edge="circular"
-      variant="text"
-      href={SEARCH}
-      aria-label="Search"
-    >
-      <StyledSearchIcon />
-    </StyledSearchButton>
-  )
-}
+/** A round icon link in the header bar, as search. */
+const HeaderIconLink: FunctionComponent<{
+  href: string
+  label: string
+  children: React.ReactNode
+}> = ({ href, label, children }) => (
+  <StyledSearchButton
+    edge="circular"
+    variant="text"
+    href={href}
+    aria-label={label}
+  >
+    {children}
+  </StyledSearchButton>
+)
+
+const SearchButton: FunctionComponent = () => (
+  <HeaderIconLink href={SEARCH} label="Search">
+    <StyledSearchIcon />
+  </HeaderIconLink>
+)
 
 const StyledHeartIcon = StyledSearchIcon.withComponent(RiHeartLine)
 
 /** The redesign's link to the user's lists, beside search. */
-const MyListsButton: FunctionComponent = () => {
-  return (
-    <StyledSearchButton
-      edge="circular"
-      variant="text"
-      href={MY_LISTS}
-      aria-label="My lists"
-    >
-      <StyledHeartIcon aria-hidden />
-    </StyledSearchButton>
-  )
-}
+const MyListsButton: FunctionComponent = () => (
+  <HeaderIconLink href={MY_LISTS} label="My lists">
+    <StyledHeartIcon aria-hidden />
+  </HeaderIconLink>
+)
 
 const LoggedOutView: FunctionComponent = () => {
   return (
