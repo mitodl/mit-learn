@@ -92,7 +92,8 @@ const setMockApiResponses = ({
     channel,
   )
 
-  // A topic hero carries a Featured row, which reads the channel's own list.
+  // A redesigned hero (topic or department) carries a Featured row, which
+  // reads the channel's own list.
   setMockResponse.get(
     expect.stringContaining(
       urls.channels.featured(channel.channel_type, channel.name),
