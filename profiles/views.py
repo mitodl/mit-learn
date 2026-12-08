@@ -40,11 +40,15 @@ def user_certificates(user) -> QuerySet[ProgramCertificate]:
     """
     Return the non-revoked certificates that belong to a user.
 
-    A certificate is the user's if its email matches theirs, ignoring case
-    (Keycloak and the warehouse don't always agree on an email's case), or if
-    the user already has a program letter for it. A letter is only ever created
-    for a certificate the user matched, so it keeps the certificate theirs after
+    A certificate is the user's if its email matches theirs, or if the user
+    already has a program letter for it. A letter is only ever created for a
+    certificate the user matched, so it keeps the certificate theirs after
     their email changes in Keycloak while the certificate's stays the same.
+
+    The email match ignores case (the warehouse lowercases certificate emails;
+    Learn's aren't always lowercase), but only when no other Learn account has
+    the same email in another case. Learn doesn't enforce unique emails, and
+    for accounts that share one ignoring case only an exact match is safe.
 
     A blank email matches nothing, so a user without one only gets certificates
     they already have letters for.
@@ -52,7 +56,13 @@ def user_certificates(user) -> QuerySet[ProgramCertificate]:
     match = Q(programletter__user=user)
     email = (user.email or "").strip()
     if email:
-        match |= Q(user_email__iexact=email)
+        shares_email = (
+            get_user_model()
+            .objects.filter(email__iexact=email)
+            .exclude(pk=user.pk)
+            .exists()
+        )
+        match |= Q(user_email=email) if shares_email else Q(user_email__iexact=email)
     return ProgramCertificate.objects.filter(match, is_revoked=False).distinct()
 
 

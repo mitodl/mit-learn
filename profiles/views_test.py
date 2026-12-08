@@ -954,3 +954,40 @@ def test_letter_intercept_view_ignores_other_users_letters(client, user):
 
     assert response.status_code == 404
     assert not ProgramLetter.objects.filter(user=user).exists()
+
+
+@pytest.mark.parametrize("own_case", ["exact", "upper"])
+def test_list_user_program_certificates_case_variant_accounts_match_exactly(
+    client, own_case
+):
+    """
+    When two accounts share an email ignoring case, neither sees a certificate
+    whose email matches only the other's exactly.
+    """
+    lower = UserFactory.create(email="jane@example.com")
+    upper = UserFactory.create(email="Jane@Example.com")
+    cert = ProgramCertificateFactory(
+        user_email="jane@example.com", micromasters_program_id=1
+    )
+    user = lower if own_case == "exact" else upper
+    client.force_login(user)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    expected = [cert.record_hash] if user == lower else []
+    assert [item["record_hash"] for item in resp.json()] == expected
+
+
+def test_letter_intercept_view_case_variant_account_matches_exactly(client):
+    """The letter link doesn't hand one case-variant account the other's letter."""
+    UserFactory.create(email="jane@example.com")
+    upper = UserFactory.create(email="Jane@Example.com")
+    ProgramCertificateFactory(user_email="jane@example.com", micromasters_program_id=1)
+    client.force_login(upper)
+
+    response = client.get(
+        reverse("profile:program-letter-intercept", kwargs={"program_id": 1})
+    )
+
+    assert response.status_code == 404
+    assert not ProgramLetter.objects.filter(user=upper).exists()
