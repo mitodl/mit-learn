@@ -173,6 +173,8 @@ const Card = styled.section<{ $dark?: boolean }>(({ theme, $dark }) => {
     "--card-text": $dark ? colors.white : colors.darkGray2,
     "--card-muted": $dark ? colors.silverGrayLight : colors.silverGrayDark,
     "--card-rule": $dark ? colors.darkGray1 : colors.lightGray2,
+    /** An item title's on hover: red on white, as it was on dark. */
+    "--card-link-hover": $dark ? colors.white : colors.red,
     display: "flex",
     flexDirection: "column",
     gap: "24px",
@@ -314,6 +316,7 @@ const ItemLink = styled(LinkAdapter)({
     inset: 0,
   },
   "&:hover": {
+    color: "var(--card-link-hover)",
     textDecoration: "underline",
   },
 })
