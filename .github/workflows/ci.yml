@@ -260,6 +260,24 @@ jobs:
       - name: Every API client is a released npm version
         run: bash scripts/check-api-client-versions.sh
 
+  frontend-moved:
+    # The frontend moved to mitodl/frontend-learn. Its files stay here until the
+    # first Production release from there, and this job fails any branch that
+    # changes them, so that frontend work goes to the new repository.
+    # A branch pushed to frontend-learn carries this file too, and the job must
+    # not fail there; ci-gate counts the skip as a pass.
+    if: github.repository == 'mitodl/mit-learn'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge base with main needs history; blob:none keeps that cheap.
+          fetch-depth: 0
+          filter: blob:none
+      - name: No frontend paths changed
+        run: bash scripts/check-frontend-moved.sh
+
   # ONE required status check standing for this whole workflow.
   #
   # GitHub's required status checks take an exact list of context names -- no
@@ -293,6 +311,7 @@ jobs:
       - build-nextjs-container
       - build-storybook
       - api-clients-released
+      - frontend-moved
     # Without this the gate is skipped when a dependency fails, and a skipped required
     # check leaves the PR pending rather than failing it.
     if: always()
