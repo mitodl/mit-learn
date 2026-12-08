@@ -1386,6 +1386,54 @@ def test_olx_archive_keeps_the_course_languages_transcript(
     assert _ingested_static_files(olx) == [f"vid-{kept}.srt"]
 
 
+@pytest.mark.parametrize(
+    ("course_language", "kept"),
+    [
+        ("zh_HANS", "zh_HANS_subs_AbC123.srt.sjson"),
+        ("es_419", "es_419_subs_AbC123.srt.sjson"),
+        ("pt_BR", "pt_BR_subs_AbC123.srt.sjson"),
+    ],
+)
+def test_olx_archive_keeps_the_course_languages_legacy_transcript(
+    tmp_path, course_language, kept
+):
+    """A legacy transcript's language can carry a script or a numeric region"""
+    names = [
+        "subs_AbC123.srt.sjson",
+        "zh_HANS_subs_AbC123.srt.sjson",
+        "es_419_subs_AbC123.srt.sjson",
+        "pt_BR_subs_AbC123.srt.sjson",
+    ]
+    olx = _video_olx(
+        tmp_path, [], video_attrs='sub="AbC123"', **dict.fromkeys(names, "{}")
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        f'<course language="{course_language}"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == [kept]
+
+
+@pytest.mark.parametrize("policy_language", [None, "", " ", 1, ["fr"]])
+def test_olx_archive_reads_the_course_block_when_the_policy_has_no_language(
+    tmp_path, policy_language
+):
+    """A policy language that isn't a code falls back to the course block's"""
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("fr", "vid-fr.srt")])
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="fr"><chapter url_name="ch"/></course>',
+    )
+    _write_olx(
+        olx,
+        "policies/run/policy.json",
+        json.dumps({"course/run": {"language": policy_language}}),
+    )
+    assert _ingested_static_files(olx) == ["vid-fr.srt"]
+
+
 def test_olx_archive_reads_the_course_language_from_its_policy(tmp_path):
     """The policy.json language wins over the course block's"""
     run = LearningResourceRun(run_id="course-v1:test_run")

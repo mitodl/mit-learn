@@ -39,10 +39,11 @@ NON_CONTENT_OLX_FILES = (
 
 # A legacy transcript is named for its video's id rather than for anything the
 # course text contains, so the id is the only link back to the block using it.
-# Its language prefix is missing for English.
+# Its language prefix is missing for English, and its region can be a script or
+# a number (zh_HANS, es_419).
 VIDEO_ID_ATTRIBUTES = ("sub", "youtube", "youtube_id_1_0")
 LEGACY_TRANSCRIPT_RE = re.compile(
-    r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z]{2})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
+    r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z0-9]{2,4})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
     re.IGNORECASE,
 )
 # A video can have a transcript per language; only one is ingested, in the
@@ -818,11 +819,13 @@ class OlxArchive:
         policy.json or else its course block; "" when neither says
         """
         language = (self._course_policy or {}).get("language")
-        if not language and self._course is not None:
-            url_name = self._course.get("url_name")
-            block = self._parse_block("course", url_name) if url_name else None
-            language = (self._course if block is None else block).get("language")
-        return _normalize_language(language if isinstance(language, str) else None)
+        if not (isinstance(language, str) and language.strip()):
+            language = None
+            if self._course is not None:
+                url_name = self._course.get("url_name")
+                block = self._parse_block("course", url_name) if url_name else None
+                language = (self._course if block is None else block).get("language")
+        return _normalize_language(language)
 
     @cached_property
     def _unreachable_tabs(self) -> set[Path]:
