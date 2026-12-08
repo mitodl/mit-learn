@@ -3,7 +3,7 @@
 from cairosvg import svg2png  # pylint:disable=no-name-in-module
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.decorators import method_decorator
@@ -34,6 +34,26 @@ from profiles.utils import (
     DEFAULT_PROFILE_IMAGE,
     generate_svg_avatar,
 )
+
+
+def user_certificates(user) -> QuerySet[ProgramCertificate]:
+    """
+    Return the non-revoked certificates that belong to a user.
+
+    A certificate is the user's if its email matches theirs, ignoring case
+    (Keycloak and the warehouse don't always agree on an email's case), or if
+    the user already has a program letter for it. A letter is only ever created
+    for a certificate the user matched, so it keeps the certificate theirs after
+    their email changes in Keycloak while the certificate's stays the same.
+
+    A blank email matches nothing, so a user without one only gets certificates
+    they already have letters for.
+    """
+    match = Q(programletter__user=user)
+    email = (user.email or "").strip()
+    if email:
+        match |= Q(user_email__iexact=email)
+    return ProgramCertificate.objects.filter(match, is_revoked=False).distinct()
 
 
 def profiles_for_serialization() -> QuerySet[Profile]:
@@ -141,10 +161,7 @@ class UserProgramCertificateViewSet(viewsets.ViewSet):
     queryset = ProgramCertificate.objects.none()
 
     def list(self, request):
-        # Keycloak and the warehouse don't always agree on an email's case.
-        queryset = ProgramCertificate.objects.filter(
-            user_email__iexact=request.user.email, is_revoked=False
-        )
+        queryset = user_certificates(request.user)
         certificates = list(self.filter_queryset(queryset))
         letters = self.user_letters(request.user, certificates)
         for cert in certificates:
@@ -217,11 +234,8 @@ class ProgramLetterInterceptView(View):
         # MicroMasters id and render the same letter, so the link resolves to one
         # certificate per program, the same one every time.
         certificate = (
-            ProgramCertificate.objects.filter(
-                user_email__iexact=request.user.email,
-                micromasters_program_id=program_id,
-                is_revoked=False,
-            )
+            user_certificates(request.user)
+            .filter(micromasters_program_id=program_id)
             .order_by("program_completion_timestamp", "record_hash")
             .first()
         )
