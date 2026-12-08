@@ -141,8 +141,9 @@ class UserProgramCertificateViewSet(viewsets.ViewSet):
     queryset = ProgramCertificate.objects.none()
 
     def list(self, request):
+        # Keycloak and the warehouse don't always agree on an email's case.
         queryset = ProgramCertificate.objects.filter(
-            user_email=request.user.email, is_revoked=False
+            user_email__iexact=request.user.email, is_revoked=False
         )
         certificates = list(self.filter_queryset(queryset))
         letters = self.user_letters(request.user, certificates)
@@ -217,7 +218,7 @@ class ProgramLetterInterceptView(View):
         # certificate per program, the same one every time.
         certificate = (
             ProgramCertificate.objects.filter(
-                user_email=request.user.email,
+                user_email__iexact=request.user.email,
                 micromasters_program_id=program_id,
                 is_revoked=False,
             )

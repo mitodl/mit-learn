@@ -810,3 +810,32 @@ def test_list_user_program_certificates_omits_revoked(client, user):
     assert [item["record_hash"] for item in resp.json()] == [cert.record_hash]
     assert "is_revoked" not in resp.json()[0]
     assert not ProgramLetter.objects.filter(certificate=revoked).exists()
+
+
+def test_list_user_program_certificates_matches_email_case_insensitively(client, user):
+    """A certificate whose email differs from the user's only in case is listed."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email=user.email.upper(), micromasters_program_id=1
+    )
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert resp.status_code == 200
+    assert [item["record_hash"] for item in resp.json()] == [cert.record_hash]
+    assert resp.json()[0]["program_letter_share_url"]
+
+
+def test_letter_intercept_view_matches_email_case_insensitively(client, user):
+    """The letter link finds a certificate whose email differs only in case."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email=user.email.upper(), micromasters_program_id=1
+    )
+
+    response = client.get(
+        reverse("profile:program-letter-intercept", kwargs={"program_id": 1})
+    )
+
+    letter = ProgramLetter.objects.get(user=user, certificate=cert)
+    assert response.url == frontend_absolute_url(f"/program_letter/{letter.id}/view")
