@@ -292,10 +292,38 @@ class _Transcript(NamedTuple):
     is_legacy: bool  # a .srt.sjson named for the video id, not a <transcript> file
 
 
+def sjson_text(content: str) -> str:
+    """
+    Return a legacy .sjson transcript's text without its timings. Raises
+    ValueError when the content isn't an sjson transcript.
+    """
+    data = json.loads(content)
+    text = data.get("text", []) if isinstance(data, dict) else None
+    if not isinstance(text, list) or not all(isinstance(t, str) for t in text):
+        msg = "Not an sjson transcript"
+        raise ValueError(msg)
+    return " ".join(text)
+
+
+def _has_text(transcript: _Transcript) -> bool:
+    """
+    Whether extraction gets text from a transcript: a file with content, and
+    for a legacy .sjson one whose text isn't blank (edX leaves {} behind)
+    """
+    if not transcript.path.stat().st_size:
+        return False
+    if not transcript.is_legacy:
+        return True
+    try:
+        return bool(sjson_text(transcript.path.read_text(errors="ignore")).strip())
+    except ValueError:
+        return False
+
+
 def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple:
     """
     Sort key of a video's transcripts; the lowest is the one ingested. A file
-    with content comes before an empty one, which extraction gets no text from.
+    extraction gets text from comes before one it doesn't (see _has_text).
     Then the course's language (see _normalize_language; "" when the course
     doesn't say), regional or not, comes first, because a translated course's
     pages are in that language and its transcript should match them. Then
@@ -307,7 +335,7 @@ def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple
     """
     language = transcript.language.partition("-")[0]
     return (
-        not transcript.path.stat().st_size,
+        not _has_text(transcript),
         not course_language or language != course_language.partition("-")[0],
         language != ENGLISH,
         transcript.is_legacy,

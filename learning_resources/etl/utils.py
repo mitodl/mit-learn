@@ -2,7 +2,6 @@
 
 import base64
 import glob
-import json
 import logging
 import math
 import mimetypes
@@ -62,6 +61,7 @@ from learning_resources.etl.olx import (
     get_edx_module_id,
     get_jump_to_url,
     get_root_url_for_source,
+    sjson_text,
 )
 from learning_resources.models import (
     ContentFile,
@@ -404,9 +404,8 @@ def text_from_sjson_content(content: str):
              is encountered, returns None
     """
     try:
-        data = json.loads(content)
-        return " ".join(data.get("text", []))
-    except json.decoder.JSONDecodeError:
+        return sjson_text(content)
+    except ValueError:
         log.exception("Error parsing sjson content")
 
 

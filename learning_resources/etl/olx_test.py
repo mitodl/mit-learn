@@ -56,6 +56,7 @@ def _write_html(root, name, body):
 
 
 SRT = "1\n00:00:00,000 --> 00:00:01,000\nhi\n"
+SJSON = '{"start": [0], "end": [1000], "text": ["hi"]}'
 
 
 def test_olx_archive_skips_staff_only_subtrees(tmp_path):
@@ -1405,7 +1406,7 @@ def test_olx_archive_keeps_the_course_languages_legacy_transcript(
         "pt_BR_subs_AbC123.srt.sjson",
     ]
     olx = _video_olx(
-        tmp_path, [], video_attrs='sub="AbC123"', **dict.fromkeys(names, "{}")
+        tmp_path, [], video_attrs='sub="AbC123"', **dict.fromkeys(names, SJSON)
     )
     _write_olx(
         olx,
@@ -1413,6 +1414,23 @@ def test_olx_archive_keeps_the_course_languages_legacy_transcript(
         f'<course language="{course_language}"><chapter url_name="ch"/></course>',
     )
     assert _ingested_static_files(olx) == [kept]
+
+
+@pytest.mark.parametrize("sjson", ["{}", '{"text": []}', '{"text": [" "]}', "[]", "x"])
+def test_olx_archive_skips_a_legacy_transcript_with_no_text(tmp_path, sjson):
+    """A course-language .sjson extraction gets no text from doesn't displace English"""
+    olx = _video_olx(
+        tmp_path,
+        [("en", "vid-en.srt")],
+        video_attrs='sub="AbC123"',
+        **{"fr_subs_AbC123.srt.sjson": sjson},
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="fr"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == ["vid-en.srt"]
 
 
 @pytest.mark.parametrize("policy_language", [None, "", " ", 1, ["fr"]])
@@ -1515,7 +1533,7 @@ def test_olx_archive_ranks_legacy_transcripts(
         tmp_path,
         transcripts,
         video_attrs='sub="AbC123"',
-        **dict.fromkeys(legacy_names, "{}"),
+        **dict.fromkeys(legacy_names, SJSON),
     )
     assert _ingested_static_files(olx) == [kept]
 
