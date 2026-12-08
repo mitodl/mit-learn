@@ -9,10 +9,10 @@ import { renderWithProviders, screen, user, within } from "@/test-utils"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as routes from "@/common/urls"
+import { RECOMMENDER_QUERY_PARAM } from "@/common/urls"
 import HomePageFlagGate from "@/app-pages/HomePage/HomePageFlagGate"
 import HomePageRedesign from "./HomePageRedesign"
 import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePage/carousels"
-import { PLACEHOLDER_HREF } from "./links"
 import {
   EARN_PARAMS,
   EXPLORE_TEXTBOOK_PARAMS,
@@ -265,13 +265,17 @@ describe("HomePageRedesign", () => {
     },
   )
 
-  test("AskTIM has no destination yet", () => {
+  test("AskTIM opens the recommendation bot's drawer", async () => {
     setupAPIs()
-    renderWithProviders(<HomePageRedesign />)
-    expect(screen.getByRole("link", { name: /^Ask\s?TIM$/ })).toHaveAttribute(
-      "href",
-      PLACEHOLDER_HREF,
+    const { location } = renderWithProviders(<HomePageRedesign />)
+    expect(screen.queryByTestId("ai-chat-entry-screen")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("link", { name: /^Ask\s?TIM$/ }))
+    expect(location.current.searchParams.has(RECOMMENDER_QUERY_PARAM)).toBe(
+      true,
     )
+    expect(
+      await screen.findByTestId("ai-chat-entry-screen"),
+    ).toBeInTheDocument()
   })
 
   test("'Our commitment' goes to the OCW unit page", () => {

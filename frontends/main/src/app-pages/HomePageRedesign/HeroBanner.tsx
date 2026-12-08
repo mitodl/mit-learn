@@ -4,13 +4,18 @@ import React, { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next-nprogress-bar"
-import { Container, styled } from "ol-components"
+import { Container, LinkAdapter, styled } from "ol-components"
 import { RiArrowRightLine, RiSearch2Line } from "@remixicon/react"
-import { SEARCH, TOPICS, querifiedSearchUrl } from "@/common/urls"
+import {
+  RECOMMENDER_QUERY_PARAM,
+  SEARCH,
+  TOPICS,
+  querifiedSearchUrl,
+} from "@/common/urls"
 import { analytics } from "@/common/analytics"
 import PathwayCards from "./PathwayCards"
 import UAIAnnouncementCard from "@/app-pages/HomePage/UAIAnnouncementCard"
-import { PLACEHOLDER_HREF } from "./links"
+import AiRecommendationBotDrawer from "@/page-components/AiChat/AiRecommendationBotDrawer"
 
 /**
  * Light gray, with a faded photo of the Great Dome in the top left corner
@@ -214,7 +219,7 @@ const RedLink = styled(Link)(({ theme }) => ({
   "&:hover": { textDecoration: "underline" },
 }))
 
-const AskTimLink = styled(Link)(({ theme }) => ({
+const AskTimLink = styled(LinkAdapter)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
   gap: "8px",
@@ -241,6 +246,12 @@ const UniversalAICard = styled(UAIAnnouncementCard)(({ theme }) => ({
     marginBottom: 0,
   },
 }))
+
+/**
+ * As the current page's AskTIM button: the param opens the recommendation
+ * bot's drawer, which the banner renders.
+ */
+const ASK_TIM_HREF = `?${RECOMMENDER_QUERY_PARAM}`
 
 const HeroSearchForm: React.FC = () => {
   const [text, setText] = useState("")
@@ -314,7 +325,13 @@ const HeroBanner: React.FC = () => (
               </RedLink>
             </p>
             <Separator aria-hidden>|</Separator>
-            <AskTimLink href={PLACEHOLDER_HREF}>
+            <AskTimLink
+              href={ASK_TIM_HREF}
+              pushUrl={ASK_TIM_HREF}
+              onClick={() =>
+                analytics.askTimClicked({ type: "recommendation_bot" })
+              }
+            >
               <Image
                 src="/images/home-redesign/ask-tim.svg"
                 alt=""
@@ -332,6 +349,7 @@ const HeroBanner: React.FC = () => (
       </Top>
       <PathwayCards />
       <UniversalAICard />
+      <AiRecommendationBotDrawer />
     </Content>
   </Banner>
 )

@@ -6,12 +6,6 @@ import {
   makeChannelViewPath,
 } from "@/common/urls"
 
-/**
- * For links whose destination isn't decided yet ("AskTIM"). They render, but
- * go nowhere.
- */
-export const PLACEHOLDER_HREF = "#"
-
 /** "Our commitment", on the OCW strip: OpenCourseWare's unit page. */
 export const OCW_UNIT_HREF = makeChannelViewPath(ChannelTypeEnum.Unit, "ocw")
 
