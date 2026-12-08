@@ -45,8 +45,9 @@ LEGACY_TRANSCRIPT_RE = re.compile(
     r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z]{2})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
     re.IGNORECASE,
 )
-# A video can have a transcript per language; only one is ingested, in English
-# when the video has one (see _transcript_sort_key)
+# A video can have a transcript per language; only one is ingested, in the
+# course's language when the video has one, otherwise English (see
+# _transcript_sort_key)
 ENGLISH = "en"
 
 # edX writes any character in an asset name but a letter, digit, ., - or % as
@@ -290,20 +291,26 @@ class _Transcript(NamedTuple):
     is_legacy: bool  # a .srt.sjson named for the video id, not a <transcript> file
 
 
-def _transcript_sort_key(transcript: _Transcript) -> tuple:
+def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple:
     """
     Sort key of a video's transcripts; the lowest is the one ingested. A file
     with content comes before an empty one, which extraction gets no text from.
-    Then English, regional or not, comes first. Then a <transcript> file comes
-    before a legacy .sjson, which edX leaves behind from before edx-val. Ties
-    go to the lower language code (en before en-gb), then filename, so every
-    load keeps the same file.
+    Then the course's language (see _normalize_language; "" when the course
+    doesn't say), regional or not, comes first, because a translated course's
+    pages are in that language and its transcript should match them. Then
+    English, regional or not. Then a <transcript> file comes before a legacy
+    .sjson, which edX leaves behind from before edx-val. Then the course's own
+    code (es-419 before es-es in an es-419 course). Ties go to the lower
+    language code (en before en-gb), then filename, so every load keeps the
+    same file.
     """
-    is_english = transcript.language.partition("-")[0] == ENGLISH
+    language = transcript.language.partition("-")[0]
     return (
         not transcript.path.stat().st_size,
-        not is_english,
+        not course_language or language != course_language.partition("-")[0],
+        language != ENGLISH,
         transcript.is_legacy,
+        transcript.language != course_language,
         transcript.language,
         transcript.path.name,
     )
@@ -746,7 +753,12 @@ class OlxArchive:
                 reachable.add((tag, url_name))
             if tag == "video" and (transcripts := self._transcript_candidates(element)):
                 candidates.update(transcript.path for transcript in transcripts)
-                kept.add(min(transcripts, key=_transcript_sort_key).path)
+                kept.add(
+                    min(
+                        transcripts,
+                        key=lambda t: _transcript_sort_key(t, self._course_language),
+                    ).path
+                )
         return _BlockScan(
             staff_only={
                 path
@@ -798,6 +810,19 @@ class OlxArchive:
             return policy_dict if isinstance(policy_dict, dict) else None
         except (TypeError, OSError, ValueError, KeyError):
             return None
+
+    @cached_property
+    def _course_language(self) -> str:
+        """
+        The language the course is taught in (see _normalize_language), from its
+        policy.json or else its course block; "" when neither says
+        """
+        language = (self._course_policy or {}).get("language")
+        if not language and self._course is not None:
+            url_name = self._course.get("url_name")
+            block = self._parse_block("course", url_name) if url_name else None
+            language = (self._course if block is None else block).get("language")
+        return _normalize_language(language if isinstance(language, str) else None)
 
     @cached_property
     def _unreachable_tabs(self) -> set[Path]:

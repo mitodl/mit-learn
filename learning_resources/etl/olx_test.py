@@ -1352,6 +1352,61 @@ def test_olx_archive_keeps_one_transcript_per_video(tmp_path, languages, kept):
     assert _ingested_static_files(olx) == [f"vid-{kept}.srt"]
 
 
+@pytest.mark.parametrize(
+    ("course_language", "languages", "kept"),
+    [
+        # a translated course keeps its own language's transcript over English
+        ("fr", ["ar", "en", "fr"], "fr"),
+        # edX's spelling of the course language matches the transcript's
+        ("zh_HANS", ["en", "zh-Hant", "zh-Hans"], "zh-Hans"),
+        # a regional transcript is in the course's language too
+        ("es", ["en", "es-419"], "es-419"),
+        # and the course's own region comes first
+        ("es-419", ["es-ES", "en", "es-419"], "es-419"),
+        # without a transcript in the course's language, English is kept
+        ("de", ["fr", "en", "ar"], "en"),
+        # an English course chooses as before
+        ("en", ["es", "en_US", "en-GB"], "en-GB"),
+        # an empty language attribute says nothing
+        ("", ["fr", "en"], "en"),
+    ],
+)
+def test_olx_archive_keeps_the_course_languages_transcript(
+    tmp_path, course_language, languages, kept
+):
+    """A video keeps the transcript in the language its course is taught in"""
+    olx = _video_olx(
+        tmp_path, [(language, f"vid-{language}.srt") for language in languages]
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        f'<course language="{course_language}"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == [f"vid-{kept}.srt"]
+
+
+def test_olx_archive_reads_the_course_language_from_its_policy(tmp_path):
+    """The policy.json language wins over the course block's"""
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("fr", "vid-fr.srt")])
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="de"><chapter url_name="ch"/></course>',
+    )
+    _write_olx(
+        olx,
+        "policies/run/policy.json",
+        json.dumps({"course/run": {"language": "fr"}}),
+    )
+    assert _ingested_static_files(olx) == ["vid-fr.srt"]
+    # so the backfill unpublishes the English one (policy.json is excluded too)
+    excluded = OlxArchive(olx).excluded_keys(run)
+    assert get_edx_module_id("static/vid-en.srt", run) in excluded
+    assert get_edx_module_id("static/vid-fr.srt", run) not in excluded
+
+
 def test_olx_archive_excludes_a_videos_other_languages(tmp_path):
     """The other languages are excluded, so a load or the backfill unpublishes them"""
     run = LearningResourceRun(run_id="course-v1:test_run")
