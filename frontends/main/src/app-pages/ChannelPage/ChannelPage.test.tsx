@@ -22,7 +22,6 @@ jest.mock("@/common/useFeatureFlagsSettled")
 
 beforeEach(() => {
   jest.mocked(useFeatureFlag).mockImplementation(() => false)
-  jest.mocked(useFeatureFlagsSettled).mockReturnValue(true)
 })
 
 jest.mock("./ChannelSearch", () => {
