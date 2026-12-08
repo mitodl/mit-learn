@@ -67,7 +67,7 @@
     "typescript": "^5.5.4"
   },
   "peerDependencies": {
-    "@mitodl/smoot-design": "6.44.1",
+    "@mitodl/smoot-design": "6.44.2",
     "next": "^16.4.6"
   }
 }
