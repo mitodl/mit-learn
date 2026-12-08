@@ -32,7 +32,9 @@ MIN_DRAWING_SIZE = 36
 # Text blocks of at most this many words near a figure are its labels
 MAX_LABEL_WORDS = 6
 LABEL_DISTANCE = 12
-# ...if level with the figure on one axis, or no wider than this (points)
+# ...if level with the figure on one axis (sharing this share of its own
+# extent with the figure's), or no wider than this (points)
+LABEL_BESIDE = 0.5
 CORNER_LABEL_WIDTH = 24
 # ...unless this share of one lies inside a longer text block
 LABEL_IN_PARAGRAPH = 0.5
@@ -41,13 +43,27 @@ LABEL_RUN_INSIDE = 0.5
 # a run starting this close (points) to a paragraph's left edge, right below
 # its last line, is the paragraph's next line
 PARAGRAPH_EDGE = 3
+# Runs of one text block are one piece of it when level (sharing this share of
+# the shorter one's height) and at most RUN_GAP lines apart, or overlapping
+# across and at most RUN_LINE_GAP lines apart (a formula in a line can push
+# the next line down): the lines of a paragraph or a formula, not a drawing's
+# labels beside them, which the parser can put in the same block (a label is
+# rarely level with a line of text beside it)
+RUN_LEVEL = 0.7
+RUN_GAP = 1.0
+RUN_LINE_GAP = 1.5
+# ...or touching (at most this share of a line apart) and overlapping at all:
+# a sub- or superscript and the text it hangs off
+RUN_TOUCH = 0.3
 # Candidates side by side (sharing this fraction of the shorter one's height)
 # and at most this far apart (fraction of the page width) are one layout
 SIDE_BY_SIDE_OVERLAP = 0.5
 SIDE_BY_SIDE_GAP = 0.15
 # A graphic the OCR placed inside a side-by-side candidate takes the box of the
-# part it overlaps this much both ways (grown by PART_GAP points for the check)
-PART_MATCH = 0.6
+# part it overlaps this much both ways (grown by PART_GAP points for the check):
+# a box that cuts a label off the part, not one over two of its three stacked
+# drawings
+PART_MATCH = 0.8
 PART_GAP = 4
 # a bounding box is (x1, y1, x2, y2)
 BOX_LENGTH = 4
@@ -410,33 +426,211 @@ def _line_pieces(obj) -> list[list[float]] | None:
     ]
 
 
-def paragraph_boxes(text_blocks: list[tuple[list[float], str]]) -> list[list[float]]:
-    """Return the boxes of the text blocks too long to be a figure's labels."""
+Run = tuple[list[float], str]
+
+
+def _page_runs(
+    page: pdfium.PdfPage, shown_box: Callable[[list[float]], list[float] | None]
+) -> list[Run]:
+    """Return the runs of text the page draws (page_space boxes), with their text."""
+    textpage = page.get_textpage()
+    try:
+        runs = []
+        for i in range(textpage.count_rects()):
+            rect = textpage.get_rect(i)
+            if (shown := shown_box(list(rect))) is not None:
+                runs.append((shown, textpage.get_text_bounded(*rect)))
+        return runs
+    finally:
+        textpage.close()
+
+
+def _level(a: list[float], b: list[float]) -> bool:
+    """Whether two runs are on one line of text (RUN_LEVEL)."""
+    shared = min(a[3], b[3]) - max(a[1], b[1])
+    return shared >= RUN_LEVEL * min(a[3] - a[1], b[3] - b[1])
+
+
+def _runs_join(a: list[float], b: list[float]) -> bool:
+    """Whether two runs of a block are one piece of it (RUN_LEVEL, RUN_GAP)."""
+    line = max(a[3] - a[1], b[3] - b[1])
+    across = a[0] < b[2] and b[0] < a[2]
+    overlap = a[1] < b[3] and b[1] < a[3]
+    return (
+        (_level(a, b) and boxes_near(a, b, RUN_GAP * line))
+        or (across and boxes_near(a, b, RUN_LINE_GAP * line))
+        or (overlap and boxes_near(a, b, RUN_TOUCH * line))
+    )
+
+
+def _words(text: str) -> int:
+    """
+    Count the words in a run's text: the text layer spaces out the glyphs
+    of a formula or label (e.g. "x = + (R)"), so a bare symbol is none.
+    """
+    return sum(any(c.isalnum() for c in token) for token in text.split())
+
+
+def _pieces(
+    runs: list[Run], join: Callable[[list[float], list[float]], bool] = _runs_join
+) -> list[list[int]]:
+    """Group a block's runs into pieces (join): the indexes of each's runs."""
+    parent = list(range(len(runs)))
+    for i in range(len(runs)):
+        for j in range(i + 1, len(runs)):
+            if join(runs[i][0], runs[j][0]):
+                parent[_find(parent, j)] = _find(parent, i)
+    pieces: dict[int, list[int]] = {}
+    for i in range(len(runs)):
+        pieces.setdefault(_find(parent, i), []).append(i)
+    return list(pieces.values())
+
+
+def _box_of(piece: list[int], runs: list[Run]) -> list[float]:
+    box = runs[piece[0]][0]
+    for i in piece[1:]:
+        box = union(box, runs[i][0])
+    return box
+
+
+def _loosened(box: list[float], block: list[float], runs: list[Run]) -> list[float]:
+    """
+    Return a piece of a block's runs, as loose as the parser's box is around
+    all of them (clipped to the block), so a label near LABEL_DISTANCE joins.
+    """
+    tight = _box_of(list(range(len(runs))), runs)
     return [
-        bbox
-        for bbox, text in text_blocks
-        if is_box(bbox) and text and len(text.split()) > MAX_LABEL_WORDS
+        max(block[0], box[0] - max(0, tight[0] - block[0])),
+        max(block[1], box[1] - max(0, tight[1] - block[1])),
+        min(block[2], box[2] + max(0, block[2] - tight[2])),
+        min(block[3], box[3] + max(0, block[3] - tight[3])),
     ]
+
+
+def _drawing_between(a: list[float], b: list[float], tall: list[list[float]]) -> bool:
+    """
+    Whether one of the page's tall objects (page_layout) lies between two
+    level runs: a drawing's stroke, which a picture of a formula in a line of
+    text (its brackets and fraction bars) has none of.
+    """
+    left, right = min(a[2], b[2]), max(a[0], b[0])
+    bottom, top = max(a[1], b[1]), min(a[3], b[3])
+    return any(
+        g[0] < right and left < g[2] and g[1] < top and bottom < g[3] for g in tall
+    )
+
+
+def _is_prose(piece: list[int], runs: list[Run], tall: list[list[float]]) -> bool:
+    """
+    Whether a piece of a block's runs is text rather than labels: more than
+    MAX_LABEL_WORDS words, counting the block's other runs level with it and
+    not across a drawing from it. A picture of a formula in a sentence splits
+    a line into pieces (e.g. "The relations" and "can then be written" either
+    side of one), which are not its labels; labels level with each other (e.g.
+    "E1" and "E2" inside a drawing) are few words, and one level with a line
+    of the text on the drawing's other side is still a label.
+    """
+    box = _box_of(piece, runs)
+    words = sum(_words(runs[i][1]) for i in piece)
+    words += sum(
+        _words(text)
+        for i, (run, text) in enumerate(runs)
+        if i not in piece and _level(run, box) and not _drawing_between(run, box, tall)
+    )
+    return words > MAX_LABEL_WORDS
+
+
+def text_pieces(
+    text_blocks: list[tuple[list[float], str]],
+    runs: list[Run],
+    tall: list[list[float]],
+) -> tuple[list[list[float]], list[list[float]]]:
+    """
+    Split the page's text blocks into paragraphs and possible figure labels.
+
+    A block of at most MAX_LABEL_WORDS words is a possible label, split into
+    rows where its runs lie on different lines or across a drawing (e.g. a
+    drawing's "Mt" and the "d" of a formula beside it, which the parser
+    joined in one block); one whose runs make one row keeps the parser's box,
+    a little looser than theirs. A row of labels (e.g. "10 in  20 in" along a
+    drawing) is kept whole, since it can be what joins the drawing's parts.
+
+    A longer block is split into the pieces of the runs drawn inside it (_pieces): the
+    parser can put a drawing's labels in one block with each other (e.g.
+    "z 1 y 2 x Mt a f f f f" spread over a drawing) or with the paragraph
+    beside them (e.g. "E1 E2 computing the location of the neutral axis"). A
+    piece that is prose (_is_prose) is a paragraph, boxed to its own runs;
+    the rest are possible labels. A long block that is all prose, or has no
+    runs in the page's text layer, is a paragraph with the parser's box.
+    """
+    paragraphs, labels = [], []
+    for bbox, text in text_blocks:
+        if not (is_box(bbox) and text):
+            continue
+        inside = [run for run in runs if share_inside(run[0], bbox) >= LABEL_RUN_INSIDE]
+        if len(text.split()) <= MAX_LABEL_WORDS:
+
+            def same_row(a: list[float], b: list[float]) -> bool:
+                return _runs_join(a, b) or (
+                    _level(a, b) and not _drawing_between(a, b, tall)
+                )
+
+            rows = _pieces(inside, same_row)
+            if len(rows) > 1:
+                labels += [
+                    _loosened(_box_of(row, inside), bbox, inside) for row in rows
+                ]
+            else:
+                labels.append(bbox)
+            continue
+        if not inside:
+            paragraphs.append(bbox)
+            continue
+        pieces = _pieces(inside)
+        prose = [_is_prose(piece, inside, tall) for piece in pieces]
+        if all(prose):
+            paragraphs.append(bbox)
+            continue
+        for piece, is_prose in zip(pieces, prose, strict=True):
+            box = _box_of(piece, inside)
+            if is_prose:
+                paragraphs.append(box)
+            else:
+                labels.append(_loosened(box, bbox, inside))
+    return paragraphs, labels
 
 
 def find_figure_boxes(
     page: pdfium.PdfPage, text_blocks: list[tuple[list[float], str]]
 ) -> list[tuple[list[float], list[list[float]]]]:
+    """Return the candidate figure boxes on one page (page_layout)."""
+    return page_layout(page, text_blocks)[0]
+
+
+def page_layout(
+    page: pdfium.PdfPage, text_blocks: list[tuple[list[float], str]]
+) -> tuple[list[tuple[list[float], list[list[float]]]], list[list[float]]]:
     """
     Candidate figure boxes on one page (display_box coordinates), top to bottom,
     each with its parts: more than one when it is several items side by side
-    (merge_side_by_side). Candidates are images, form XObjects and vector-path
-    clusters too big to be rules; short text blocks touching one (its labels)
-    are folded in.
+    (merge_side_by_side); and the page's paragraphs (text_pieces). Candidates
+    are images, form XObjects and vector-path clusters too big to be rules;
+    short text touching one (its labels) is folded in.
     """
     width, height = page.get_width(), page.get_height()
     area = width * height
     shown_box = page_space(page)
-    images, paths = [], []
+    images, paths, tall = [], [], []
     for obj in page.get_objects(max_depth=0):
         bounds = shown_box(list(obj.get_bounds()))
         if bounds is None:
             continue
+        if (
+            obj.type != pdfium_c.FPDF_PAGEOBJ_TEXT
+            and bounds[3] - bounds[1] >= MIN_DRAWING_SIZE
+            and box_area(bounds) <= MAX_FIGURE_PAGE_FRACTION * area
+        ):
+            tall.append(bounds)
         if obj.type in (pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_FORM):
             images.append(bounds)
         elif (
@@ -470,26 +664,24 @@ def find_figure_boxes(
         if b[2] - b[0] >= MIN_FIGURE_SIDE and b[3] - b[1] >= MIN_FIGURE_SIDE
     ]
 
-    paragraphs = paragraph_boxes(text_blocks)
+    runs = _page_runs(page, shown_box)
+    paragraphs, labels = text_pieces(text_blocks, runs, tall)
     # a short block lying in a paragraph is a piece of it (the parser splits a
     # formula in a sentence into fragments), not a label: folding those in
     # walks a figure's box over the text beside it
     labels = [
-        bbox
-        for bbox, text in text_blocks
-        if is_box(bbox)
-        and text
-        and len(text.split()) <= MAX_LABEL_WORDS
-        and not any(share_inside(bbox, p) >= LABEL_IN_PARAGRAPH for p in paragraphs)
+        label
+        for label in labels
+        if not any(share_inside(label, p) >= LABEL_IN_PARAGRAPH for p in paragraphs)
     ]
-    labels = _without_paragraph_runs(page, shown_box, labels, paragraphs)
+    labels = _without_paragraph_runs(runs, labels, paragraphs)
     for _ in range(3):
         boxes = merge_boxes([_with_labels(box, labels) for box in boxes])
 
     items = merge_side_by_side(boxes, SIDE_BY_SIDE_GAP * width)
     items = [(b, p) for b, p in items if box_area(b) <= MAX_FIGURE_PAGE_FRACTION * area]
     # PDF y grows upwards, so the highest y2 is the top of the page
-    return sorted(items, key=lambda item: (-item[0][3], item[0][0]))
+    return sorted(items, key=lambda item: (-item[0][3], item[0][0])), paragraphs
 
 
 def _continues(run: list[float], paragraph: list[float]) -> bool:
@@ -515,8 +707,7 @@ def _continues(run: list[float], paragraph: list[float]) -> bool:
 
 
 def _without_paragraph_runs(
-    page: pdfium.PdfPage,
-    shown_box: Callable[[list[float]], list[float] | None],
+    runs: list[Run],
     labels: list[list[float]],
     paragraphs: list[list[float]],
 ) -> list[list[float]]:
@@ -532,18 +723,11 @@ def _without_paragraph_runs(
     """
     if not paragraphs:
         return labels
-    textpage = page.get_textpage()
-    try:
-        runs = [
-            shown
-            for i in range(textpage.count_rects())
-            if (shown := shown_box(list(textpage.get_rect(i)))) is not None
-        ]
-    finally:
-        textpage.close()
     kept = []
     for label in labels:
-        inside = [run for run in runs if share_inside(run, label) >= LABEL_RUN_INSIDE]
+        inside = [
+            box for box, _ in runs if share_inside(box, label) >= LABEL_RUN_INSIDE
+        ]
         if not inside:
             kept.append(label)
             continue
@@ -583,14 +767,16 @@ def matching_part(box: list[float], parts: list[list[float]]) -> list[float] | N
 def _beside(box: list[float], label: list[float]) -> bool:
     """
     Whether a label lies beside, above or below a box (level with it on one
-    axis), or is no wider than a letter or two. A wider one that only meets
-    the box at a corner is a line of text that ends near it, e.g. an
-    instruction under the text column beside a figure.
+    axis: most of its width or height alongside the box), or is no wider
+    than a letter or two. A wider one that only meets the box at a corner is
+    a line of text that ends near it, e.g. an instruction under the text
+    column beside a figure, or the first line of the paragraph beside it.
     """
+    width, height = label[2] - label[0], label[3] - label[1]
     return (
-        (label[0] < box[2] and box[0] < label[2])
-        or (label[1] < box[3] and box[1] < label[3])
-        or label[2] - label[0] <= CORNER_LABEL_WIDTH
+        min(label[2], box[2]) - max(label[0], box[0]) >= LABEL_BESIDE * width
+        or min(label[3], box[3]) - max(label[1], box[1]) >= LABEL_BESIDE * height
+        or width <= CORNER_LABEL_WIDTH
     )
 
 

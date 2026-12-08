@@ -54,13 +54,12 @@ from learning_resources.converters.figures import (
     Figure,
     FigureOutput,
     display_box,
-    find_figure_boxes,
     fraction_box,
     is_blank,
     is_box,
     matching_part,
+    page_layout,
     page_prompt,
-    paragraph_boxes,
     parse_figure_mark,
     parse_region_ocr,
     region_decisions,
@@ -321,8 +320,7 @@ class OpenDataLoaderLLMConverter:
                         for b in pages[page_num]
                         if b.block_type != BlockType.IMAGE
                     ]
-                    boxes = find_figure_boxes(page, text_blocks)
-                    self._paragraphs[page_num] = paragraph_boxes(text_blocks)
+                    boxes, self._paragraphs[page_num] = page_layout(page, text_blocks)
                     width, height = page.get_width(), page.get_height()
                     self._page_sizes[page_num] = (width, height)
                     page.close()
@@ -813,10 +811,17 @@ class OpenDataLoaderLLMConverter:
             padded = _padded(figure.bounding_box)
             # several items side by side kept as one graphic: their box can
             # span a paragraph between or around them, which is left out (but
-            # not where it runs into an item, nor labels the items share)
+            # not where it runs into an item, nor labels the items share). A
+            # paragraph wholly inside the crop stays: its block left the
+            # markdown with the figure (_with_figure_blocks), so the crop is
+            # the only place it is
             erase, spare = (
                 (
-                    self._paragraphs.get(figure.page_number, []),
+                    [
+                        p
+                        for p in self._paragraphs.get(figure.page_number, [])
+                        if share_inside(p, padded) < 1
+                    ],
                     [_padded(part) for part in figure.parts],
                 )
                 if figure.kind == GRAPHIC and figure.side_by_side

@@ -1,4 +1,5 @@
 import json
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ from learning_resources.converters.figures import (
     display_box,
     find_figure_boxes,
     matching_part,
+    page_layout,
     parse_figure_mark,
     snap_to_ink,
 )
@@ -713,6 +715,130 @@ def test_a_paragraph_lines_tail_is_not_a_label(tmp_path):
     assert box == pytest.approx([310, 300, 410, 400], abs=1)
 
 
+def test_a_long_block_of_a_drawings_labels_is_folded_in(tmp_path):
+    """
+    The parser can put a drawing's labels in one block of more words than a
+    label has (1.050 emech8_04 p3: "z 1 y 2 x Mt a f f f f"): it is not a
+    paragraph, so the labels below the drawing, which its box reaches, join
+    """
+    # (media box x; the crop box starts at 90) labels inside the figure, which
+    # is x 310-410, y 300-400 as shown, and "4", "a" and "3" just below it
+    inside = [
+        (404, 380, "z"),
+        (404, 350, "1"),
+        (430, 370, "y"),
+        (404, 320, "2"),
+        (450, 360, "x"),
+        (420, 340, "Mt"),
+        (470, 350, "f"),
+        (480, 330, "f"),
+    ]
+    below = [(402, 291, "4"), (440, 291, "a"), (490, 291, "3")]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, inside + below))
+    try:
+        page = pdf[0]
+        block = ([312, 289, 400, 388], "z 1 y 2 x Mt f f 4 a 3")
+        labels = [([x - 92, 289, x - 84, 298], text) for x, _, text in below]
+        [(box, _)], paragraphs = page_layout(page, [block, *labels])
+    finally:
+        pdf.close()
+    assert paragraphs == []
+    assert box[1] < 292  # down over "4", "a" and "3"
+
+
+def test_a_drawings_label_in_a_block_with_the_text_beside_it(tmp_path):
+    """
+    The parser can put a drawing's label in one block with the paragraph
+    beside it (1.050 emech9_04 p19: "E1 E2 computing the location of"): the
+    paragraph is only the text's own lines, and a label next to the drawing
+    that the block's box covered still joins it
+    """
+    # (media box x; the crop box starts at 90) the paragraph starts at 430,
+    # 20 pt right of the figure; "h/2" is 4 pt right of the figure, between
+    # two of its lines
+    words = [
+        (520, 380, "What does this mean? Think of it as a machine"),
+        (520, 368, "for computing the location of the neutral axis,"),
+        (520, 356, "but at the centroid of the area weighted by the"),
+        (410, 370, "E1"),
+        (450, 370, "E2"),
+        (504, 362, "h/2"),
+    ]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        block = (
+            [318, 354, 620, 390],
+            "E1 E2 What does this mean? Think of it as a machine for computing",
+        )
+        label = ([413, 360, 426, 368], "h/2")
+        [(box, _)], [paragraph] = page_layout(page, [block, label])
+    finally:
+        pdf.close()
+    assert paragraph[0] == pytest.approx(430, abs=1)
+    assert 425 < box[2] < 430  # out over "h/2", not to the paragraph
+
+
+def _inline_formula_pdf(tmp_path):
+    """
+    Write a page with a picture of a formula (x 200-260, y 495-515) in a line
+    of text, and a line under it.
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    picture = Image.new("RGB", (60, 20), "black")
+    data = BytesIO()
+    picture.save(data, format="PNG")
+    page.insert_image(
+        pymupdf.Rect(200, 792 - 515, 260, 792 - 495), stream=data.getvalue()
+    )
+    for x, y, text in [
+        (100, 500, "The force deformation relations"),
+        (265, 500, "can then be written as"),
+        (100, 485, "where the elements of the matrix are given by"),
+    ]:
+        page.insert_text((x, 792 - y), text, fontname="helv", fontsize=8)
+    path = tmp_path / "inline.pdf"
+    doc.save(path)
+    return path
+
+
+def test_text_either_side_of_a_formula_picture_is_not_its_labels(tmp_path):
+    """
+    A picture of a formula in a line splits the line into short pieces: they
+    are text, not labels for it (1.050 emech5_04 p29)
+    """
+    pdf = pdfium.PdfDocument(_inline_formula_pdf(tmp_path))
+    try:
+        block = (
+            [98, 482, 340, 508],
+            "The force deformation relations can then be written as where the",
+        )
+        [(box, _)], _ = page_layout(pdf[0], [block])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([200, 495, 260, 515], abs=1)
+
+
+def test_a_label_block_over_two_lines_is_split(tmp_path):
+    """
+    The parser can join a drawing's label with a piece of the formula beside
+    it, a line above, in one short block (1.050 emech8_04 p15: "Mt" and "d"):
+    the label joins the drawing, the formula doesn't
+    """
+    # (media box x; the crop box starts at 90) "Mt" 4 pt under the figure,
+    # "d" well to its left, a line above "Mt"
+    words = [(420, 288, "Mt"), (300, 300, "d")]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        block = ([208, 286, 345, 308], "Mt d")
+        [(box, _)] = find_figure_boxes(pdf[0], [block])
+    finally:
+        pdf.close()
+    assert box[1] < 292  # down over "Mt"
+    assert box[0] > 300  # not out to "d"
+
+
 @pytest.mark.parametrize(
     ("box", "expected"),
     [
@@ -722,6 +848,8 @@ def test_a_paragraph_lines_tail_is_not_a_label(tmp_path):
         ([80, 100, 500, 370], None),
         # beside both
         ([520, 100, 600, 200], None),
+        # over two of the three drawings stacked in the left part: not the part
+        ([80, 100, 191, 280], None),
     ],
 )
 def test_matching_part(box, expected):
@@ -879,6 +1007,35 @@ def test_rejected_crop_falls_back_to_placeholder(figure_page, mocker, tmp_path):
     assert figure.path is None
     assert figure.placeholder() in markdown
     assert ".png" not in markdown
+
+
+def test_side_by_side_crop_keeps_a_paragraph_wholly_inside_it(mocker, no_pdf):
+    """
+    A side-by-side graphic's crop leaves out the paragraphs that run into it,
+    but not one wholly inside it: that one's block left the markdown with the
+    figure, so the crop is the only place it is
+    """
+    converter = OpenDataLoaderLLMConverter(Path("test.pdf"))
+    figure = Figure(
+        "p1_1",
+        1,
+        [100, 400, 500, 600],
+        None,
+        612,
+        792,
+        kind=GRAPHIC,
+        parts=[[100, 400, 250, 600], [350, 400, 500, 600]],
+    )
+    converter.figures = [figure]
+    inside = [260, 420, 340, 440]  # a caption between the parts
+    across = [300, 300, 560, 410]  # a paragraph the crop reaches into
+    converter._paragraphs = {1: [inside, across]}  # noqa: SLF001
+    renderer = mocker.Mock(**{"extract_region.return_value": None})
+    converter._page_renderer = renderer  # noqa: SLF001
+    converter._save_graphics()  # noqa: SLF001
+    _page, _box, erase, spare = renderer.extract_region.call_args.args
+    assert erase == [across]
+    assert len(spare) == 2
 
 
 def test_figure_ocr_failure_keeps_parsed_text(figure_page):
