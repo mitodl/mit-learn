@@ -11,7 +11,6 @@ import { styled } from "ol-components"
 import TopicChannelTemplate, {
   DepartmentChannelTemplate,
 } from "./ChannelRedesignTemplate"
-import useChannelPageRedesign from "./useChannelPageRedesign"
 
 const TOPICS_LABEL = "Topic"
 const DEPARTMENTS_LABEL = "Department"
@@ -75,7 +74,6 @@ const ChannelPageTemplate: React.FC<ChannelSkeletonProps> = ({
   channelType,
   name,
 }) => {
-  const channelRedesign = useChannelPageRedesign(channelType)
   const getChannelTemplate = (channelType: string) => {
     switch (channelType) {
       case ChannelTypeEnum.Unit:
@@ -83,9 +81,7 @@ const ChannelPageTemplate: React.FC<ChannelSkeletonProps> = ({
       case ChannelTypeEnum.Topic:
         return TopicChannelTemplate
       case ChannelTypeEnum.Department:
-        return channelRedesign
-          ? DepartmentChannelTemplate
-          : DefaultChannelTemplate
+        return DepartmentChannelTemplate
       default:
         return DefaultChannelTemplate
     }

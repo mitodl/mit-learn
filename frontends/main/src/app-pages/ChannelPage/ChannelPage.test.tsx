@@ -15,19 +15,13 @@ import invariant from "tiny-invariant"
 import ChannelPage from "./ChannelPage"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
-import { FeatureFlags } from "@/common/feature_flags"
 import { DEPARTMENTS_LABEL, TOPICS_LABEL } from "./ChannelPageTemplate"
 
 jest.mock("@/common/useFeatureFlag")
 jest.mock("@/common/useFeatureFlagsSettled")
 
-/* Every flag off. The topic cases below are the redesigned page, which is no
-   longer behind one; the department cases turn theirs on for themselves. */
 beforeEach(() => {
   jest.mocked(useFeatureFlag).mockImplementation(() => false)
-  /* The page holds a spinner until the flags are in rather than render on a
-     fallback value, so without this every case here waits on one. Settled
-     is the state these tests are about; the waiting is its own case below. */
   jest.mocked(useFeatureFlagsSettled).mockReturnValue(true)
 })
 
@@ -134,6 +128,12 @@ const setupApis = (
     results: [],
   })
 
+  // A redesigned hero's Featured row reads the channel's own featured list.
+  setMockResponse.get(
+    `${urls.channels.featured(channel.channel_type, channel.name)}?limit=12`,
+    { count: 0, next: null, previous: null, results: [] },
+  )
+
   return {
     channel,
   }
@@ -145,11 +145,6 @@ const setupTopicApis = (channel: Channel) => {
     "Topic channel must have a topic",
   )
   const topic = factories.learningResources.topic()
-  // The hero's Featured row reads the channel's own featured list.
-  setMockResponse.get(
-    `${urls.channels.featured(channel.channel_type, channel.name)}?limit=12`,
-    { count: 0, next: null, previous: null, results: [] },
-  )
   channel.channel_url = `/c/${channel.channel_type}/${channel.name.replace(/\s/g, "-")}`
   topic.channel_url = channel.channel_url
   topic.id = channel.topic_detail.topic ?? 0
@@ -186,6 +181,12 @@ const setupTopicApis = (channel: Channel) => {
     subTopicChannels,
   }
 }
+
+/** The channel types that draw the redesigned page. */
+const REDESIGNED_CHANNEL_TYPES: string[] = [
+  ChannelTypeEnum.Topic,
+  ChannelTypeEnum.Department,
+]
 
 const ALL_CHANNEL_TYPES = Object.values(ChannelTypeEnum).map((v) => ({
   channelType: v,
@@ -248,11 +249,11 @@ describe.each(ALL_CHANNEL_TYPES)(
       await screen.findAllByText(channel.title)
 
       /**
-       * Except on a topic, whose redesigned hero carries the public
+       * Except on a redesigned page, whose hero carries the public
        * description instead -- see the design on `TopicChannelTemplate`. The
        * configured heading and sub-heading are not part of it.
        */
-      if (channelType === ChannelTypeEnum.Topic) {
+      if (REDESIGNED_CHANNEL_TYPES.includes(channelType)) {
         expect(screen.queryByText(channel.configuration.sub_heading)).toBe(null)
         return
       }
@@ -328,11 +329,12 @@ describe.each(NON_UNIT_CHANNEL_TYPES)(
           .getComputedStyle(el)
           .backgroundImage.includes(channel.configuration.banner_background)
       // Banner background image
-      if (channelType === ChannelTypeEnum.Topic) {
-        /* The redesigned topic hero paints no photograph: the design dropped
-           it for plain white, so the channel's configured banner is drawn
-           nowhere in the hero -- not behind the title and not on a band of
-           its own. */
+      if (REDESIGNED_CHANNEL_TYPES.includes(channelType)) {
+        /* A redesigned hero paints no configured banner: the topic design
+           dropped the photograph for plain white, and a department draws
+           its own artwork from `DEPARTMENT_BANNERS` where it has some. So
+           the channel's configured banner is drawn nowhere in the hero --
+           not behind the title and not on a band of its own. */
         const hero = title.closest("section")
         expect(hero).not.toBe(null)
         expect(
@@ -341,8 +343,8 @@ describe.each(NON_UNIT_CHANNEL_TYPES)(
       } else {
         expect(someAncestor(title, paintsBanner)).toBe(true)
       }
-      // logo -- not on a topic, whose hero is title and text only.
-      if (channelType !== ChannelTypeEnum.Topic) {
+      // logo -- not on a redesigned page, whose hero is title and text only.
+      if (!REDESIGNED_CHANNEL_TYPES.includes(channelType)) {
         getByImageSrc(
           view.container,
           `${window.origin}${channel.configuration.logo}`,
@@ -367,9 +369,9 @@ describe.each(NON_UNIT_CHANNEL_TYPES)(
           { level: 1, name: channel.title },
           { level: 2, name: `Search within ${channel.title}` },
           { level: 3, name: "Search Results" },
-          /* A topic has no facet sidebar, so no "Filter" heading: its design
-             puts Format, Certificate and Free in a bar above the results. */
-          ...(channelType === ChannelTypeEnum.Topic
+          /* A redesigned page has no facet sidebar, so no "Filter" heading:
+             its design puts its filters in a bar above the results. */
+          ...(REDESIGNED_CHANNEL_TYPES.includes(channelType)
             ? []
             : [{ level: 3, name: "Filter" }]),
         ])
@@ -379,51 +381,22 @@ describe.each(NON_UNIT_CHANNEL_TYPES)(
 )
 
 /**
- * The topic page's design has no subtopic or related-topic chips -- its hero is
- * the breadcrumb, the title with Follow, the description, and the featured
- * row. The chips those tests covered are gone with it; subtopic navigation
- * still lives on the topics listing page, which has its own tests.
+ * No channel page waits for the flags to arrive. Holding the page back draws a
+ * spinner first, and the page drawn over it then shifts the footer out of view.
  */
 describe("while the feature flags are still loading", () => {
   beforeEach(() => {
     jest.mocked(useFeatureFlagsSettled).mockReturnValue(false)
   })
 
-  /**
-   * The page is behind a flag, and a flag that has not loaded reads its env
-   * default, `false` here -- which is the same thing it reads when the page is
-   * genuinely off. Waiting is what stops a user who is entitled to
-   * the page being shown the one for someone who is not.
-   */
-  test("holds a spinner on a page a flag decides", async () => {
-    const { channel } = setupApis({
-      search_filter: "department=Theater+Arts",
-      channel_type: ChannelTypeEnum.Department,
-    })
-    renderWithProviders(<ChannelPage />, {
-      url: `/c/${channel.channel_type}/${channel.name}`,
-    })
-
-    await screen.findByRole("progressbar")
-    expect(
-      screen.queryByRole("heading", { level: 1, name: channel.title }),
-    ).toBe(null)
-  })
-
-  /**
-   * Only the department page is decided by a flag. Every other channel draws
-   * the same page whatever the flags come back saying -- the topic page among
-   * them, now that the page it had before the redesign is gone -- so waiting on
-   * them buys nothing and costs the reader a spinner.
-   */
   test.each([
     {
-      channelType: ChannelTypeEnum.Unit,
-      searchFilter: "department=mechanical",
+      channelType: ChannelTypeEnum.Department,
+      searchFilter: "department=Theater+Arts",
     },
     { channelType: ChannelTypeEnum.Topic, searchFilter: "topic=Physics" },
   ])(
-    "draws a $channelType page, which no flag decides, rather than waiting",
+    "draws a $channelType page rather than waiting",
     async ({ channelType, searchFilter }) => {
       const { channel } = setupApis({
         search_filter: searchFilter,
@@ -442,6 +415,12 @@ describe("while the feature flags are still loading", () => {
   )
 })
 
+/**
+ * The topic page's design has no subtopic or related-topic chips -- its hero is
+ * the breadcrumb, the title with Follow, the description, and the featured
+ * row. The chips those tests covered are gone with it; subtopic navigation
+ * still lives on the topics listing page, which has its own tests.
+ */
 describe("Channel Pages, Topic only", () => {
   test("shows only what the design's hero carries", async () => {
     const { channel } = setupApis({
@@ -461,15 +440,6 @@ describe("Channel Pages, Topic only", () => {
 })
 
 describe("Channel Pages, Department only", () => {
-  /* The department page is the topic page's, behind a flag of its own. */
-  beforeEach(() => {
-    jest
-      .mocked(useFeatureFlag)
-      .mockImplementation(
-        (flag) => flag === FeatureFlags.DepartmentPageRedesign,
-      )
-  })
-
   /**
    * A department channel, and the Featured row its hero will ask for.
    *
@@ -558,21 +528,6 @@ describe("Channel Pages, Department only", () => {
     })
 
     await screen.findByRole("button", { name: "Follow" })
-  }, 10000)
-
-  test("draws the old page with the flag off", async () => {
-    jest.mocked(useFeatureFlag).mockImplementation(() => false)
-    const { channel } = setupApis({
-      search_filter: "department=Theater+Arts",
-      channel_type: ChannelTypeEnum.Department,
-    })
-
-    renderWithProviders(<ChannelPage />, {
-      url: `/c/${channel.channel_type}/${channel.name}`,
-    })
-
-    await screen.findByRole("heading", { level: 1, name: channel.title })
-    expect(screen.queryByText("Featured")).toBe(null)
   }, 10000)
 })
 

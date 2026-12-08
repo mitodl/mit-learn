@@ -35,11 +35,15 @@ const featuredParams = (channelType: FeaturedChannelType, name: string) => ({
 })
 
 /**
- * The same type, where it arrives as a bare string -- from a URL, say.
+ * The same type, where it arrives as a bare string -- from a URL, say, or
+ * `null` for a channel that draws the page every other channel draws.
  *
- * Returns the type rather than a boolean so what follows is typed by it, and
- * kept here with `featuredParams` so the server route can ask without reaching
- * for `useChannelPageRedesign`, which is a hook and reads PostHog.
+ * Whether the description is drawn above the results, the layout of the
+ * results and what the server route prefetches all turn on this, and have to
+ * agree with each other and with the hero `ChannelPageTemplate` picks, so they
+ * ask here rather than each testing the channel type for itself.
+ *
+ * Returns the type rather than a boolean so what follows is typed by it.
  */
 const asRedesignedChannelType = (
   channelType: string,
