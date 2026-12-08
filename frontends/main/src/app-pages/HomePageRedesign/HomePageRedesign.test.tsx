@@ -44,7 +44,7 @@ const setupAPIs = ({ authenticated = false } = {}) => {
     results: [],
   })
   const news = newsEvents.newsItems({ count: 6 })
-  const events = newsEvents.eventItems({ count: 5 })
+  const events = newsEvents.eventItems({ count: 6 })
   setMockResponse.get(
     urls.newsEvents.list({
       feed_type: ["news"],
@@ -53,15 +53,7 @@ const setupAPIs = ({ authenticated = false } = {}) => {
     }),
     news,
   )
-  setMockResponse.get(
-    urls.newsEvents.list({
-      feed_type: ["events"],
-      limit: 5,
-      sortby: "event_date",
-    }),
-    events,
-  )
-  // The current page's events query.
+  // Both pages' events query.
   setMockResponse.get(
     urls.newsEvents.list({
       feed_type: ["events"],
@@ -335,8 +327,9 @@ describe("HomePageRedesign", () => {
 
     const eventsRegion = screen.getByRole("region", { name: "Events" })
     const eventLinks = within(eventsRegion).getAllByRole("link")
-    expect(eventLinks).toHaveLength(events.results.length)
-    events.results.forEach((item, i) => {
+    // Five of the six fetched.
+    expect(eventLinks).toHaveLength(5)
+    events.results.slice(0, 5).forEach((item, i) => {
       expect(eventLinks[i]).toHaveAttribute("href", item.url)
     })
   })
@@ -348,7 +341,7 @@ describe("HomePageRedesign", () => {
     setMockResponse.get(
       urls.newsEvents.list({
         feed_type: ["events"],
-        limit: 5,
+        limit: 6,
         sortby: "event_date",
       }),
       { ...events, results: [dated, withoutDate] },

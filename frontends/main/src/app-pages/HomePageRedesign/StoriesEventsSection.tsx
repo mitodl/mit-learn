@@ -3,25 +3,15 @@ import Image from "next/image"
 import Link from "next/link"
 import { Container, styled, truncateText } from "ol-components"
 import { ButtonLink } from "@mitodl/smoot-design"
-import {
-  useNewsEventsList,
-  NewsEventsListFeedTypeEnum,
-} from "api/hooks/newsEvents"
+import { useNewsEventsList } from "api/hooks/newsEvents"
 import type { EventFeedItem, NewsFeedItem } from "api/v0"
 import { LocalDate } from "ol-utilities"
 import { NEWS_LISTING } from "@/common/urls"
+// The queries the home page route prefetches, so nothing is fetched again.
+import { EVENTS_PARAMS, NEWS_PARAMS } from "@/app-pages/HomePage/queryParams"
 
-/** The same queries the home page route prefetches. */
-const NEWS_PARAMS = {
-  feed_type: [NewsEventsListFeedTypeEnum.News],
-  limit: 6,
-  sortby: "-news_date" as const,
-}
-const EVENTS_PARAMS = {
-  feed_type: [NewsEventsListFeedTypeEnum.Events],
-  limit: 5,
-  sortby: "event_date" as const,
-}
+/** The design lists five events; the shared query fetches six. */
+const EVENT_COUNT = 5
 
 const Section = styled.section(({ theme }) => ({
   backgroundColor: theme.custom.colors.white,
@@ -295,7 +285,7 @@ const StoriesEventsSection: React.FC = () => {
 
   if (!news || !events) return null
   const stories = news.results as NewsFeedItem[]
-  const upcoming = events.results as EventFeedItem[]
+  const upcoming = (events.results as EventFeedItem[]).slice(0, EVENT_COUNT)
 
   return (
     <Section aria-labelledby="stories-events-title">
