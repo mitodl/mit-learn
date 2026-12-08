@@ -2675,7 +2675,7 @@ requires-dist = [
     { name = "nested-lookup", specifier = ">=0.2.25,<0.3" },
     { name = "nh3", specifier = ">=0.3.0,<0.4" },
     { name = "ocw-data-parser", specifier = ">=0.35.1,<0.36" },
-    { name = "ol-llm", specifier = ">=0.0.14" },
+    { name = "ol-llm", specifier = ">=0.0.22" },
     { name = "onnxruntime", specifier = "==1.24.4" },
     { name = "openai", specifier = ">=2.0.0,<3" },
     { name = "opencv-python", specifier = ">=4.12.0.88,<5" },
@@ -3093,7 +3093,7 @@ wheels = [
 
 [[package]]
 name = "ol-llm"
-version = "0.0.14"
+version = "0.0.22"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -3107,9 +3107,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/01/e8/865669292272dd97c5d775ec456eadb086e70110d783859f162db75b9cfc/ol_llm-0.0.14.tar.gz", hash = "sha256:cf47cfefcdbb5c6838e4b18219be9b40a02e51952518a274e9efe4335d71a28e", size = 392689, upload-time = "2026-11-13T18:23:18.783Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/00/d5/1ef430979651c15d755fcdebef33dede7bae9e4d5c6a42f138afb2c5e8e4/ol_llm-0.0.22.tar.gz", hash = "sha256:5effa6fcdc68e5c5a0c53b553f48735be8ea2c7c4a8362c45367daa4cfc3eb6f", size = 462057, upload-time = "2026-12-04T20:02:24.281Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/39/1e/756587e760242c08110ce54884772671d9559bfb49260815e23a80fc5b5c/ol_llm-0.0.14-py3-none-any.whl", hash = "sha256:9c4fd7c0dfed096b8385782b00948ee6d277d318f4a553feacfb7f35969b9055", size = 215589, upload-time = "2026-11-13T18:23:17.165Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/9d/7d3b3e1641a48efb6ee0e0d8fcf0068bf39239ced39ee16a3584bda20f0a/ol_llm-0.0.22-py3-none-any.whl", hash = "sha256:1fbc7d5cd6cf279f8a9bbb30d7ff06bc73d7cb32926e33db95ea875132a55a75", size = 259075, upload-time = "2026-12-04T20:02:22.714Z" },
 ]
 
 [[package]]
@@ -3485,7 +3485,7 @@ wheels = [
 
 [[package]]
 name = "opik"
-version = "2.2.143"
+version = "2.3.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3-stubs", marker = "sys_platform == 'never'" },
@@ -3509,9 +3509,9 @@ dependencies = [
     { name = "uuid6" },
     { name = "watchfiles" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/f2/9d697979c013e7c8f64effcd57192a1e6021f6bb2ae8ad07496a27f6625c/opik-2.2.143.tar.gz", hash = "sha256:5e598742ca350c82e6ed819ccb41fd23ddadcd9997f925b178299fc0e9855683", size = 1433526, upload-time = "2026-11-06T08:43:48.202Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/df/cd/7bfc3c09f2478565472af96c19d744b079d51f86a43965dfb1c1896be9dd/opik-2.3.4.tar.gz", hash = "sha256:0df1b4ef9a6b62c0da36df5e9a61c4834d8949380a3d0620c3c1b7658e1692de", size = 1465025, upload-time = "2026-11-25T15:26:10.176Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/e0/c8d2fa58b3dc6f84f34afec20faf6d4f07eac69d8f0fd453ad55b8bb464c/opik-2.2.143-py3-none-any.whl", hash = "sha256:c6abe799a74706430b4f83b0be53033cc6faa479c9536eaf3bfffab3cf79f5fd", size = 2186292, upload-time = "2026-11-06T08:43:46.227Z" },
+    { url = "https://files.pythonhosted.org/packages/82/3c/1245c42402e527f9af24af869e73ec4d8cec1c0f0265ffefdd1c20e5c187/opik-2.3.4-py3-none-any.whl", hash = "sha256:ea5c8894c019aa7210acc403e57fa00a16013466f027418b3103d035942c5243", size = 2248092, upload-time = "2026-11-25T15:26:07.874Z" },
 ]
 
 [[package]]
