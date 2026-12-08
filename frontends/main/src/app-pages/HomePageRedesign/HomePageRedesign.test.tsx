@@ -1,5 +1,5 @@
 import React from "react"
-import { urls, setMockResponse } from "api/test-utils"
+import { makeRequest, urls, setMockResponse } from "api/test-utils"
 import {
   learningResources as lrFactories,
   newsEvents,
@@ -13,12 +13,10 @@ import { RECOMMENDER_QUERY_PARAM } from "@/common/urls"
 import HomePageFlagGate from "@/app-pages/HomePage/HomePageFlagGate"
 import HomePageRedesign from "./HomePageRedesign"
 import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePage/carousels"
-import {
-  EARN_PARAMS,
-  EXPLORE_TEXTBOOK_PARAMS,
-  EXPLORE_VIDEO_PARAMS,
-  LEARN_PARAMS,
-} from "./PathwayCards"
+import { FEATURED_ITEMS_LIMIT } from "./PathwayCards"
+
+const LEARNING_PATH_ENV = "NEXT_PUBLIC_HOME_FEATURED_LIST_LEARNINGPATH_ID"
+const LEARNING_PATH_ID = 479
 
 jest.mock("@/common/useFeatureFlag")
 jest.mock("@/common/analytics/posthog", () => ({
@@ -90,48 +88,59 @@ const setupAPIs = ({ authenticated = false } = {}) => {
     }),
     { count: 0, next: null, previous: null, results: [] },
   )
-  // The Explore, Learn and Earn cards' items.
+  // The Explore, Learn and Earn cards' items, all from one learning path.
+  const freeCourse = () =>
+    lrFactories.course({ free: true, certification: false })
   const pathways = {
-    video: lrFactories.video({ free: true, license_cc: true }),
-    textbook: lrFactories.documentResource({
-      resource_category: "Open Textbook",
-      free: true,
-      license_cc: true,
-    }),
-    learn: lrFactories.courses({ count: 2 }).results.map((course) => ({
-      ...course,
-      free: true,
-    })),
-    earn: lrFactories.courses({ count: 2 }).results.map((course) => ({
-      ...course,
-      free: false,
-      certification: true,
-    })),
+    explore: [
+      lrFactories.video({ free: true, license_cc: true }),
+      lrFactories.documentResource({
+        resource_category: "Open Textbook",
+        free: true,
+        license_cc: true,
+      }),
+    ],
+    learn: [freeCourse(), freeCourse()],
+    earn: [
+      lrFactories.course({ free: false, certification: true }),
+      lrFactories.program({ free: false, certification: true }),
+    ],
+    /** A third free course: past Learn's two. */
+    extra: freeCourse(),
   }
-  const page = <T,>(results: T[]) => ({
-    count: results.length,
-    next: null,
-    previous: null,
-    results,
-  })
-  setMockResponse.get(
-    urls.search.resources(EXPLORE_VIDEO_PARAMS),
-    page([pathways.video]),
+  // Mixed up, as editors might order them.
+  const items = [
+    pathways.earn[0],
+    pathways.explore[0],
+    pathways.learn[0],
+    pathways.explore[1],
+    pathways.earn[1],
+    pathways.learn[1],
+    pathways.extra,
+  ].map((resource, position) =>
+    lrFactories.learningPathRelationship({
+      resource,
+      child: resource.id,
+      parent: LEARNING_PATH_ID,
+      position,
+    }),
   )
   setMockResponse.get(
-    urls.search.resources(EXPLORE_TEXTBOOK_PARAMS),
-    page([pathways.textbook]),
-  )
-  setMockResponse.get(
-    urls.learningResources.featured(LEARN_PARAMS),
-    page(pathways.learn),
-  )
-  setMockResponse.get(
-    urls.learningResources.featured(EARN_PARAMS),
-    page(pathways.earn),
+    urls.learningPaths.resources({
+      learning_resource_id: LEARNING_PATH_ID,
+      limit: FEATURED_ITEMS_LIMIT,
+    }),
+    { count: items.length, next: null, previous: null, results: items },
   )
   return { news, events, pathways }
 }
+
+beforeEach(() => {
+  process.env[LEARNING_PATH_ENV] = String(LEARNING_PATH_ID)
+})
+afterEach(() => {
+  delete process.env[LEARNING_PATH_ENV]
+})
 
 const flagOn = (on: boolean) =>
   mockedUseFeatureFlag.mockImplementation(
@@ -187,13 +196,13 @@ describe("HomePageRedesign", () => {
     }
   })
 
-  test("Explore, Learn and Earn each feature two resources and link to search", async () => {
+  test("the learning path's items go to the cards: other content to Explore, free courses and programs to Learn, paid ones to Earn", async () => {
     const { pathways } = setupAPIs()
     renderWithProviders(<HomePageRedesign />)
     const cards = [
       {
         title: "Free learning materials",
-        items: [pathways.video, pathways.textbook],
+        items: pathways.explore,
         link: "Explore learning materials",
         href: routes.SEARCH_LEARNING_MATERIAL,
       },
@@ -223,6 +232,27 @@ describe("HomePageRedesign", () => {
         href,
       )
     }
+    expect(
+      screen.queryByRole("link", { name: pathways.extra.title }),
+    ).not.toBeInTheDocument()
+  })
+
+  test("without a learning path set, the cards feature nothing and fetch nothing", async () => {
+    setupAPIs()
+    delete process.env[LEARNING_PATH_ENV]
+    renderWithProviders(<HomePageRedesign />)
+    const learn = screen.getByRole("region", { name: "Free MIT courses" })
+    expect(
+      within(learn).getByRole("link", { name: "Browse free courses" }),
+    ).toBeInTheDocument()
+    expect(within(learn).queryAllByRole("listitem")).toHaveLength(0)
+    // Let the page's other queries start, so a stray one would show.
+    await within(learn).findByRole("heading", { name: "Free MIT courses" })
+    expect(
+      makeRequest.mock.calls.some(([args]) =>
+        args.url.includes("/api/v1/learningpaths/"),
+      ),
+    ).toBe(false)
   })
 
   test("free items show Free and their license; paid ones their certificate", async () => {
@@ -231,7 +261,9 @@ describe("HomePageRedesign", () => {
     const explore = screen.getByRole("region", {
       name: "Free learning materials",
     })
-    await within(explore).findByRole("link", { name: pathways.video.title })
+    await within(explore).findByRole("link", {
+      name: pathways.explore[0].title,
+    })
     expect(within(explore).getAllByText("Free")).toHaveLength(2)
     expect(within(explore).getAllByText("Open license")).toHaveLength(2)
     expect(within(explore).getByText("Open Textbook")).toBeInTheDocument()

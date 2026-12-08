@@ -5,17 +5,11 @@ import { LinkAdapter, Skeleton, styled } from "ol-components"
 import { RiAwardLine, RiPlayFill } from "@remixicon/react"
 import {
   CourseResourceCertificationTypeCodeEnum,
-  FeaturedListOfferedByEnum,
   ResourceTypeEnum,
-  type FeaturedApiFeaturedListRequest as FeaturedListParams,
   type LearningResource,
-  type LearningResourcesSearchApiLearningResourcesSearchRetrieveRequest as LearningResourcesSearchRetrieveRequest,
 } from "api"
-import {
-  useFeaturedLearningResourcesList,
-  useLearningResourceDetailSetCache,
-  useLearningResourcesSearch,
-} from "api/hooks/learningResources"
+import { useLearningResourceDetailSetCache } from "api/hooks/learningResources"
+import { useInfiniteLearningPathItems } from "api/hooks/learningPaths"
 import {
   DEFAULT_RESOURCE_IMG,
   formatDate,
@@ -25,6 +19,7 @@ import {
   useImageWithFallback,
 } from "ol-utilities"
 import { resourceDrawerPushUrl } from "@/page-components/LearningResourceDrawer/resourceDrawerPushUrl"
+import { env } from "@/env"
 import CtaLink from "./CtaLink"
 import { EARN_HREF, EXPLORE_HREF, LEARN_HREF } from "./links"
 
@@ -32,40 +27,30 @@ import { EARN_HREF, EXPLORE_HREF, LEARN_HREF } from "./links"
 const ITEM_COUNT = 2
 
 /**
- * As the current home page's featured carousel: Sloan and Professional
- * Education items show on their own channel pages only.
+ * One learning path holds every card's items, for editors to pick by hand;
+ * its items are sorted into the cards below. Enough for all three cards with
+ * room to spare.
  */
-const FEATURED_OFFERORS = Object.values(FeaturedListOfferedByEnum).filter(
-  (offeror) => offeror !== "see" && offeror !== "mitpe",
-)
+export const FEATURED_ITEMS_LIMIT = 24
 
-/** Learn: featured free courses. */
-export const LEARN_PARAMS: FeaturedListParams = {
-  limit: ITEM_COUNT,
-  offered_by: FEATURED_OFFERORS,
-  resource_type: ["course"],
-  free: true,
-}
+/** Courses and programs: what Learn and Earn feature. */
+const isCourseOrProgram = (resource: LearningResource) =>
+  resource.resource_type === ResourceTypeEnum.Course ||
+  resource.resource_type === ResourceTypeEnum.Program
 
-/** Earn: featured paid courses and programs that come with a certificate. */
-export const EARN_PARAMS: FeaturedListParams = {
-  limit: ITEM_COUNT,
-  offered_by: FEATURED_OFFERORS,
-  free: false,
-  certification: true,
-}
-
-/** Explore: the most viewed video, and the most viewed open textbook. */
-export const EXPLORE_VIDEO_PARAMS: LearningResourcesSearchRetrieveRequest = {
-  resource_type: ["video"],
-  sortby: "-views",
-  limit: 1,
-}
-export const EXPLORE_TEXTBOOK_PARAMS: LearningResourcesSearchRetrieveRequest = {
-  resource_category: ["Open Textbook"],
-  sortby: "-views",
-  limit: 1,
-}
+/**
+ * Explore: everything but courses and programs. Learn: free courses and
+ * programs. Earn: paid ones. Each keeps the path's order.
+ */
+const sortIntoCards = (resources: LearningResource[]) => ({
+  explore: resources.filter((r) => !isCourseOrProgram(r)).slice(0, ITEM_COUNT),
+  learn: resources
+    .filter((r) => isCourseOrProgram(r) && r.free)
+    .slice(0, ITEM_COUNT),
+  earn: resources
+    .filter((r) => isCourseOrProgram(r) && !r.free)
+    .slice(0, ITEM_COUNT),
+})
 
 type Pathway = {
   eyebrow: string
@@ -479,31 +464,27 @@ const PathwayCard: React.FC<{
 
 /** Explore, Learn and Earn: three ways in, each with two featured items. */
 const PathwayCards: React.FC = () => {
-  const video = useLearningResourcesSearch(EXPLORE_VIDEO_PARAMS)
-  const textbook = useLearningResourcesSearch(EXPLORE_TEXTBOOK_PARAMS)
-  const learn = useFeaturedLearningResourcesList(LEARN_PARAMS)
-  const earn = useFeaturedLearningResourcesList(EARN_PARAMS)
-  const explore = [
-    ...(video.data?.results ?? []),
-    ...(textbook.data?.results ?? []),
-  ]
+  const learningPathId = Number(
+    env("NEXT_PUBLIC_HOME_FEATURED_LIST_LEARNINGPATH_ID"),
+  )
+  const hasLearningPathId =
+    Number.isFinite(learningPathId) && learningPathId > 0
+  const { data, isLoading } = useInfiniteLearningPathItems(
+    { learning_resource_id: learningPathId, limit: FEATURED_ITEMS_LIMIT },
+    { enabled: hasLearningPathId },
+  )
+  const { explore, learn, earn } = sortIntoCards(
+    data?.pages[0]?.results.map((item) => item.resource) ?? [],
+  )
   return (
     <Cards>
       <PathwayCard
         pathway={EXPLORE}
         resources={explore}
-        isLoading={video.isLoading || textbook.isLoading}
+        isLoading={isLoading}
       />
-      <PathwayCard
-        pathway={LEARN}
-        resources={(learn.data?.results ?? []).slice(0, ITEM_COUNT)}
-        isLoading={learn.isLoading}
-      />
-      <PathwayCard
-        pathway={EARN}
-        resources={(earn.data?.results ?? []).slice(0, ITEM_COUNT)}
-        isLoading={earn.isLoading}
-      />
+      <PathwayCard pathway={LEARN} resources={learn} isLoading={isLoading} />
+      <PathwayCard pathway={EARN} resources={earn} isLoading={isLoading} />
     </Cards>
   )
 }
