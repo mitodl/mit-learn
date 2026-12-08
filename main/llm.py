@@ -14,17 +14,20 @@ def configure_ol_llm() -> None:
     Configure ol-llm for this process, once.
 
     Import this module only where ol-llm is used: importing ol_llm loads opik,
-    which main/boot_imports_test.py keeps off the boot path.
+    which main/boot_imports_test.py keeps off the boot path. Call it before any
+    ol-llm model call: without it ol-llm falls back to Settings.from_env(), which
+    has no Azure token provider.
     """
     decision_endpoint = settings.OL_LLM_AZURE_DECISION_ENDPOINT or None
     ol_llm.configure(
         ol_llm.Settings(
             environment=settings.OL_LLM_ENVIRONMENT,
             azure_decision_endpoint=decision_endpoint,
-            # Only azure-decision: models read it from here. Azure OpenAI chat and
-            # embedding calls get it through main.azure_openai's litellm params.
+            # ol-llm's own azure: and azure-decision: models authenticate with it.
+            # Built only when either Azure endpoint is configured, so local and CI
+            # runs without Azure never construct a credential.
             azure_ad_token_provider=azure_ad_token_provider()
-            if decision_endpoint
+            if decision_endpoint or settings.AZURE_OPENAI_ENDPOINT
             else None,
         )
     )

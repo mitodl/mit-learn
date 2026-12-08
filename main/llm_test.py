@@ -15,10 +15,11 @@ def mock_configure(mocker):
     llm.configure_ol_llm.cache_clear()
 
 
-def test_configure_ol_llm_without_decision_endpoint(settings, mocker, mock_configure):
-    """No decision endpoint means no Azure credential is built"""
+def test_configure_ol_llm_without_azure(settings, mocker, mock_configure):
+    """No Azure endpoint means no Azure credential is built"""
     settings.OL_LLM_ENVIRONMENT = "ci"
     settings.OL_LLM_AZURE_DECISION_ENDPOINT = ""
+    settings.AZURE_OPENAI_ENDPOINT = ""
     token_provider = mocker.patch("main.llm.azure_ad_token_provider")
 
     llm.configure_ol_llm()
@@ -44,4 +45,21 @@ def test_configure_ol_llm_with_decision_endpoint(settings, mocker, mock_configur
 
     configured = mock_configure.call_args.args[0]
     assert configured.azure_decision_endpoint == endpoint
+    assert configured.azure_ad_token_provider is provider
+
+
+def test_configure_ol_llm_with_only_azure_openai(settings, mocker, mock_configure):
+    """ol-llm's own azure: models get the token provider without a decision endpoint"""
+    settings.OL_LLM_AZURE_DECISION_ENDPOINT = ""
+    settings.AZURE_OPENAI_ENDPOINT = "https://ol-openai-mitlearn-ci.openai.azure.com/"
+
+    def provider():
+        return "token"
+
+    mocker.patch("main.llm.azure_ad_token_provider", return_value=provider)
+
+    llm.configure_ol_llm()
+
+    configured = mock_configure.call_args.args[0]
+    assert configured.azure_decision_endpoint is None
     assert configured.azure_ad_token_provider is provider
