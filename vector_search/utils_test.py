@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 from asgiref.sync import async_to_sync
 from django.conf import settings
@@ -1370,9 +1371,39 @@ def test_resource_embedding_checksum_tracks_the_version(mocker):
     every stored point.
     """
     before = resource_embedding_checksum("unchanged context")
-    mocker.patch("vector_search.utils.RESOURCE_EMBEDDING_VERSION", 2)
+    mocker.patch(
+        "vector_search.utils.RESOURCE_EMBEDDING_VERSION",
+        vs_utils.RESOURCE_EMBEDDING_VERSION + 1,
+    )
 
     assert resource_embedding_checksum("unchanged context") != before
+
+
+def test_resource_embedding_checksum_tracks_content_chunks():
+    """
+    The content chunks are part of the checksum, so content that changed while
+    the metadata did not still re-embeds the resource -- and a chunk boundary
+    that moved counts as a change too.
+    """
+    metadata_only = resource_embedding_checksum("context")
+    with_content = resource_embedding_checksum("context", ["chunk a", "chunk b"])
+
+    assert with_content != metadata_only
+    assert resource_embedding_checksum("context", ()) == metadata_only
+    assert resource_embedding_checksum("context", ["chunk a", "chunk b"]) == (
+        with_content
+    )
+    assert resource_embedding_checksum("context", ["chunk a chunk", "b"]) != (
+        with_content
+    )
+
+
+def test_resource_embedding_checksum_tracks_content_vector_dim(settings):
+    """Shortening the content vectors changes what is stored, so it re-embeds"""
+    before = resource_embedding_checksum("context", ["chunk"])
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 4
+
+    assert resource_embedding_checksum("context", ["chunk"]) != before
 
 
 @pytest.fixture
@@ -1386,7 +1417,7 @@ def serialized_course():
 def test_embedding_context_is_the_course_metadata_document(serialized_course):
     """
     The course metadata document -- the markdown rendering of the resource
-    drawer -- is the embedding context, so instructors, prices and dates are
+    drawer -- is the embedding context, so instructors, topics and dates are
     all searchable.
     """
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
@@ -1403,11 +1434,12 @@ def test_embedding_context_is_the_course_metadata_document(serialized_course):
         assert topic["name"] in context
 
 
-def test_embedding_context_matches_rendered_metadata_document(serialized_course):
+def test_embedding_context_leaves_out_offering_sections(serialized_course):
     """
-    The context leads with the same document that gets embedded into the
-    content file collection.
+    Sections about how a resource is offered rather than what it is about stay
+    in the drawer's document but out of the embedding context.
     """
+    serialized_course["free"] = True
     metadata_document = LearningResourceMetadataDisplaySerializer(
         serialized_course,
         context=vs_utils._metadata_serializer_context(),  # noqa: SLF001
@@ -1415,7 +1447,37 @@ def test_embedding_context_matches_rendered_metadata_document(serialized_course)
 
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
 
-    assert context.startswith(metadata_document)
+    # The drawer's document keeps them
+    assert "**Website**" in metadata_document
+    assert "**Free**" in metadata_document
+    for heading in (
+        "**Website**",
+        "**Free**",
+        "**Price**",
+        "**Certificate**",
+        "**Platform**",
+    ):
+        assert heading not in context
+    assert serialized_course["title"] in context
+
+
+def test_embedding_context_converts_html_and_drops_empty_sections(serialized_course):
+    """
+    Scraped HTML descriptions are embedded as markdown, and an empty section
+    (no topics) is left out instead of rendering as a bare table.
+    """
+    serialized_course["description"] = (
+        "<p>Intro to circuits.</p><ul><li>Python</li><li>Robots</li></ul>"
+    )
+    serialized_course["topics"] = []
+
+    context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
+
+    assert "<p>" not in context
+    assert "<li>" not in context
+    assert "Intro to circuits." in context
+    assert "* Python" in context
+    assert "**Topics**" not in context
 
 
 def test_embedding_context_is_none_when_the_document_cannot_render(
@@ -1492,10 +1554,11 @@ def test_unchanged_resource_is_not_re_embedded_on_the_next_run(mocker):
     )
 
 
-def test_embedding_context_includes_content_files(serialized_course):
+def test_embedding_context_leaves_out_content_files(serialized_course):
     """
-    Content file text should be folded into the embedding context for any
-    resource type, mirroring the OpenSearch query.
+    Content file text stays out of the metadata context -- folded in, a long
+    attachment drowned the title and description out of the vector. It goes to
+    the content chunks instead.
     """
     serialized_course["content_files"] = [
         {"content": "The first content file text"},
@@ -1505,19 +1568,185 @@ def test_embedding_context_includes_content_files(serialized_course):
 
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
 
-    assert context.endswith(
-        "\n\n## Content\nThe first content file text\n\nThe second content file text"
-    )
+    assert "content file text" not in context
+    assert "## Content" not in context
+    assert vs_utils._resource_content_chunks(serialized_course) == [  # noqa: SLF001
+        "The first content file text\n\nThe second content file text"
+    ]
 
 
-def test_embedding_context_includes_serialized_content_files():
-    """Content from a real serialized document resource ends up in the context"""
+def test_serialized_content_files_become_content_chunks():
+    """Content from a real serialized document resource ends up in its chunks"""
     resource = LearningResourceFactory.create(resource_type="document", published=True)
     ContentFileFactory.create(
         direct_learning_resource=resource, content="sentinel text", published=True
     )
     serialized = next(iter(serialize_bulk_learning_resources([resource.id])))
-    assert "sentinel text" in vs_utils._learning_resource_embedding_context(serialized)  # noqa: SLF001
+
+    assert "sentinel text" not in vs_utils._learning_resource_embedding_context(  # noqa: SLF001
+        serialized
+    )
+    assert vs_utils._resource_content_chunks(serialized) == ["sentinel text"]  # noqa: SLF001
+
+
+def test_resource_content_chunks_are_capped_evenly(mocker, settings):
+    """
+    Past the cap, chunks are taken evenly across the whole text rather than
+    from its start, so a long document is represented end to end.
+    """
+    settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = 4
+    mocker.patch(
+        "vector_search.utils._chunk_documents",
+        return_value=[mocker.Mock(page_content=f"c{i}") for i in range(10)],
+    )
+
+    chunks = vs_utils._resource_content_chunks({"content_files": [{"content": "x"}]})  # noqa: SLF001
+
+    assert chunks == ["c0", "c2", "c5", "c7"]
+
+
+@pytest.mark.parametrize(
+    ("max_chunks", "content_files"),
+    [
+        (0, [{"content": "some content"}]),
+        (64, []),
+        (64, [{"content": None}, {"content": ""}]),
+    ],
+)
+def test_resource_content_chunks_empty(settings, max_chunks, content_files):
+    """No content, or content vectors turned off, means no chunks"""
+    settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = max_chunks
+
+    assert vs_utils._resource_content_chunks({"content_files": content_files}) == []  # noqa: SLF001
+
+
+def test_content_vector_shortens_and_normalizes(settings):
+    """
+    A configured dimensionality keeps the leading components at unit length;
+    otherwise the vector is only flattened to plain floats.
+    """
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 0
+    assert vs_utils.content_vector(np.ones((10, 1))) == [1.0] * 10
+
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 2
+    assert vs_utils.content_vector([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) == pytest.approx(
+        [0.6, 0.8]
+    )
+
+
+def test_embed_content_chunks_maps_vectors_back_to_resources(mocker, settings):
+    """Chunks are embedded together and split back out, one multivector each"""
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 0
+    encoder = mocker.MagicMock()
+    encoder.dim.return_value = 1
+    encoder.embed_documents.side_effect = lambda texts: [[len(t)] for t in texts]
+    mocker.patch("vector_search.utils.dense_encoder", return_value=encoder)
+
+    multivectors = vs_utils._embed_content_chunks([["a", "bb"], [], ["ccc"]])  # noqa: SLF001
+
+    assert multivectors == [[[1.0], [2.0]], None, [[3.0]]]
+
+
+def test_embed_content_chunks_without_any_chunks(mocker):
+    """No chunks at all means no embedding call"""
+    encoder = mocker.patch("vector_search.utils.dense_encoder").return_value
+
+    assert vs_utils._embed_content_chunks([[], []]) == [None, None]  # noqa: SLF001
+    encoder.embed_documents.assert_not_called()
+
+
+def test_points_generator_adds_content_multivector():
+    """Only points with content chunks carry the content multivector"""
+    content_name = vs_utils.resource_content_vector_name()
+
+    with_content, without_content = vs_utils.points_generator(
+        ["id-1", "id-2"],
+        [{"id": 1}, {"id": 2}],
+        dense_encoded_docs=[[0.1, 0.2], [0.3, 0.4]],
+        sparse_encoded_docs=[{"indices": [1], "values": [1.0]}] * 2,
+        content_encoded_docs=[[[0.5, 0.6], [0.7, 0.8]], None],
+    )
+
+    assert with_content.vector[content_name] == [[0.5, 0.6], [0.7, 0.8]]
+    assert content_name not in without_content.vector
+
+
+def test_process_resource_embeddings_embeds_content_chunks(mocker):
+    """
+    A resource with content files gets its content multivector, and the
+    checksum covers the chunks it was built from.
+    """
+    _mock_resource_point(mocker, None)
+    resource = LearningResourceFactory.create(resource_type="document", published=True)
+    ContentFileFactory.create(
+        direct_learning_resource=resource, content="chunk text", published=True
+    )
+    serialized = next(iter(serialize_bulk_learning_resources([resource.id])))
+    context = vs_utils._learning_resource_embedding_context(serialized)  # noqa: SLF001
+
+    (point,) = vs_utils._process_resource_embeddings([serialized])  # noqa: SLF001
+
+    content_multivector = point.vector[vs_utils.resource_content_vector_name()]
+    assert len(content_multivector) == 1
+    assert point.payload[RESOURCE_EMBEDDING_CHECKSUM_FIELD] == (
+        resource_embedding_checksum(context, ["chunk text"])
+    )
+
+
+def _collection_with_vectors(mocker, vectors):
+    client = mocker.MagicMock()
+    client.get_collection.return_value.config.params.vectors = vectors
+    return client
+
+
+def test_ensure_resource_content_vector_creates_it(mocker):
+    """
+    A collection without the content multivector gets it added in place, as a
+    MaxSim multivector with no HNSW graph, kept on disk.
+    """
+    client = _collection_with_vectors(mocker, {"dense": mocker.Mock(size=10)})
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    create_kwargs = client.create_vector_name.call_args.kwargs
+    vector_name = vs_utils.resource_content_vector_name()
+    assert create_kwargs["vector_name"] == vector_name
+    config = create_kwargs["vector_name_config"].dense
+    assert config.size == vs_utils.resource_content_vector_dim()
+    assert config.multivector_config.comparator == models.MultiVectorComparator.MAX_SIM
+    diff = client.update_collection.call_args.kwargs["vectors_config"][vector_name]
+    assert diff.hnsw_config.m == 0
+    assert diff.on_disk is True
+
+
+def test_ensure_resource_content_vector_keeps_existing(mocker):
+    """An existing content multivector of the right size is left alone"""
+    client = _collection_with_vectors(
+        mocker,
+        {
+            vs_utils.resource_content_vector_name(): mocker.Mock(
+                size=vs_utils.resource_content_vector_dim()
+            )
+        },
+    )
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    client.update_collection.assert_not_called()
+
+
+def test_ensure_resource_content_vector_warns_on_size_mismatch(mocker):
+    """A content multivector of another size is reported, not silently reused"""
+    client = _collection_with_vectors(
+        mocker, {vs_utils.resource_content_vector_name(): mocker.Mock(size=99999)}
+    )
+    mock_log = mocker.patch("vector_search.utils.logger")
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    mock_log.warning.assert_called_once()
 
 
 def test_embedding_context_without_content_files(serialized_course):
@@ -1530,7 +1759,7 @@ def test_embedding_context_without_content_files(serialized_course):
 
 
 def test_embedding_context_truncates_content(mocker, serialized_course):
-    """The combined context should be truncated to the embedding model's limit."""
+    """The context should be truncated to the embedding model's limit."""
     encoder = mocker.MagicMock(
         model_name="test-model",
         token_encoding_name="test-encoding",  # noqa: S106
@@ -1540,13 +1769,11 @@ def test_embedding_context_truncates_content(mocker, serialized_course):
         "vector_search.utils.truncate_to_model_limit",
         side_effect=lambda text, *_args, **_kwargs: text[:10],
     )
-    serialized_course["content_files"] = [{"content": "0123456789ABCDEF"}]
-
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
 
     assert context == "# Informat"
     untruncated, model = truncate_mock.call_args.args
-    assert untruncated.endswith("## Content\n0123456789ABCDEF")
+    assert untruncated.startswith("# Information about this course:")
     assert model == "test-model"
     assert truncate_mock.call_args.kwargs == {"token_encoding_name": "test-encoding"}
 
@@ -2532,11 +2759,12 @@ def test_qdrant_cloud_inference_client(mocker, settings):
     assert second_call_kwargs.get("cloud_inference", False) is False
 
 
-def test_vector_search_hybrid(mocker, client):
+def test_vector_search_hybrid(mocker, client, settings):
     """
     Test that async_vector_search with hybrid_search=True searches using
-    sparse and dense vectors
+    sparse and dense vectors, and rescores with content when that is on
     """
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0.5
     mock_qdrant = mocker.patch(
         "qdrant_client.AsyncQdrantClient", return_value=mocker.AsyncMock()
     )()
@@ -2574,14 +2802,14 @@ def test_vector_search_hybrid(mocker, client):
     mock_qdrant.query_points.assert_called_once()
     call_args = mock_qdrant.query_points.call_args.kwargs
 
-    assert isinstance(call_args["query"], models.FusionQuery)
-    assert call_args["query"].fusion == models.Fusion.RRF
+    # Weighted RRF over the sparse, dense and content arms
+    assert isinstance(call_args["query"], models.RrfQuery)
+    assert call_args["query"].rrf.weights == [1.0, 1.0, 0.5]
 
     prefetches = call_args["prefetch"]
-    assert len(prefetches) == 2
+    assert len(prefetches) == 3
 
-    sparse_prefetch = prefetches[0]
-    dense_prefetch = prefetches[1]
+    sparse_prefetch, dense_prefetch, content_prefetch = prefetches
 
     assert sparse_prefetch.prefetch[0].using == "sparse-test-encoder"
     assert isinstance(sparse_prefetch.prefetch[0].query, models.SparseVector)
@@ -2589,6 +2817,54 @@ def test_vector_search_hybrid(mocker, client):
     assert sparse_prefetch.prefetch[0].query.values == [0.5, 0.6]
     assert dense_prefetch.prefetch[0].using == "dense-test-encoder"
     assert dense_prefetch.prefetch[0].query == [0.1, 0.2, 0.3]
+
+    # The content arm rescores both metadata arms' candidates with the query as
+    # a one-vector multivector, against the stored (unquantized) chunks
+    assert content_prefetch.using == vs_utils.resource_content_vector_name()
+    assert content_prefetch.query == [[0.1, 0.2, 0.3]]
+    assert content_prefetch.prefetch == [sparse_prefetch, dense_prefetch]
+    assert content_prefetch.params.quantization.ignore is True
+    assert content_prefetch.score_threshold == settings.VECTOR_SEARCH_CONTENT_MIN_SCORE
+
+
+@pytest.mark.parametrize(
+    ("setting_weight", "request_weight", "expected_weight"),
+    [
+        (0.5, None, 0.5),
+        (0.5, 0.25, 0.25),
+        (0.5, 0, None),
+        (0, None, None),
+    ],
+)
+def test_vector_search_hybrid_content_rescore_weight(  # noqa: PLR0913
+    mocker, client, settings, setting_weight, request_weight, expected_weight
+):
+    """
+    The content arm's weight comes from the request when given, otherwise the
+    setting; a weight of 0 drops the arm and falls back to plain RRF.
+    """
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = setting_weight
+    mock_qdrant = mocker.AsyncMock()
+    mocker.patch("vector_search.views.async_qdrant_client", return_value=mock_qdrant)
+    mock_search_result = mocker.MagicMock()
+    mock_search_result.points = []
+    mock_qdrant.query_points.return_value = mock_search_result
+    mock_qdrant.count.return_value = models.CountResult(count=1)
+
+    params = {"q": "test hybrid query", "hybrid_search": True}
+    if request_weight is not None:
+        params["content_rescore_weight"] = request_weight
+    client.get(
+        reverse("vector_search:v0:vector_learning_resources_search"), data=params
+    )
+
+    call_args = mock_qdrant.query_points.call_args.kwargs
+    if expected_weight is None:
+        assert isinstance(call_args["query"], models.FusionQuery)
+        assert len(call_args["prefetch"]) == 2
+    else:
+        assert call_args["query"].rrf.weights == [1.0, 1.0, expected_weight]
+        assert len(call_args["prefetch"]) == 3
 
 
 @pytest.mark.parametrize("use_group_by", [True, False])

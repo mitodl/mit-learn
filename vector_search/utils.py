@@ -1,11 +1,15 @@
 import asyncio
 import gc
+import itertools
 import logging
+import math
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from textwrap import dedent
 
+import numpy as np
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db.models import Prefetch, Q
@@ -29,6 +33,7 @@ from learning_resources.serializers import (
     LearningResourceSerializer,
 )
 from learning_resources.utils import (
+    html_to_markdown,
     is_loggable_missing_content_id,
     log_missing_content_file,
     present_edx_module_ids,
@@ -49,6 +54,7 @@ from vector_search.constants import (
     CONTENT_FILES_COLLECTION_NAME,
     CONTENT_FILES_RETRIEVE_PAYLOAD,
     COURSE_NUMBER_INDEXING_ONLY_FIELDS,
+    EMBEDDING_EXCLUDED_METADATA_FIELDS,
     FEATURED_RANK_PAYLOAD_KEY,
     NEXT_START_DATE_PAYLOAD_KEY,
     NULLABLE_ORDER_BY_KEYS,
@@ -72,6 +78,7 @@ from vector_search.constants import (
     QDRANT_RESOURCE_PARAM_MAP,
     QDRANT_TOPIC_INDEXES,
     RESOURCE_AGE_DATE_PAYLOAD_KEY,
+    RESOURCE_CONTENT_VECTOR_SUFFIX,
     RESOURCE_EMBEDDING_CHECKSUM_FIELD,
     RESOURCE_EMBEDDING_VERSION,
     RESOURCES_COLLECTION_NAME,
@@ -136,6 +143,7 @@ def points_generator(
     metadata,
     dense_encoded_docs,
     sparse_encoded_docs,
+    content_encoded_docs=None,
 ):
     """
     Get a generator for embedding points to store in Qdrant
@@ -145,6 +153,8 @@ def points_generator(
         metadata (list): list of metadata dictionaries
         dense_encoded_docs (list): list of vectorized documents
         sparse_encoded_docs
+        content_encoded_docs (list or None): per point, its content chunk
+            multivector, or None for a point without one (resources only)
     Returns:
         generator:
             A generator of PointStruct objects
@@ -155,8 +165,11 @@ def points_generator(
         ids = iter(lambda: uuid.uuid4().hex, None)
     if metadata is None:
         metadata = iter(dict, None)
-    for idx, meta, dense_vector, sparse_vector in zip(
-        ids, metadata, dense_encoded_docs, sparse_encoded_docs
+    if content_encoded_docs is None:
+        content_encoded_docs = itertools.repeat(None)
+    content_vector_name = resource_content_vector_name()
+    for idx, meta, dense_vector, sparse_vector, content_multivector in zip(
+        ids, metadata, dense_encoded_docs, sparse_encoded_docs, content_encoded_docs
     ):
         payload = meta
         point_data = {"id": idx, "payload": payload}
@@ -165,6 +178,10 @@ def points_generator(
                 dense_vector_name: dense_vector,
                 sparse_vector_name: sparse_vector,
             }
+            # An upsert replaces every vector, so a point whose content went
+            # away loses its stale multivector here too.
+            if content_multivector:
+                point_vector[content_vector_name] = content_multivector
             point_data["vector"] = point_vector
         yield models.PointStruct(**point_data)
 
@@ -305,6 +322,58 @@ def create_qdrant_collection(collection_name, force_recreate):
             ),
             hnsw_config=models.HnswConfigDiff(on_disk=False),
         )
+    if collection_name == RESOURCES_COLLECTION_NAME:
+        ensure_resource_content_vector(client)
+
+
+def ensure_resource_content_vector(client):
+    """
+    Add the content chunk multivector to the resources collection if it lacks it.
+
+    It is used only to rescore candidates the metadata vectors already found
+    (see QdrantView._build_search_params), never searched on its own, so it gets
+    no HNSW graph (m=0) and lives on disk. Scoring is MaxSim: a resource scores
+    by its best-matching chunk, however many chunks it has.
+
+    create_vector_name adds it to a live collection without a rebuild; the
+    points pick their multivectors up as they are re-embedded.
+    """
+    vector_name = resource_content_vector_name()
+    dim = resource_content_vector_dim()
+    vectors = client.get_collection(RESOURCES_COLLECTION_NAME).config.params.vectors
+    existing = vectors.get(vector_name) if isinstance(vectors, dict) else None
+    if existing is not None:
+        if existing.size != dim:
+            logger.warning(
+                "Content vector %s has %s dimensions but %s are configured; "
+                "delete it with delete_vector_name to have it recreated",
+                vector_name,
+                existing.size,
+                dim,
+            )
+        return
+    client.create_vector_name(
+        collection_name=RESOURCES_COLLECTION_NAME,
+        vector_name=vector_name,
+        vector_name_config=models.DenseVectorNameConfig(
+            dense=models.DenseVectorConfig(
+                size=dim,
+                distance=models.Distance.COSINE,
+                multivector_config=models.MultiVectorConfig(
+                    comparator=models.MultiVectorComparator.MAX_SIM
+                ),
+                datatype=models.VectorStorageDatatype.FLOAT16,
+            )
+        ),
+    )
+    client.update_collection(
+        collection_name=RESOURCES_COLLECTION_NAME,
+        vectors_config={
+            vector_name: models.VectorParamsDiff(
+                hnsw_config=models.HnswConfigDiff(m=0), on_disk=True
+            )
+        },
+    )
 
 
 def update_qdrant_indexes():
@@ -504,13 +573,34 @@ def _metadata_serializer_context():
     }
 
 
+_HTML_TAG_RE = re.compile(r"<[a-zA-Z/][^>]*>")
+
+
+def _embedding_metadata_document(rendered_document):
+    """
+    Tidy a rendered metadata document for embedding: drop empty sections (an
+    empty topics list renders as a bare table) and turn HTML values -- scraped
+    descriptions -- into markdown, so tags don't take up the embedding.
+    """
+    cleaned = {}
+    for label, value in rendered_document.items():
+        if value in ("", [], {}):
+            continue
+        if isinstance(value, str) and _HTML_TAG_RE.search(value):
+            value = html_to_markdown(value).strip()  # noqa: PLW2901
+        cleaned[label] = value
+    return cleaned
+
+
 def _resource_metadata_markdown(document, serializer_context=None):
     """
-    Render the resource's metadata document as markdown, or None if the display
-    serializer cannot render it.
+    Render the resource's metadata document as markdown for embedding, or None
+    if the display serializer cannot render it.
 
-    This is the same document that gets chunked into the content file
-    collection by _embed_course_metadata_as_contentfile.
+    This is the document that gets chunked into the content file collection by
+    _embed_course_metadata_as_contentfile, minus the sections that describe how
+    the resource is offered rather than what it is about
+    (EMBEDDING_EXCLUDED_METADATA_FIELDS), empty sections, and HTML markup.
 
     A render failure skips the resource rather than substituting a degraded
     context: whatever we embed gets checksummed and stored as if it were the
@@ -526,7 +616,13 @@ def _resource_metadata_markdown(document, serializer_context=None):
         ),
     )
     try:
-        return serializer.render_markdown()
+        return serializer.render_markdown(
+            _embedding_metadata_document(
+                serializer.render_document(
+                    exclude_fields=EMBEDDING_EXCLUDED_METADATA_FIELDS
+                )
+            )
+        )
     except Exception:
         logger.exception(
             "Failed to render metadata document for %s",
@@ -540,16 +636,17 @@ def _learning_resource_embedding_context(document, serializer_context=None):
     Get the embedding context for a learning resource, or None if its metadata
     document cannot be rendered (see _resource_metadata_markdown).
 
-    The resource's metadata document -- the markdown rendering of everything
-    shown in the resource drawer (title, description, instructors, prices,
+    The resource's metadata document -- the markdown rendering of what the
+    resource drawer shows about it (title, description, topics, instructors,
     dates, levels, ...) -- stands in for the old title/description text so
     that vector search can match on the details the OpenSearch query exposes
-    as searchable fields.
+    as searchable fields. It is what the resource's dense and sparse vectors
+    are built from, truncated to the embedding model's input limit.
 
-    Content from any attached content files is folded in, mirroring the
-    OpenSearch text query which matches against the content of all of a
-    resource's content files regardless of resource type. The combined
-    context is truncated to the embedding model's input limit.
+    Content file text is deliberately left out: a single vector is a blend of
+    everything in its input, so a long attachment (a textbook PDF) drowned the
+    title and description out. Content is embedded chunk by chunk into its own
+    multivector instead -- see _resource_content_chunks.
     """
     metadata_markdown = _resource_metadata_markdown(document, serializer_context)
     if metadata_markdown is None:
@@ -577,19 +674,46 @@ def _learning_resource_embedding_context(document, serializer_context=None):
         parts.append(f"**Course number:** {document.get('readable_id')}")
 
     context = dedent("\n\n".join(filter(None, parts)))
-    content = "\n\n".join(
-        content_file["content"]
-        for content_file in document.get("content_files") or []
-        if content_file.get("content")
-    )
-    if content:
-        context = f"{context}\n\n## Content\n{content}"
     encoder = dense_encoder()
     return truncate_to_model_limit(
         context,
         encoder.model_name,
         token_encoding_name=getattr(encoder, "token_encoding_name", None),
     )
+
+
+def _resource_content_text(document):
+    """Return the text of a resource's content files, in order, or ''."""
+    return "\n\n".join(
+        content_file["content"]
+        for content_file in document.get("content_files") or []
+        if content_file.get("content")
+    )
+
+
+def _resource_content_chunks(document):
+    """
+    Split a resource's content file text into the chunks its content multivector
+    is built from.
+
+    A resource keeps at most QDRANT_RESOURCE_CONTENT_MAX_CHUNKS of them, taken
+    evenly across the whole text rather than from the start, so a long document
+    is represented end to end. Returns an empty list when the resource has no
+    content or content vectors are turned off.
+    """
+    max_chunks = settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS
+    content = _resource_content_text(document)
+    if not content or max_chunks <= 0:
+        return []
+    chunk_texts = [
+        chunk.page_content
+        for chunk in _chunk_documents([content], [{}])
+        if chunk.page_content.strip()
+    ]
+    if len(chunk_texts) <= max_chunks:
+        return chunk_texts
+    step = len(chunk_texts) / max_chunks
+    return [chunk_texts[math.floor(i * step)] for i in range(max_chunks)]
 
 
 def _content_file_embedding_context(document):
@@ -640,6 +764,8 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
     encoder_sparse = sparse_encoder()
     serializer_context = _metadata_serializer_context()
 
+    content_chunks = []
+
     for doc in serialized_resources:
         embedding_context = _learning_resource_embedding_context(
             doc, serializer_context
@@ -649,13 +775,16 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
             # refreshing the payload here would overwrite the checksum of the
             # vector it still holds.
             continue
+        chunks_for_doc = _resource_content_chunks(doc)
         # Set before the gate so both branches persist it: the skip branch
         # overwrites the whole payload, and the value it writes is the one
         # already stored (that is why it is skipping).
         doc[RESOURCE_EMBEDDING_CHECKSUM_FIELD] = resource_embedding_checksum(
-            embedding_context
+            embedding_context, chunks_for_doc
         )
-        if not should_generate_resource_embeddings(doc, embedding_context):
+        if not should_generate_resource_embeddings(
+            doc, embedding_context, chunks_for_doc
+        ):
             update_learning_resource_payload(doc)
             if refreshed_point_ids is not None and doc.get("id") is not None:
                 refreshed_point_ids[doc["id"]] = vector_point_id(vector_point_key(doc))
@@ -663,6 +792,7 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
         metadata.append(doc)
         ids.append(vector_point_id(vector_point_key(doc)))
         docs.append(embedding_context)
+        content_chunks.append(chunks_for_doc)
     if len(docs) > 0:
         embeddings = encoder_dense.embed_documents(docs)
         sparse_embeddings = encoder_sparse.embed_documents(docs)
@@ -671,8 +801,87 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
             metadata,
             dense_encoded_docs=embeddings,
             sparse_encoded_docs=sparse_embeddings,
+            content_encoded_docs=_embed_content_chunks(content_chunks),
         )
     return None
+
+
+def resource_content_vector_name():
+    """Return the name of the resources collection's content multivector."""
+    return f"{dense_encoder().model_short_name()}_{RESOURCE_CONTENT_VECTOR_SUFFIX}"
+
+
+def resource_content_vector_dim():
+    """
+    Return the content multivector's dimensionality:
+    QDRANT_RESOURCE_CONTENT_VECTOR_DIM when it is set below the encoder's own,
+    otherwise the encoder's.
+    """
+    encoder_dim = dense_encoder().dim()
+    configured = settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM
+    return configured if configured and configured < encoder_dim else encoder_dim
+
+
+def content_vector(vector):
+    """
+    Shorten a dense embedding to the content multivector's dimensionality.
+
+    Keeps the leading components and rescales to unit length. That is how
+    Matryoshka-trained models (OpenAI's text-embedding-3 family, nomic-embed)
+    are meant to be shortened; for other models leave
+    QDRANT_RESOURCE_CONTENT_VECTOR_DIM unset. Used for both the stored chunks
+    and the query, so they always compare in the same space.
+    """
+    values = np.asarray(vector, dtype=float).ravel()
+    dim = resource_content_vector_dim()
+    if values.size > dim:
+        values = values[:dim]
+        norm = np.linalg.norm(values)
+        if norm:
+            values = values / norm
+    return values.tolist()
+
+
+def _embed_content_chunks(chunk_lists):
+    """
+    Embed each resource's content chunks into its content multivector.
+
+    Args:
+        chunk_lists (list of list of str): content chunks, one list per resource
+    Returns:
+        list: per resource, a list of chunk vectors, or None if it has no chunks
+    """
+    flat = [chunk for chunk_list in chunk_lists for chunk in chunk_list]
+    if not flat:
+        return [None] * len(chunk_lists)
+    encoder_dense = dense_encoder()
+    # Stay under the embedding API's per-request limits, as for content files
+    # (see _generate_content_file_points).
+    request_size = max(
+        1,
+        min(
+            2048,
+            int(
+                300000
+                * 0.9
+                / (settings.CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE or 512)
+            ),
+        ),
+    )
+    vectors = []
+    for start in range(0, len(flat), request_size):
+        vectors.extend(
+            content_vector(vector)
+            for vector in encoder_dense.embed_documents(
+                flat[start : start + request_size]
+            )
+        )
+    multivectors = []
+    position = 0
+    for chunk_list in chunk_lists:
+        multivectors.append(vectors[position : position + len(chunk_list)] or None)
+        position += len(chunk_list)
+    return multivectors
 
 
 def update_learning_resource_payload(serialized_document):
@@ -787,9 +996,11 @@ def _set_payload(points, document, param_map, collection_name):
         )
 
 
-def resource_embedding_checksum(embedding_context):
+def resource_embedding_checksum(embedding_context, content_chunks=()):
     """
-    Checksum the text a resource point's vector was generated from.
+    Checksum the text a resource point's vectors were generated from: the
+    metadata context and, when it has any, the content chunks of its content
+    multivector (with the dimensionality they were shortened to).
 
     Stored alongside the point under RESOURCE_EMBEDDING_CHECKSUM_FIELD so the
     embed gate can compare what was actually embedded against what we would
@@ -799,15 +1010,25 @@ def resource_embedding_checksum(embedding_context):
     vector stays stale -- and any change to the rendering itself is invisible
     for the same reason. RESOURCE_EMBEDDING_VERSION covers the latter.
     """
-    return checksum_for_content(f"{RESOURCE_EMBEDDING_VERSION}\n{embedding_context}")
+    text = f"{RESOURCE_EMBEDDING_VERSION}\n{embedding_context}"
+    if content_chunks:
+        # Chunks are joined with a separator no chunk text contains, so moving a
+        # boundary changes the checksum too.
+        text += f"\n\x1f{resource_content_vector_dim()}\x1f" + "\x1f".join(
+            content_chunks
+        )
+    return checksum_for_content(text)
 
 
-def should_generate_resource_embeddings(serialized_document, embedding_context):
+def should_generate_resource_embeddings(
+    serialized_document, embedding_context, content_chunks=()
+):
     """
     Determine if we should generate embeddings for a learning resource
 
-    embedding_context is the rendered context the caller is about to embed --
-    rendering it is not cheap, so the caller passes the one it already has.
+    embedding_context and content_chunks are what the caller is about to embed
+    -- rendering and chunking them is not cheap, so the caller passes the ones
+    it already has.
 
     Points embedded before the checksum existed carry no stored value and are
     re-embedded once, which is what pulls the existing catalog onto a new
@@ -823,7 +1044,9 @@ def should_generate_resource_embeddings(serialized_document, embedding_context):
     if not response:
         return True
     stored_checksum = (response[0].payload or {}).get(RESOURCE_EMBEDDING_CHECKSUM_FIELD)
-    return stored_checksum != resource_embedding_checksum(embedding_context)
+    return stored_checksum != resource_embedding_checksum(
+        embedding_context, content_chunks
+    )
 
 
 def _retrieve_content_file_point(

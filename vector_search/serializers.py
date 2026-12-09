@@ -299,6 +299,21 @@ class LearningResourcesVectorSearchRequestSerializer(
             "Defaults to the server's configured weight when omitted."
         ),
     )
+    content_rescore_weight = serializers.FloatField(
+        required=False,
+        allow_null=True,
+        default=None,
+        min_value=0,
+        help_text=(
+            "Hybrid search only. Weight of the content rescore in the rank "
+            "fusion, next to 1.0 for each of the dense and sparse searches: "
+            "the candidates those found are reordered by how well their best "
+            "content chunk matches the query. 0 disables it. Defaults to the "
+            "server's configured weight when omitted. Only use it against a "
+            "collection that has content vectors: before they are added, a "
+            "weight above 0 fails the search."
+        ),
+    )
 
     def validate(self, attrs):
         return _validate_result_window(attrs)

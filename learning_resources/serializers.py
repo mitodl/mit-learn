@@ -1238,12 +1238,19 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         """Get the topics for a course"""
         return [topic["name"] for topic in serialized_resource.get("topics", [])]
 
-    def render_document(self):
-        """Render the course information object"""
+    def render_document(self, exclude_fields=()):
+        """
+        Render the course information object
+
+        Args:
+            exclude_fields (iterable of str): field names to leave out
+        """
         data = self.data
         display_sections = dict(self.fields)
         rendered_data = {}
         for section, field in display_sections.items():
+            if section in exclude_fields:
+                continue
             display_text = data.get(section)
             if display_text is not None:
                 rendered_data[field.help_text] = display_text
@@ -1254,11 +1261,17 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         resource_type = self.instance.get("resource_type", "course")
         return f"# Information about this {resource_type}:"
 
-    def render_markdown(self):
-        """Render the whole resource metadata document as markdown"""
-        return (
-            f"{self._document_heading()}\n\n{json_to_markdown(self.render_document())}"
-        )
+    def render_markdown(self, document=None):
+        """
+        Render the whole resource metadata document as markdown
+
+        Args:
+            document (dict): an already rendered document to use in place of
+                render_document(), for callers that filter or rewrite sections
+        """
+        if document is None:
+            document = self.render_document()
+        return f"{self._document_heading()}\n\n{json_to_markdown(document)}"
 
     def render_chunks(self):
         """Convert resource info to markdown chunks"""
