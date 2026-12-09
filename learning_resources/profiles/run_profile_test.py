@@ -310,7 +310,7 @@ def test_build_run_profile_unit_summaries(resource):
     _, first_extraction, _ = resource["extractions"]
     summary = profile.claims.get(display_id="U01:summary")
     assert summary.uid == f"u:{first_extraction.key[:12]}:{first.id}:summary"
-    assert summary.kind == ProfileClaim.Kind.UNIT_SUMMARY
+    assert summary.kind == ProfileClaim.Kind.SUMMARY
     assert summary.level == ProfileClaim.Level.UNIT
     assert summary.label == ""
     assert summary.description == "The unit teaches mechanics."
@@ -624,9 +624,10 @@ def test_profile_not_rebuilt_when_current(resource):
     resource["run_extraction"].save()
     _, built = build_run_profile(resource["run_extraction"])
     assert built is True
-    assert (
-        profile.claims.get(kind=ProfileClaim.Kind.SUMMARY).description == "New summary."
+    run_summary = profile.claims.get(
+        kind=ProfileClaim.Kind.SUMMARY, level=ProfileClaim.Level.RUN
     )
+    assert run_summary.description == "New summary."
     assert RunProfile.objects.count() == 1
 
 

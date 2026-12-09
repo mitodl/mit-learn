@@ -318,7 +318,7 @@ class _ProfileLoader:
                 unit=unit,
                 display_id=f"{display_id}:{UNIT_SUMMARY_ID}",
                 level=ProfileClaim.Level.UNIT,
-                kind=ProfileClaim.Kind.UNIT_SUMMARY,
+                kind=ProfileClaim.Kind.SUMMARY,
                 label="",
                 description=summary,
             )

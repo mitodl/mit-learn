@@ -1707,11 +1707,10 @@ class ProfileClaim(models.Model):
         SKILL = "skill", "Skill"
         ASSUMED = "assumed", "Assumed knowledge"
         ASSESSMENT = "assessment", "Assessment expectation"
-        # what a unit teaches, in a few sentences
-        UNIT_SUMMARY = "unit_summary", "Unit summary"
         # the context unit's claims
         CONTEXT = "context", "Context"
-        # the run extraction's items
+        # the run extraction's items; a unit's summary is a summary too, at the
+        # unit level
         SUMMARY = "summary", "Summary"
         AUDIENCE = "audience", "Audience"
         TOPIC = "topic", "Main topic"
