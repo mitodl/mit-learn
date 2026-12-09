@@ -6,6 +6,7 @@ the figure prompts and parsing their OCR output, and where graphics are saved.
 
 import ctypes
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -31,6 +32,8 @@ MIN_DRAWING_SIZE = 36
 # Text blocks of at most this many words near a figure are its labels
 MAX_LABEL_WORDS = 6
 LABEL_DISTANCE = 12
+# ...unless this share of one lies inside a longer text block
+LABEL_IN_PARAGRAPH = 0.5
 # Candidates side by side (sharing this fraction of the shorter one's height)
 # and at most this far apart (fraction of the page width) are one layout
 SIDE_BY_SIDE_OVERLAP = 0.5
@@ -205,6 +208,42 @@ def display_box(
     return list(box)
 
 
+def page_space(page: pdfium.PdfPage) -> Callable[[list[float]], list[float] | None]:
+    """
+    Return a function putting a box in pdfium's page space (the PDF user space,
+    unrotated) on the page as shown: relative to the crop box, which is the part
+    of the page a viewer, the parser and the renderer show, turned by the page's
+    /Rotate (display_box) and clipped to the page. It returns None for a box off
+    the page.
+
+    The crop box need not start at the origin (e.g. a MediaBox of 0 0 792 792
+    cropped to 90 0 702 792); without the shift every box would sit that far
+    off the rendered page and the parser's text boxes.
+    """
+    # the visible page (crop box, inherited or not, within the media box)
+    left, bottom, _, _ = page.get_bbox()
+    width, height = page.get_width(), page.get_height()
+    rotation = page.get_rotation()
+
+    def shown(box: list[float]) -> list[float] | None:
+        x1, y1, x2, y2 = box
+        turned = display_box(
+            [x1 - left, y1 - bottom, x2 - left, y2 - bottom], rotation, width, height
+        )
+        clipped = [
+            max(turned[0], 0),
+            max(turned[1], 0),
+            min(turned[2], width),
+            min(turned[3], height),
+        ]
+        # (a rule is a box with no height, so only a box past the edge is off)
+        if clipped[0] > clipped[2] or clipped[1] > clipped[3]:
+            return None
+        return clipped
+
+    return shown
+
+
 def boxes_near(a: list[float], b: list[float], gap: float) -> bool:
     """Return whether boxes a and b overlap or are at most gap apart."""
     return (
@@ -362,11 +401,13 @@ def find_figure_boxes(
     blocks touching one (its labels) are folded in.
     """
     width, height = page.get_width(), page.get_height()
-    rotation = page.get_rotation()
     area = width * height
+    shown_box = page_space(page)
     images, paths = [], []
     for obj in page.get_objects(max_depth=0):
-        bounds = display_box(list(obj.get_bounds()), rotation, width, height)
+        bounds = shown_box(list(obj.get_bounds()))
+        if bounds is None:
+            continue
         if obj.type in (pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_FORM):
             images.append(bounds)
         elif (
@@ -376,9 +417,10 @@ def find_figure_boxes(
         ):
             # (rules: too thin to be a figure unless other paths join them)
             paths += [
-                display_box(piece, rotation, width, height)
+                shown
                 for piece in pieces
                 if box_area(piece) <= MAX_FIGURE_PAGE_FRACTION * area
+                and (shown := shown_box(piece)) is not None
             ]
         # a page background or frame would merge every figure into one
         # page-sized box, which is then dropped
@@ -399,10 +441,21 @@ def find_figure_boxes(
         if b[2] - b[0] >= MIN_FIGURE_SIDE and b[3] - b[1] >= MIN_FIGURE_SIDE
     ]
 
+    paragraphs = [
+        bbox
+        for bbox, text in text_blocks
+        if is_box(bbox) and text and len(text.split()) > MAX_LABEL_WORDS
+    ]
+    # a short block lying in a paragraph is a piece of it (the parser splits a
+    # formula in a sentence into fragments), not a label: folding those in
+    # walks a figure's box over the text beside it
     labels = [
         bbox
         for bbox, text in text_blocks
-        if is_box(bbox) and text and len(text.split()) <= MAX_LABEL_WORDS
+        if is_box(bbox)
+        and text
+        and len(text.split()) <= MAX_LABEL_WORDS
+        and not any(share_inside(bbox, p) >= LABEL_IN_PARAGRAPH for p in paragraphs)
     ]
     for _ in range(3):
         boxes = merge_boxes([_with_labels(box, labels) for box in boxes])

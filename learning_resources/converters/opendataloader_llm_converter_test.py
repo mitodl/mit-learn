@@ -1,8 +1,10 @@
 import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pymupdf
+import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 
@@ -12,6 +14,8 @@ from learning_resources.converters.figures import (
     Figure,
     FigureOutput,
     display_box,
+    find_figure_boxes,
+    page_space,
     parse_figure_mark,
 )
 from learning_resources.converters.opendataloader_llm_converter import (
@@ -440,7 +444,8 @@ def test_page_cache_is_bounded(mocker):
     """The renderer keeps only the most recently used pages"""
     pages = {}
 
-    def render(_path, dpi, first_page, last_page):
+    def render(_path, dpi, first_page, last_page, use_cropbox):
+        assert use_cropbox
         pages[first_page] = mocker.MagicMock(name=f"page{first_page}")
         return [pages[first_page]]
 
@@ -552,6 +557,99 @@ def test_running_headers_and_footers_are_removed():
 def test_display_box(rotation, expected):
     """Boxes in a rotated page's own space are put on the page as shown"""
     assert display_box([10, 20, 30, 40], rotation, 100, 100) == expected
+
+
+def _cropped_pdf(tmp_path):
+    """
+    Write a page whose media box is 792 wide, cropped to 90-702 (612 wide), with a
+    filled rectangle at x 400-500, y 300-400 of the media box (as pdfium sees
+    it, bottom-left origin).
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=792, height=792)
+    # pymupdf draws with a top-left origin: y 300-400 from the bottom
+    page.draw_rect(pymupdf.Rect(400, 392, 500, 492), color=(0, 0, 0), fill=(0, 0, 0))
+    page.set_cropbox(pymupdf.Rect(90, 0, 702, 792))
+    path = tmp_path / "cropped.pdf"
+    doc.save(path)
+    return path
+
+
+def test_figure_boxes_are_relative_to_the_crop_box(tmp_path):
+    """A figure on a page cropped inside its media box is found where it is shown"""
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path))
+    try:
+        page = pdf[0]
+        assert page.get_size() == (612, 792)
+        [(box, _)] = find_figure_boxes(page, [])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([310, 300, 410, 400], abs=1)
+
+
+def test_short_blocks_inside_a_paragraph_are_not_labels(tmp_path):
+    """
+    A short block touching a figure is a label and folded in, but not one lying
+    in a paragraph (a formula fragment the parser split out of a sentence)
+    """
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path))
+    try:
+        page = pdf[0]
+        label = ([300, 405, 330, 415], "F = ma")
+        paragraph = ([100, 260, 400, 296], "a sentence " * 10)
+        fragment = ([330, 285, 360, 295], "T = k")
+        [(box, _)] = find_figure_boxes(page, [label, paragraph, fragment])
+    finally:
+        pdf.close()
+    # grown up and left over the label, not down over the fragment
+    assert box == pytest.approx([300, 300, 410, 415], abs=1)
+
+
+def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):
+    """The render is the crop box, so a figure's box crops the figure itself"""
+    path = _cropped_pdf(tmp_path)
+    renderer = PDFPageRenderer(path, dpi=72)
+    try:
+        assert renderer.get_page_image(1).size == (612, 792)
+        crop = renderer.extract_region(1, [310, 300, 410, 400]).convert("L")
+    finally:
+        renderer.cleanup()
+    # all of it is the black rectangle
+    assert crop.getextrema()[1] < 64
+
+
+@pytest.mark.skipif(not shutil.which("java"), reason="the parser needs Java")
+def test_parser_boxes_are_relative_to_the_crop_box(tmp_path):
+    """
+    The real parser's text boxes on a cropped page are in the same space as
+    the figure boxes (page_space): the crop box, not the media box
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=792, height=792)
+    # top-left origin: the baseline 300 pt from the top, at x 400 of the media box
+    page.insert_text((400, 300), "Label beside the drawing", fontsize=12)
+    page.set_cropbox(pymupdf.Rect(90, 0, 702, 792))
+    path = tmp_path / "cropped_text.pdf"
+    doc.save(path)
+
+    converter = OpenDataLoaderLLMConverter(path)
+    kids = converter._convert_pdf_to_json()["kids"]  # noqa: SLF001
+    [block] = [
+        b
+        for b in (parse_content_block(k) for k in kids)
+        if "Label beside" in (b.content or "")
+    ]
+    pdf = pdfium.PdfDocument(path)
+    try:
+        textpage = pdf[0].get_textpage()
+        assert textpage.count_rects() == 1
+        expected = page_space(pdf[0])(list(textpage.get_rect(0)))
+        textpage.close()
+    finally:
+        pdf.close()
+    # 310 from the crop box's left edge (400 in the media box)
+    assert block.bounding_box[0] == pytest.approx(310, abs=2)
+    assert block.bounding_box == pytest.approx(expected, abs=3)
 
 
 @pytest.mark.parametrize(
