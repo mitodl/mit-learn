@@ -1,10 +1,12 @@
 """Tests for learning_resources.models"""
 
+import importlib
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from django.apps import apps as django_apps
 from django.db import IntegrityError, transaction
 
 from channels.factories import ChannelFactory
@@ -12,6 +14,7 @@ from learning_resources.constants import (
     LearningResourceRelationTypes,
     LearningResourceType,
 )
+from learning_resources.etl.olx import get_edx_module_id
 from learning_resources.factories import (
     ContentFileFactory,
     CourseFactory,
@@ -348,3 +351,62 @@ def test_content_file_readers_use_visible_not_published():
         "add deliberate non-visibility sites to CONTENT_FILE_PUBLISHED_READERS:\n"
         + "\n".join(offenders)
     )
+
+
+@pytest.mark.parametrize(
+    ("source_path", "is_assessment"),
+    [
+        # edX problem block
+        ("problem/p1.xml", True),
+        # Canvas quiz: the ETL keys it without ".xml", or with it under static/
+        ("course/1234/assessment_qti.xml", True),
+        ("course/static/assessment_qti.xml", True),
+        # other edX blocks and a video transcript
+        ("html/h1.xml", False),
+        ("vertical/v1.xml", False),
+        ("course/static/video-en.srt", False),
+    ],
+)
+def test_is_assessment_set_on_save(source_path, is_assessment):
+    """
+    save() flags edX problems and Canvas quizzes, keyed the way the ETL keys
+    them, and the migration's backfill flags the same files
+    """
+    run = LearningResourceRunFactory.create()
+    key = get_edx_module_id(source_path, run)
+    content_file = ContentFileFactory.create(
+        run=run, key=key, edx_module_id=key, source_path=source_path
+    )
+
+    assert content_file.is_assessment is is_assessment
+    assert (content_file in ContentFile.objects.assessments()) is is_assessment
+
+    ContentFile.objects.filter(id=content_file.id).update(is_assessment=False)
+    migration = importlib.import_module(
+        "learning_resources.migrations.0146_contentfile_is_assessment"
+    )
+    migration.backfill_is_assessment(django_apps, None)
+    content_file.refresh_from_db()
+    assert content_file.is_assessment is is_assessment
+
+
+def test_is_assessment_kept_by_update_or_create():
+    """
+    update_or_create saves an existing row with update_fields set to its
+    defaults; the recomputed flag is saved too
+    """
+    run = LearningResourceRunFactory.create()
+    content_file = ContentFileFactory.create(
+        run=run, key="html-1", edx_module_id="html-1", source_path="html/h1.xml"
+    )
+    assert content_file.is_assessment is False
+    problem_id = get_edx_module_id("problem/p1.xml", run)
+
+    updated, created = ContentFile.objects.update_or_create(
+        run=run, key="html-1", defaults={"edx_module_id": problem_id}
+    )
+
+    assert created is False
+    assert updated.id == content_file.id
+    content_file.refresh_from_db()
+    assert content_file.is_assessment is True

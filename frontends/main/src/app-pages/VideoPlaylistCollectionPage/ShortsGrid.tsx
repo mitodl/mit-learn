@@ -170,13 +170,33 @@ const isShortsList = (videos: VideoResource[]) =>
   videos.every((video) => video.resource_category === VIDEO_SHORT_CATEGORY)
 
 /** A grid of 9:16 cards, sized to its container. */
-const ShortCards: React.FC<ShortCardsProps> = ({ videos, getHref }) => (
-  <Grid>
+const ShortCards: React.FC<ShortCardsProps & { className?: string }> = ({
+  videos,
+  getHref,
+  className,
+}) => (
+  <Grid className={className}>
     {videos.map((video) => (
       <ShortCard key={video.id} video={video} href={getHref(video)} />
     ))}
   </Grid>
 )
+
+/** On a playlist page's phone layout, cards get 12px titles. */
+const ListingShortCards = styled(ShortCards)(({ theme }) => ({
+  [theme.breakpoints.down("sm")]: {
+    columnGap: "16px",
+    ".short-title": { ...theme.typography.subtitle3 },
+  },
+}))
+
+/** On phones, a full-width rule separates the grid from the featured panel. */
+const GridSection = styled.section(({ theme }) => ({
+  [theme.breakpoints.down("sm")]: {
+    borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
+    paddingTop: "40px",
+  },
+}))
 
 /**
  * The cards below a shorts playlist page's `FeaturedShorts`, which fills the
@@ -184,12 +204,18 @@ const ShortCards: React.FC<ShortCardsProps> = ({ videos, getHref }) => (
  * `FeaturedVideo` and `VideoCollection` instead.
  */
 const ShortsGrid: React.FC<ShortCardsProps> = (props) => (
-  <section aria-label="Videos">
+  <GridSection aria-label="Videos">
     <VideoContainer>
-      <ShortCards {...props} />
+      <ListingShortCards {...props} />
     </VideoContainer>
-  </section>
+  </GridSection>
 )
 
-export { ShortCards, ShortImage, isShortsList }
+export {
+  ShortCards,
+  ShortImage,
+  ShortDurationBadge,
+  ListingShortCards,
+  isShortsList,
+}
 export default ShortsGrid

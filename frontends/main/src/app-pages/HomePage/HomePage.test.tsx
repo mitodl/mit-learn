@@ -8,6 +8,7 @@ import {
   testimonials,
 } from "api/test-utils/factories"
 import {
+  fireEvent,
   renderWithProviders,
   screen,
   user,
@@ -58,18 +59,12 @@ const setupAPIs = () => {
   setMockResponse.get(urls.learningPaths.membershipList(), [])
 
   const featured = learningResources.resources({ count: 2 })
-  const media = learningResources.resources({ count: 2 })
   const attestations = testimonials.testimonials({ count: 3 })
 
   setMockResponse.get(
     expect.stringContaining(urls.learningResources.featured()),
     featured,
   )
-  setMockResponse.get(
-    expect.stringContaining(urls.learningResources.list()),
-    media,
-  )
-
   setMockResponse.get(
     urls.newsEvents.list({
       feed_type: ["news"],
@@ -104,7 +99,7 @@ const setupAPIs = () => {
   })
 
   mockedUseFeatureFlag.mockReturnValue(false)
-  return { featured, media }
+  return { featured }
 }
 
 describe("UAI Announcement Card", () => {
@@ -454,6 +449,11 @@ describe("Home Page Carousel", () => {
         .filter((url) => url.pathname === featuredPath)
         .map((url) => url.searchParams)
 
+    await waitFor(() => expect(featuredParams()).toHaveLength(1))
+    const [featured] = await screen.findAllByRole("tablist")
+    for (const tab of within(featured).getAllByRole("tab").slice(1)) {
+      fireEvent.click(tab)
+    }
     await waitFor(() => expect(featuredParams()).toHaveLength(4))
     const params = featuredParams()
     for (const p of params) {

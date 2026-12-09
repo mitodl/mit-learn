@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import {
   keepPreviousData,
   useQuery,
@@ -10,7 +11,6 @@ import Image from "next/image"
 import { RiInformationLine } from "@remixicon/react"
 import {
   Container,
-  MuiCheckbox,
   SearchInput,
   SimpleSelectField,
   Skeleton,
@@ -20,6 +20,7 @@ import {
   Typography,
 } from "ol-components"
 import { Alert, Button, VisuallyHidden } from "@mitodl/smoot-design"
+import { pluralize } from "ol-utilities"
 import {
   analyticsContractQueries,
   type LearnerWithEnrollments,
@@ -165,14 +166,22 @@ const ControlsRight = styled.div(({ theme }) => ({
   },
 }))
 
-const StyledSearchInput = styled(SearchInput)(({ theme }) => ({
-  minWidth: "280px",
-  [theme.breakpoints.down("md")]: { minWidth: "auto", width: "100%" },
+/**
+ * Starts at 240px and grows to 280px: a wrapping row breaks lines at the
+ * starting width, so this lets Clear filters fit on the same line.
+ */
+const FilterSlot = styled.div(({ theme }) => ({
+  flex: "1 1 240px",
+  maxWidth: "280px",
+  [theme.breakpoints.down("md")]: { flex: "none", maxWidth: "none" },
 }))
 
+const StyledSearchInput = styled(SearchInput)({ width: "100%" })
+
 const FilterField = styled(SimpleSelectField)(({ theme }) => ({
+  width: "100%",
   "& .MuiSelect-root": {
-    width: "280px",
+    width: "100%",
   },
   "& .MuiInputBase-root.MuiInputBase-readOnly": {
     backgroundColor: theme.custom.colors.lightGray1,
@@ -182,12 +191,6 @@ const FilterField = styled(SimpleSelectField)(({ theme }) => ({
     },
     ".MuiSelect-select": { cursor: "default" },
   },
-  [theme.breakpoints.down("md")]: {
-    width: "100%",
-    "& .MuiSelect-root": {
-      width: "100%",
-    },
-  },
 }))
 
 const SelectedValue = styled.span({
@@ -196,23 +199,35 @@ const SelectedValue = styled.span({
   whiteSpace: "nowrap",
 })
 
-const STATUS_OPTIONS: { value: string; label: string }[] = [
+const SHOW_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
   { value: "not_enrolled_in_any", label: "Not enrolled in any course" },
+  { value: "completed_in_all", label: "Completed all courses" },
+  { value: "inactive_in_all", label: "Not active in any course" },
+]
+/** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
+type Unavailable = { value: string; hint: string; busy?: boolean }
+
+const SHOW_UNAVAILABLE: Unavailable = {
+  value: "Select all courses first",
+  hint: "Select all courses to use this filter.",
+}
+
+const STATUS_OPTIONS: { value: string; label: string }[] = [
+  { value: ALL, label: "All learners" },
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
+  { value: "in_progress_inactive", label: "In progress, not active 30+ days" },
   { value: "passed", label: "Completed" },
 ]
-const NOT_ENROLLED_STATUSES = ["not_enrolled", "not_enrolled_in_any"]
-const STATUS_HINT_ID = "learner-status-hint"
 /** The keys MUI's select opens on. */
 const OPEN_KEYS = [" ", "ArrowUp", "ArrowDown", "Enter"]
-/** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
 const STATUS_UNAVAILABLE = {
   loading: {
     value: "Loading…",
     hint: "Status needs this contract's courses, which are loading.",
+    busy: true,
   },
   noModule: {
     value: "Select a course first",
@@ -222,59 +237,69 @@ const STATUS_UNAVAILABLE = {
     value: "Unavailable",
     hint: "Status needs this contract's courses, which couldn't load.",
   },
-}
+  showView: {
+    value: "Unavailable",
+    hint: "Set Overall status to All learners to use Status.",
+  },
+} satisfies Record<string, Unavailable>
 
 /**
  * Unavailable is `readOnly` plus `aria-disabled` rather than `disabled`, which
  * would drop the field from the tab order and leave a keyboard or screen
- * reader user no way to reach the reason. MUI skips `preventDefault` while
- * `readOnly`, so the keys that would open it are stopped here to keep them
- * from scrolling the page.
+ * reader user no way to reach the reason, which the tooltip also shows on
+ * hover and focus. MUI skips `preventDefault` while `readOnly`, so the keys
+ * that would open it are stopped here to keep them from scrolling the page.
  */
-const StatusSelect: React.FC<{
+const FilterSelect: React.FC<{
+  label: string
   value: string
   options: { value: string; label: string }[]
   onChange: (value: string) => void
-  unavailable?: keyof typeof STATUS_UNAVAILABLE
-}> = ({ value, options, onChange, unavailable }) => (
-  <>
-    <FilterField
-      label="Status"
-      size="medium"
-      value={value}
-      options={options}
-      readOnly={!!unavailable}
-      SelectDisplayProps={
-        unavailable
-          ? {
-              "aria-disabled": "true",
-              "aria-busy": unavailable === "loading" ? "true" : undefined,
-              "aria-describedby": STATUS_HINT_ID,
-              onKeyDown: (event) => {
-                if (OPEN_KEYS.includes(event.key)) event.preventDefault()
-              },
+  unavailable?: Unavailable
+}> = ({ label, value, options, onChange, unavailable }) => {
+  const hintId = React.useId()
+  return (
+    <>
+      <Tooltip describeChild title={unavailable?.hint ?? ""}>
+        <FilterSlot>
+          <FilterField
+            label={label}
+            size="medium"
+            value={value}
+            options={options}
+            readOnly={!!unavailable}
+            SelectDisplayProps={
+              unavailable
+                ? {
+                    "aria-disabled": "true",
+                    "aria-busy": unavailable.busy ? "true" : undefined,
+                    "aria-describedby": hintId,
+                    onKeyDown: (event) => {
+                      if (OPEN_KEYS.includes(event.key)) event.preventDefault()
+                    },
+                  }
+                : undefined
             }
-          : undefined
-      }
-      renderValue={(selected) => (
-        <SelectedValue>
-          {unavailable
-            ? STATUS_UNAVAILABLE[unavailable].value
-            : options.find((option) => option.value === selected)?.label}
-        </SelectedValue>
-      )}
-      onChange={(event) => onChange(String(event.target.value))}
-    />
-    {unavailable ? (
-      <VisuallyHidden id={STATUS_HINT_ID}>
-        {STATUS_UNAVAILABLE[unavailable].hint}
-      </VisuallyHidden>
-    ) : null}
-  </>
-)
+            renderValue={(selected) => (
+              <SelectedValue>
+                {unavailable
+                  ? unavailable.value
+                  : options.find((option) => option.value === selected)?.label}
+              </SelectedValue>
+            )}
+            onChange={(event) => onChange(String(event.target.value))}
+          />
+        </FilterSlot>
+      </Tooltip>
+      {unavailable ? (
+        <VisuallyHidden id={hintId}>{unavailable.hint}</VisuallyHidden>
+      ) : null}
+    </>
+  )
+}
 
 /**
- * The control is full-width on small screens and 280px on desktop, so the menu
+ * The control is full-width on small screens and up to 280px on desktop, so the menu
  * takes the control's width as its minimum rather than the facet menu's fixed
  * 270px. Select sets that minimum inline from the control.
  */
@@ -291,11 +316,16 @@ const MODULES_MENU_PROPS = {
   MenuListProps: { disabledItemsFocusable: true },
 }
 
+const TYPEAHEAD_MS = 500
+
 const MODULES_LIMIT_HINT_ID = "learner-modules-limit-hint"
 const modulesLimitText = (total: number) =>
   `Select up to ${MAX_GRID_MODULES} courses, or use Select all to include all ${total}.`
+/** Every course is stored as one value, so only a partial selection is held to the API's cap. */
+const pastModulesCap = (count: number, total: number) =>
+  count > MAX_GRID_MODULES && count < total
 
-const ModulesFilter = styled.div({ position: "relative" })
+const ModulesFilter = styled(FilterSlot)({ position: "relative" })
 
 /** In the label's row but outside the label, whose text names the combobox. */
 const LimitInfo = styled.span(({ theme }) => ({
@@ -316,8 +346,21 @@ const LimitInfoTrigger = styled(InfoTrigger)(({ theme }) => ({
  * so the badge drawn inside it stays hidden. The limit is explained in a
  * tooltip rather than help text, which would make this field taller than the
  * others in the row; the icon's hidden text is also the field's description,
- * so a screen reader hears it on the field. A refused change opens the
- * tooltip too, since the click otherwise leaves the menu unchanged.
+ * so a screen reader hears it on the field. An unchecked course that would
+ * pass the cap is unavailable and described by the limit. A checked one stays
+ * available, so unchecking it after Select all is refused with a reason: the
+ * tooltip opens, since the click otherwise leaves the menu unchanged.
+ *
+ * `announcement` is read from a status region inside the menu's paper, beside
+ * the listbox rather than in it. The open menu sets `aria-hidden` on the rest
+ * of the page, so a region there goes unheard by NVDA and JAWS.
+ *
+ * Space toggles the focused course, as in a multi-select listbox. MUI's Select
+ * cancels it on key up so the Space that opens the menu doesn't also pick an
+ * option, so it's handled here on key down, which that Space never reaches.
+ * It's caught before MUI's typeahead, which would take a lone Space as the
+ * start of a search and miss the next course typed. A Space typed into a
+ * typeahead search is left to the search.
  */
 const ModulesSelect: React.FC<{
   options: { value: string; label: string }[]
@@ -325,14 +368,24 @@ const ModulesSelect: React.FC<{
   onChange: (value: string[]) => void
   error: boolean
   limitRefused: boolean
+  announcement: string
+  onMenuOpen: () => void
   onMenuClose: () => void
-}> = ({ options, value, onChange, error, limitRefused, onMenuClose }) => {
+}> = ({
+  options,
+  value,
+  onChange,
+  error,
+  limitRefused,
+  announcement,
+  onMenuOpen,
+  onMenuClose,
+}) => {
   const [limitHovered, setLimitHovered] = useState(false)
+  const [menuPaper, setMenuPaper] = useState<HTMLDivElement | null>(null)
+  const typedAt = useRef(-Infinity)
   const everySelected = options.length > 0 && value.length === options.length
   const overLimit = options.length > MAX_GRID_MODULES
-  /** One more course is over the cap, unless it's the last one, which makes every course. */
-  const atLimit =
-    value.length >= MAX_GRID_MODULES && value.length + 1 < options.length
   return (
     <ModulesFilter>
       <FilterField
@@ -352,7 +405,41 @@ const ModulesSelect: React.FC<{
         SelectDisplayProps={
           overLimit ? { "aria-describedby": MODULES_LIMIT_HINT_ID } : undefined
         }
-        MenuProps={MODULES_MENU_PROPS}
+        MenuProps={{
+          ...MODULES_MENU_PROPS,
+          PaperProps: { ...MODULES_MENU_PROPS.PaperProps, ref: setMenuPaper },
+          MenuListProps: {
+            ...MODULES_MENU_PROPS.MenuListProps,
+            onKeyDownCapture: (event) => {
+              if (
+                event.key.length !== 1 ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey
+              ) {
+                return
+              }
+              if (
+                event.key !== " " ||
+                event.timeStamp - typedAt.current < TYPEAHEAD_MS
+              ) {
+                typedAt.current = event.timeStamp
+                return
+              }
+              event.preventDefault()
+              event.stopPropagation()
+              const option = event.target as HTMLElement
+              if (
+                !event.repeat &&
+                option.getAttribute("role") === "option" &&
+                option.getAttribute("aria-disabled") !== "true"
+              ) {
+                option.click()
+              }
+            },
+          },
+        }}
+        onOpen={onMenuOpen}
         onClose={onMenuClose}
         options={[
           ...(options.length > 0
@@ -368,16 +455,24 @@ const ModulesSelect: React.FC<{
                 },
               ]
             : []),
-          ...options.map((option) => ({
-            value: option.value,
-            disabled: atLimit && !value.includes(option.value),
-            label: (
-              <MenuRow>
-                <MenuBox checked={value.includes(option.value)} aria-hidden />
-                {option.label}
-              </MenuRow>
-            ),
-          })),
+          ...options.map((option) => {
+            const checked = value.includes(option.value)
+            const unavailable =
+              !checked && pastModulesCap(value.length + 1, options.length)
+            return {
+              value: option.value,
+              disabled: unavailable,
+              "aria-describedby": unavailable
+                ? MODULES_LIMIT_HINT_ID
+                : undefined,
+              label: (
+                <MenuRow>
+                  <MenuBox checked={checked} aria-hidden />
+                  {option.label}
+                </MenuRow>
+              ),
+            }
+          }),
         ]}
         renderValue={(selected) => {
           const ids = (selected as string[]).filter((id) => id !== ALL_MODULES)
@@ -426,86 +521,17 @@ const ModulesSelect: React.FC<{
           </Tooltip>
         </LimitInfo>
       ) : null}
+      {menuPaper
+        ? createPortal(
+            <VisuallyHidden role="status" aria-atomic="true">
+              {announcement}
+            </VisuallyHidden>,
+            menuPaper,
+          )
+        : null}
     </ModulesFilter>
   )
 }
-
-const CheckboxField = styled.div(({ theme }) => ({
-  display: "flex",
-  alignItems: "center",
-  minHeight: "40px",
-  [theme.breakpoints.down("md")]: {
-    minHeight: "auto",
-  },
-}))
-
-const CheckboxLabel = styled("label", {
-  shouldForwardProp: (prop) => prop !== "$unavailable",
-})<{ $unavailable: boolean }>(({ $unavailable, theme }) => ({
-  display: "flex",
-  alignItems: "center",
-  cursor: $unavailable ? "default" : "pointer",
-  ...theme.typography.body2,
-  color: $unavailable
-    ? theme.custom.colors.silverGrayLight
-    : theme.custom.colors.silverGrayDark,
-  ".MuiCheckbox-root": {
-    padding: "0 4px 0 0",
-    color: "inherit",
-  },
-  /** MUI hides the focused input and its root isn't focusable, so the outline goes on the box drawn in its place. */
-  ".MuiCheckbox-root:has(input:focus-visible) svg": {
-    outline: `2px solid ${theme.custom.colors.darkGray2}`,
-    borderRadius: "2px",
-  },
-}))
-
-const NEEDS_ATTENTION_LABEL = "Not started or inactive 30+ days"
-const NEEDS_ATTENTION_HINT_ID = "learner-needs-attention-hint"
-const NEEDS_ATTENTION_REASON =
-  "Learners who haven't enrolled have no activity to flag."
-
-/**
- * Unavailable is `aria-disabled` rather than `disabled`, as in `StatusSelect`,
- * so a keyboard or screen reader user can still reach the reason, which the
- * tooltip shows on hover and focus. MUI's checkbox stands in for
- * smoot-design's, which can't carry `aria-disabled`. `describeChild` keeps
- * the tooltip from renaming the checkbox.
- */
-const NeedsAttentionCheckbox: React.FC<{
-  checked: boolean
-  onChange: (checked: boolean) => void
-  unavailable: boolean
-}> = ({ checked, onChange, unavailable }) => (
-  <CheckboxField>
-    <Tooltip describeChild title={unavailable ? NEEDS_ATTENTION_REASON : ""}>
-      <CheckboxLabel $unavailable={unavailable}>
-        <MuiCheckbox
-          size="small"
-          disableRipple
-          checked={checked}
-          onChange={(event) => {
-            if (!unavailable) onChange(event.target.checked)
-          }}
-          inputProps={
-            unavailable
-              ? {
-                  "aria-disabled": "true",
-                  "aria-describedby": NEEDS_ATTENTION_HINT_ID,
-                }
-              : undefined
-          }
-        />
-        {NEEDS_ATTENTION_LABEL}
-      </CheckboxLabel>
-    </Tooltip>
-    {unavailable ? (
-      <VisuallyHidden id={NEEDS_ATTENTION_HINT_ID}>
-        {NEEDS_ATTENTION_REASON}
-      </VisuallyHidden>
-    ) : null}
-  </CheckboxField>
-)
 
 const ErrorRow = styled.div({
   display: "flex",
@@ -543,14 +569,18 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     debouncedSearch,
     statusFilter,
     setStatusFilter,
-    needsAttentionOnly,
-    setNeedsAttentionOnly,
+    showView,
+    setShowView,
     gridModules,
     setGridModules,
     clearAll,
   } = useLearnerFilters()
   const [isExporting, setIsExporting] = useState(false)
   const [statusAnnouncement, setStatusAnnouncement] = useState("")
+  const [modulesAnnouncement, setModulesAnnouncement] = useState("")
+  const refusalTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const modulesMenuOpen = useRef(false)
+  const settledFilters = useRef<string | null>(null)
   const [limitRefused, setLimitRefused] = useState(false)
   const [actionResult, setActionResult] = useState<{
     message: string
@@ -613,28 +643,33 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
       : selected
   }, [showModuleFilter, gridModules, courseOptions])
 
-  /** Status is per module, so it needs one selected, unless the contract has only one. */
-  const statusAvailable = !showModuleFilter || activeGridModules.length > 0
-  /** Not enrolled in any needs every module: with one it matches Not enrolled, and the dashboard tile it opens from counts every module. */
-  const everyModuleSelected =
-    courseOptions.length > 1 &&
+  /**
+   * An Overall status view reads every course, so a partial selection rules it out. No
+   * selection, or a one-course contract, already means every course.
+   */
+  const viewAvailable =
+    activeGridModules.length === 0 ||
     activeGridModules.length === courseOptions.length
-  const statusOptions = everyModuleSelected
-    ? STATUS_OPTIONS
-    : STATUS_OPTIONS.filter((option) => option.value !== "not_enrolled_in_any")
-  /** On a one-module contract the two match the same learners, so the dashboard tile's link lands on Not enrolled. */
-  const requestedStatus =
-    statusFilter === "not_enrolled_in_any" && courseOptions.length === 1
-      ? "not_enrolled"
-      : statusFilter
-  const statusApplies =
-    statusAvailable &&
-    (requestedStatus !== "not_enrolled_in_any" || everyModuleSelected)
-  const activeStatus = statusApplies ? requestedStatus : ALL
-  const completionStatus =
-    activeStatus === ALL
-      ? undefined
-      : STATUS_FILTER_COMPLETION_STATUS[activeStatus]
+  const activeView = viewAvailable ? showView : ALL
+  /** Status is per module, so it needs one selected, unless the contract has only one. */
+  const statusAvailable =
+    activeView === ALL && (!showModuleFilter || activeGridModules.length > 0)
+  const activeStatus = statusAvailable ? statusFilter : ALL
+  const completionStatus = useMemo(
+    () =>
+      activeView !== ALL
+        ? [activeView]
+        : activeStatus !== ALL
+          ? STATUS_FILTER_COMPLETION_STATUS[activeStatus]
+          : undefined,
+    [activeView, activeStatus],
+  )
+
+  useEffect(() => {
+    if (coursesQuery.isSuccess && showView !== activeView) {
+      setShowView(activeView)
+    }
+  }, [coursesQuery.isSuccess, showView, activeView, setShowView])
 
   useEffect(() => {
     if (coursesQuery.isSuccess && statusFilter !== activeStatus) {
@@ -642,56 +677,58 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     }
   }, [coursesQuery.isSuccess, statusFilter, activeStatus, setStatusFilter])
 
-  /** The API never matches either Not enrolled status with needs attention: there's no enrollment to judge. */
-  const needsAttentionAvailable = !NOT_ENROLLED_STATUSES.includes(activeStatus)
-  const activeNeedsAttention = needsAttentionAvailable && needsAttentionOnly
-
-  useEffect(() => {
-    if (!needsAttentionAvailable && needsAttentionOnly) {
-      setNeedsAttentionOnly(false)
-    }
-  }, [needsAttentionAvailable, needsAttentionOnly, setNeedsAttentionOnly])
+  const handleShowChange = (value: string) => {
+    setStatusAnnouncement(
+      value !== ALL && activeStatus !== ALL ? "Status filter cleared." : "",
+    )
+    setShowView(value)
+  }
 
   const handleStatusChange = (value: string) => {
-    setStatusAnnouncement(
-      NOT_ENROLLED_STATUSES.includes(value) && needsAttentionOnly
-        ? `${NEEDS_ATTENTION_LABEL} filter cleared.`
-        : "",
-    )
+    setStatusAnnouncement("")
     setStatusFilter(value)
   }
 
   /**
    * Every module is stored as `ALL_MODULES`, so the URL's 50-module cap can't
    * drop one; a partial selection past the cap is refused instead, such as
-   * unchecking one course after Select all. The announcement is emptied on
-   * every other change, so a later reset is announced again. With no status
-   * or needs attention, the change only picks columns, so the grid has no new
-   * results to announce and the page stays.
+   * unchecking one course after Select all. A repeated message isn't read
+   * again unless the region is emptied first, so the refusal is emptied and
+   * refilled on a later tick; a second refusal in a row is read again.
+   * The page's announcement is emptied so it can't repeat stale text once the
+   * menu closes. With no Overall status view or status, the change only picks columns,
+   * so the grid has no new results to announce and the page stays.
    */
   const handleModulesChange = (values: string[]) => {
-    if (
-      values.length > MAX_GRID_MODULES &&
-      values.length < courseOptions.length
-    ) {
-      setStatusAnnouncement(modulesLimitText(courseOptions.length))
+    clearTimeout(refusalTimer.current)
+    setStatusAnnouncement("")
+    if (pastModulesCap(values.length, courseOptions.length)) {
+      setModulesAnnouncement("")
+      refusalTimer.current = setTimeout(
+        () => setModulesAnnouncement(modulesLimitText(courseOptions.length)),
+        100,
+      )
       setLimitRefused(true)
       return
     }
     setLimitRefused(false)
-    const statusCleared =
-      activeStatus !== ALL &&
-      (!values.length ||
-        (activeStatus === "not_enrolled_in_any" &&
-          values.length < courseOptions.length))
-    setStatusAnnouncement(
-      `${statusCleared ? "Status filter cleared. " : ""}Showing ${values.length || courseOptions.length} of ${courseOptions.length} courses.`,
-    )
+    const cleared =
+      activeView !== ALL &&
+      values.length > 0 &&
+      values.length < courseOptions.length
+        ? "Overall status filter cleared. "
+        : activeStatus !== ALL && !values.length
+          ? "Status filter cleared. "
+          : ""
+    const shown = values.length
+      ? `Showing ${values.length} of ${courseOptions.length} courses.`
+      : `No courses selected. Showing all ${courseOptions.length} courses.`
+    setModulesAnnouncement(`${cleared}${shown}`)
     setGridModules(
       values.length > 0 && values.length === courseOptions.length
         ? [ALL_MODULES]
         : values,
-      { keepPage: !completionStatus && !activeNeedsAttention },
+      { keepPage: !completionStatus },
     )
   }
 
@@ -701,34 +738,72 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     (gridModules.length === 0 && statusFilter === ALL) || coursesSettled
 
   /**
-   * Modules narrow learners only through a status or needs attention: with
-   * neither, every learner has a status in every module, Not enrolled
-   * included, so the selection only picks the columns.
+   * Modules narrow learners only through a status: without one, every learner
+   * has a status in every module, Not enrolled included, so the selection only
+   * picks the columns. An Overall status view only applies to every module, so it sends
+   * none.
    */
   const requestModules = useMemo(
     () =>
-      (completionStatus || activeNeedsAttention) &&
-      activeGridModules.length < courseOptions.length
+      completionStatus && activeGridModules.length < courseOptions.length
         ? activeGridModules
         : [],
-    [completionStatus, activeNeedsAttention, activeGridModules, courseOptions],
+    [completionStatus, activeGridModules, courseOptions],
   )
 
   const gridFilters = useMemo(
     () => ({
       ...(debouncedSearch ? { search: debouncedSearch } : {}),
       ...(completionStatus ? { completion_status: completionStatus } : {}),
-      /** Only ever sent as `true`: no control here asks for the learners who are fine. */
-      ...(activeNeedsAttention ? { needs_attention: true } : {}),
       ...(requestModules.length ? { course_readable_id: requestModules } : {}),
     }),
-    [debouncedSearch, completionStatus, activeNeedsAttention, requestModules],
+    [debouncedSearch, completionStatus, requestModules],
   )
   const gridQuery = useQuery({
     ...gridLearnersQuery(orgUuid ?? "", contractId ?? 0, gridFilters, page),
     enabled: canQuery && filtersResolved,
     placeholderData: keepPreviousData,
   })
+
+  const hasModuleFilter = activeGridModules.length > 0
+
+  const hasFilters =
+    activeView !== ALL || activeStatus !== ALL || hasModuleFilter
+
+  const emptyMessage = debouncedSearch
+    ? "No learners match your search."
+    : hasFilters
+      ? "No learners match this filter."
+      : "No learners found."
+
+  /**
+   * The open Courses menu hides the grid's own status region, so results that
+   * load for new filters while it's open add their count to the menu's message.
+   */
+  useEffect(() => {
+    if (
+      gridQuery.isFetching ||
+      gridQuery.isPlaceholderData ||
+      !gridQuery.data
+    ) {
+      return
+    }
+    const key = JSON.stringify(gridFilters)
+    const changed = settledFilters.current !== key
+    settledFilters.current = key
+    if (!changed || !modulesMenuOpen.current) return
+    const total = gridQuery.data.total_count
+    const results = total
+      ? `${total} ${pluralize("learner", total)}.`
+      : emptyMessage
+    setModulesAnnouncement((text) => `${text} ${results}`.trim())
+  }, [
+    emptyMessage,
+    gridFilters,
+    gridQuery.isFetching,
+    gridQuery.isPlaceholderData,
+    gridQuery.data,
+  ])
 
   /** Read for the contract's learner count and freshness date. */
   const learnerTotalQuery = useQuery({
@@ -874,19 +949,7 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
     )
   }
 
-  const hasModuleFilter = activeGridModules.length > 0
-
-  const hasActiveFilters =
-    !!searchQuery ||
-    activeStatus !== ALL ||
-    hasModuleFilter ||
-    activeNeedsAttention
-
-  const emptyMessage = debouncedSearch
-    ? "No learners match your search."
-    : activeStatus !== ALL || hasModuleFilter || activeNeedsAttention
-      ? "No learners match this filter."
-      : "No learners found."
+  const hasActiveFilters = !!searchQuery || hasFilters
 
   return (
     <Page>
@@ -1004,17 +1067,26 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                 asOfPlacement="external"
               />
               <ControlsRight ref={controlsRef}>
-                <StyledSearchInput
-                  placeholder="Search name or email"
-                  value={searchQuery}
-                  size="medium"
-                  onChange={(event) =>
-                    setSearchQuery(
-                      event.target.value.slice(0, SEARCH_MAX_LENGTH),
-                    )
-                  }
-                  onClear={clearSearch}
-                  onSubmit={() => {}}
+                <FilterSlot>
+                  <StyledSearchInput
+                    placeholder="Search name or email"
+                    value={searchQuery}
+                    size="medium"
+                    onChange={(event) =>
+                      setSearchQuery(
+                        event.target.value.slice(0, SEARCH_MAX_LENGTH),
+                      )
+                    }
+                    onClear={clearSearch}
+                    onSubmit={() => {}}
+                  />
+                </FilterSlot>
+                <FilterSelect
+                  label="Overall status"
+                  value={activeView}
+                  options={SHOW_OPTIONS}
+                  onChange={handleShowChange}
+                  unavailable={viewAvailable ? undefined : SHOW_UNAVAILABLE}
                 />
                 {showModuleFilter ? (
                   <ModulesSelect
@@ -1023,34 +1095,40 @@ const ContractLearnersPageInternal: React.FC<ContractLearnersPageProps> = ({
                     onChange={handleModulesChange}
                     error={coursesFailed}
                     limitRefused={limitRefused}
-                    onMenuClose={() => setLimitRefused(false)}
+                    announcement={modulesAnnouncement}
+                    onMenuOpen={() => {
+                      modulesMenuOpen.current = true
+                    }}
+                    onMenuClose={() => {
+                      clearTimeout(refusalTimer.current)
+                      modulesMenuOpen.current = false
+                      setLimitRefused(false)
+                      setModulesAnnouncement("")
+                    }}
                   />
                 ) : null}
-                <StatusSelect
+                <FilterSelect
+                  label="Status"
                   value={activeStatus}
-                  options={statusOptions}
+                  options={STATUS_OPTIONS}
                   onChange={handleStatusChange}
                   unavailable={
                     statusAvailable
                       ? undefined
-                      : coursesQuery.isPending
-                        ? "loading"
-                        : coursesFailed
-                          ? "modulesFailed"
-                          : "noModule"
+                      : STATUS_UNAVAILABLE[
+                          activeView !== ALL
+                            ? "showView"
+                            : coursesQuery.isPending
+                              ? "loading"
+                              : coursesFailed
+                                ? "modulesFailed"
+                                : "noModule"
+                        ]
                   }
                 />
                 <VisuallyHidden role="status" aria-atomic="true">
                   {statusAnnouncement}
                 </VisuallyHidden>
-                <NeedsAttentionCheckbox
-                  checked={activeNeedsAttention}
-                  onChange={(checked) => {
-                    setStatusAnnouncement("")
-                    setNeedsAttentionOnly(checked)
-                  }}
-                  unavailable={!needsAttentionAvailable}
-                />
                 <Button
                   variant="tertiary"
                   size="medium"

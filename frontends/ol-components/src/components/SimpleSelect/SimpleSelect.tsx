@@ -43,6 +43,7 @@ interface SimpleSelectOption {
    */
   label: React.ReactNode
   disabled?: boolean
+  "aria-describedby"?: string
 }
 
 /**
@@ -85,6 +86,7 @@ type SimpleSelectFieldProps<V = unknown> = Pick<
   | "size"
   | "value"
   | "onChange"
+  | "onOpen"
   | "onClose"
   | "name"
   | "className"

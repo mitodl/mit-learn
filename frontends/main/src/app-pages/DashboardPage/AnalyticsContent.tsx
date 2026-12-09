@@ -14,7 +14,7 @@ import { isAnalyticsNotLoaded } from "@/common/errors"
 import { FeatureFlags } from "@/common/feature_flags"
 import {
   completionStatusFilter,
-  CONTRACT_LEARNERS_STATUSES,
+  CONTRACT_LEARNERS_VIEWS,
   contractAnalyticsView,
   contractLearnersView,
 } from "@/common/urls"
@@ -28,7 +28,6 @@ import CoursePerformanceTable from "./Analytics/CoursePerformanceTable"
 import EngagementTrendChart from "./Analytics/EngagementTrendChart"
 import { SUPPRESSED_LEGEND } from "./Analytics/format"
 import LearnerProgressCard from "./Analytics/LearnerProgressCard"
-import NeedsAttentionCard from "./Analytics/NeedsAttentionCard"
 import SectionHeader from "./Analytics/SectionHeader"
 import SectionTruncation from "./Analytics/SectionTruncation"
 
@@ -158,7 +157,7 @@ const PAGE_SIZE = 200
  */
 const MAX_PAGE_SIZE = 1000
 
-const LEARNER_COUNTS = ["all", ...CONTRACT_LEARNERS_STATUSES] as const
+const LEARNER_COUNTS = ["all", ...CONTRACT_LEARNERS_VIEWS] as const
 
 type SectionKey = "utilization" | "trend" | "courses" | "content"
 
@@ -289,11 +288,10 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
    * the same reason the contract nav's Learners link is: every tile links to
    * the Learners page, which throws `ForbiddenError` without the flag.
    *
-   * A learner counts under each status they have in any module, which is what
-   * a tile's link shows by selecting every module. `completion_status` leaves
-   * out learners who haven't consented to share their progress. The `all`
-   * query also supplies the section's freshness and decides whether Needs
-   * attention is shown.
+   * Each view reads a learner across every module, which is what a tile's
+   * link shows. `completion_status` leaves out learners who haven't consented
+   * to share their progress. The `all` query also supplies the section's
+   * freshness.
    */
   const learnerCounts = useQueries({
     queries: LEARNER_COUNTS.map((key) => ({
@@ -319,21 +317,6 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
       isError: results.some((result) => result.isError),
       error: results.find((result) => result.error)?.error ?? null,
     }),
-  })
-
-  /**
-   * The same request the card's link makes on the Learners page, so the count
-   * matches the list it opens. Requested and shown only when a learner who
-   * shared their progress is counted: members with no enrollment can't match it,
-   * and a disabled query would leave the card loading.
-   */
-  const needsAttention = useQuery({
-    ...analyticsContractQueries.learners(orgUuid ?? "", contractId ?? 0, {
-      limit: 1,
-      offset: 0,
-      needs_attention: true,
-    }),
-    enabled: learnerCounts.counts.all > 0,
   })
 
   /**
@@ -523,20 +506,8 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
             learnerCounts={learnerCounts.counts}
             isLoading={learnerCounts.isPending}
             isError={learnerCounts.isError}
-            learnersHref={(status) =>
-              contractLearnersView(orgSlug, contract.slug, { status })
-            }
-            aside={
-              learnerCounts.counts.all > 0 ? (
-                <NeedsAttentionCard
-                  count={needsAttention.data?.total_count}
-                  isLoading={needsAttention.isPending}
-                  isError={needsAttention.isError}
-                  learnersHref={contractLearnersView(orgSlug, contract.slug, {
-                    needsAttention: true,
-                  })}
-                />
-              ) : null
+            learnersHref={(show) =>
+              contractLearnersView(orgSlug, contract.slug, { show })
             }
           />
         </Section>

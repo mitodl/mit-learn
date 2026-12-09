@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useAppSearchParams } from "@/common/useAppSearchParams"
-import { LEARNERS_PAGE_STATUSES, type LearnersPageStatus } from "@/common/urls"
+import {
+  CONTRACT_LEARNERS_VIEWS,
+  LEARNERS_PAGE_STATUSES,
+  type ContractLearnersView,
+  type LearnersPageStatus,
+} from "@/common/urls"
 
 const ALL = "all" as const
 const SEARCH_DEBOUNCE_MS = 300
@@ -13,10 +18,12 @@ const MAX_GRID_MODULES = 50
 
 const isStatus = (value: string | null): value is LearnersPageStatus =>
   (LEARNERS_PAGE_STATUSES as readonly (string | null)[]).includes(value)
+const isView = (value: string | null): value is ContractLearnersView =>
+  (CONTRACT_LEARNERS_VIEWS as readonly (string | null)[]).includes(value)
 
 /**
- * The learner directory's filters and page. Page, status, modules and
- * needs-attention live in the URL; the search text deliberately does not,
+ * The learner directory's filters and page. Page, Overall status view, status and
+ * modules live in the URL; the search text deliberately does not,
  * because it is a learner's name or email and the URL is recorded by PostHog
  * and Sentry. The module filter is multi-select, so it is a repeated `modules`
  * param. Every URL change is one `history.replaceState`, which Next feeds into
@@ -49,7 +56,8 @@ const useLearnerFilters = () => {
 
   const statusParam = params.get("status")
   const statusFilter = isStatus(statusParam) ? statusParam : ALL
-  const needsAttentionOnly = params.get("needs_attention") === "true"
+  const showParam = params.get("show")
+  const showView = isView(showParam) ? showParam : ALL
   const gridModulesKey = [...new Set(params.getAll("modules"))].join("\n")
   const gridModules = useMemo(
     () => (gridModulesKey ? gridModulesKey.split("\n") : []),
@@ -78,6 +86,11 @@ const useLearnerFilters = () => {
       update({ status: value === ALL ? null : value, page: null }),
     [update],
   )
+  const setShowView = useCallback(
+    (value: string) =>
+      update({ show: value === ALL ? null : value, page: null }),
+    [update],
+  )
 
   return {
     page,
@@ -92,9 +105,8 @@ const useLearnerFilters = () => {
     debouncedSearch,
     statusFilter,
     setStatusFilter,
-    needsAttentionOnly,
-    setNeedsAttentionOnly: (value: boolean) =>
-      update({ needs_attention: value ? "true" : null, page: null }),
+    showView,
+    setShowView,
     gridModules,
     /** The Learners page refuses a partial selection past the API's cap; the slice keeps any other caller to it. */
     setGridModules: (values: string[], { keepPage = false } = {}) =>
@@ -106,9 +118,9 @@ const useLearnerFilters = () => {
       setSearchQuery("")
       setDebouncedSearch("")
       update({
+        show: null,
         status: null,
         modules: null,
-        needs_attention: null,
         page: null,
       })
     },

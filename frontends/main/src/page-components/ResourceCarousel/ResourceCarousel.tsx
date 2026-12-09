@@ -18,6 +18,7 @@ import { LearningResource, PaginatedLearningResourceList } from "api"
 import { ResourceCard } from "../ResourceCard/ResourceCard"
 import {
   useQueries,
+  useQueryClient,
   UseQueryResult,
   UseQueryOptions,
 } from "@tanstack/react-query"
@@ -224,7 +225,8 @@ const getTabQuery = (tab: TabConfig): CarouselQuery => {
  * A tabbed carousel that fetches resources based on the configuration provided.
  *  - each TabConfig generates a tab + tabpanel that pulls data from an API based
  *    on the config
- *  - data is lazily when the tabpanel first becomes visible
+ *  - a tab's data is fetched when the tab is first selected, or earlier when
+ *    its tab button is hovered or focused
  *
  * For now, this is a carousel of learning resource cards, to be moved out if/when it is needed for other items.
  *
@@ -247,11 +249,19 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
 }) => {
   const [tab, setTab] = React.useState("0")
   const [ref, setRef] = React.useState<HTMLDivElement | null>(null)
+  const queryClient = useQueryClient()
   const queries = useQueries({
-    queries: config.map((tab) => {
-      return { ...getTabQuery(tab), enabled: !isLoading }
+    queries: config.map((tabConfig, index) => {
+      return {
+        ...getTabQuery(tabConfig),
+        enabled: !isLoading && tab === index.toString(),
+      }
     }),
   })
+  const prefetchTab = (tabConfig: TabConfig) => {
+    if (isLoading) return
+    queryClient.prefetchQuery(getTabQuery(tabConfig))
+  }
 
   const getVisibleCount = (
     data: PaginatedLearningResourceList | LearningResource[] | undefined,
@@ -267,9 +277,12 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
     return resources.length
   }
 
-  const allChildrenLoaded = queries.every(({ isLoading }) => !isLoading)
-  const allChildrenEmpty = queries.every(({ data }) => !getVisibleCount(data))
-  if (!isLoading && allChildrenLoaded && allChildrenEmpty) {
+  // A tab that hasn't been selected or prefetched is pending, so it might
+  // still have results; only hide the carousel once every tab has settled.
+  const allChildrenEmpty = queries.every(
+    ({ isPending, data }) => !isPending && !getVisibleCount(data),
+  )
+  if (!isLoading && allChildrenEmpty) {
     return null
   }
   const buttonsContainerElement = (
@@ -302,9 +315,16 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
                     .map((tabConfig, index) => ({
                       tabConfig,
                       index,
+                      // isPending, not isLoading: a tab that hasn't been
+                      // selected yet has a disabled query, which is pending
+                      // but not loading. The selected tab always shows: MUI
+                      // gives only the selected tab tabIndex=0, so hiding it
+                      // (when its query errors or returns nothing) would
+                      // leave no tab reachable by keyboard.
                       shouldShow:
                         isLoading ||
-                        queries[index].isLoading ||
+                        tab === index.toString() ||
+                        queries[index].isPending ||
                         getVisibleCount(queries[index].data) > 0,
                     }))
                     .filter(({ shouldShow }) => shouldShow)
@@ -313,6 +333,8 @@ const ResourceCarousel: React.FC<ResourceCarouselProps> = ({
                         key={index}
                         label={tabConfig.label}
                         value={index.toString()}
+                        onMouseEnter={() => prefetchTab(tabConfig)}
+                        onFocus={() => prefetchTab(tabConfig)}
                       />
                     ))}
                 </TabsList>

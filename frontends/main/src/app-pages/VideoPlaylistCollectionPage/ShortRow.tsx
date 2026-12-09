@@ -4,6 +4,7 @@ import { styled } from "ol-components"
 import { formatDurationClockTime } from "ol-utilities"
 import type { VideoResource } from "api/v1"
 import { ShortImage } from "./ShortsGrid"
+import { ShortPlayIcon } from "./shared.styled"
 
 const RowLink = styled(Link, {
   shouldForwardProp: (prop) => prop !== "$current",
@@ -16,6 +17,9 @@ const RowLink = styled(Link, {
   "&:hover .short-row-title, &:focus-visible .short-row-title": {
     color: theme.custom.colors.red,
   },
+  "&:hover .short-play-icon, &:focus-visible .short-play-icon": {
+    opacity: 1,
+  },
   // The video being watched: a light gray box.
   ...($current && {
     backgroundColor: theme.custom.colors.lightGray1,
@@ -24,12 +28,12 @@ const RowLink = styled(Link, {
   }),
 }))
 
-/** 72×128: 9:16, rounded. */
+/** 64×114: 9:16, rounded. */
 const Thumbnail = styled.span(({ theme }) => ({
   position: "relative",
   flexShrink: 0,
-  width: "72px",
-  height: "128px",
+  width: "64px",
+  height: "114px",
   overflow: "hidden",
   borderRadius: "8px",
   backgroundColor: theme.custom.colors.black,
@@ -87,7 +91,11 @@ const ShortRow: React.FC<ShortRowProps> = ({
       aria-current={current ? "page" : undefined}
     >
       <Thumbnail aria-hidden>
-        <ShortImage video={video} sizes="72px" eager />
+        {/* Lazy: on phones, the featured panel hides its rows (for cards),
+            and a hidden lazy image isn't fetched. On wider screens they're on
+            the first screen, so they still load straight away. */}
+        <ShortImage video={video} sizes="64px" />
+        <ShortPlayIcon className="short-play-icon" />
       </Thumbnail>
       <Text>
         <Title className="short-row-title">{video.title}</Title>

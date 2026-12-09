@@ -1,4 +1,5 @@
 import json
+import shutil
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from learning_resources.converters.figures import (
     find_figure_boxes,
     matching_part,
     page_layout,
+    page_space,
     parse_figure_mark,
     snap_to_ink,
 )
@@ -940,6 +942,40 @@ def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):
         renderer.cleanup()
     # all of it is the black rectangle
     assert crop.getextrema()[1] < 64
+
+
+@pytest.mark.skipif(not shutil.which("java"), reason="the parser needs Java")
+def test_parser_boxes_are_relative_to_the_crop_box(tmp_path):
+    """
+    The real parser's text boxes on a cropped page are in the same space as
+    the figure boxes (page_space): the crop box, not the media box
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=792, height=792)
+    # top-left origin: the baseline 300 pt from the top, at x 400 of the media box
+    page.insert_text((400, 300), "Label beside the drawing", fontsize=12)
+    page.set_cropbox(pymupdf.Rect(90, 0, 702, 792))
+    path = tmp_path / "cropped_text.pdf"
+    doc.save(path)
+
+    converter = OpenDataLoaderLLMConverter(path)
+    kids = converter._convert_pdf_to_json()["kids"]  # noqa: SLF001
+    [block] = [
+        b
+        for b in (parse_content_block(k) for k in kids)
+        if "Label beside" in (b.content or "")
+    ]
+    pdf = pdfium.PdfDocument(path)
+    try:
+        textpage = pdf[0].get_textpage()
+        assert textpage.count_rects() == 1
+        expected = page_space(pdf[0])(list(textpage.get_rect(0)))
+        textpage.close()
+    finally:
+        pdf.close()
+    # 310 from the crop box's left edge (400 in the media box)
+    assert block.bounding_box[0] == pytest.approx(310, abs=2)
+    assert block.bounding_box == pytest.approx(expected, abs=3)
 
 
 @pytest.mark.parametrize(

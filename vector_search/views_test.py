@@ -2,13 +2,20 @@ import asyncio
 from datetime import timedelta
 from types import SimpleNamespace
 
+import grpc
 import pytest
 from django.contrib.auth.models import Group
 from django.urls import reverse
 from django.utils import timezone
 from qdrant_client import models
 from qdrant_client.http.models.models import CountResult
-from rest_framework.exceptions import NotAuthenticated, PermissionDenied
+from rest_framework.exceptions import (
+    NotAuthenticated,
+    NotFound,
+    PermissionDenied,
+    Throttled,
+    ValidationError,
+)
 
 from learning_resources.constants import GROUP_CONTENT_FILE_CONTENT_VIEWERS
 from learning_resources.factories import (
@@ -307,16 +314,165 @@ def test_content_file_vector_search_filters(
             ]
         )
 
-    elif user_role == "anonymous":
-        with pytest.raises(NotAuthenticated):
-            client.get(
-                reverse("vector_search:v0:vector_content_files_search"), data=params
-            )
-    elif user_role == "normal":
-        with pytest.raises(PermissionDenied):
-            client.get(
-                reverse("vector_search:v0:vector_content_files_search"), data=params
-            )
+    else:
+        response = client.get(
+            reverse("vector_search:v0:vector_content_files_search"), data=params
+        )
+        # SessionAuthentication sends no WWW-Authenticate challenge, so DRF
+        # answers an anonymous caller with 403 rather than 401.
+        assert response.status_code == 403
+        assert response.json()["error_type"] == (
+            NotAuthenticated.__name__
+            if user_role == "anonymous"
+            else PermissionDenied.__name__
+        )
+        mock_qdrant.query_points.assert_not_called()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("exc", "status_code"),
+    [
+        (ValidationError({"q": ["Invalid."]}), 400),
+        (NotFound(), 404),
+        (Throttled(wait=30), 429),
+    ],
+)
+def test_vector_search_drf_exceptions_get_their_status(
+    mocker, client, exc, status_code
+):
+    """A DRF exception raised in a Qdrant view gets DRF's response, not a 500."""
+    mocker.patch.object(
+        QdrantView, "async_vector_search", new=mocker.AsyncMock(side_effect=exc)
+    )
+
+    response = client.get(
+        reverse("vector_search:v0:vector_learning_resources_search"),
+        data={"q": "test"},
+    )
+
+    assert response.status_code == status_code
+    assert response.json()["error_type"] == type(exc).__name__
+    if isinstance(exc, Throttled):
+        assert response["Retry-After"] == "30"
+
+
+def _qdrant_error(code):
+    """Build the gRPC error the async Qdrant client raises."""
+    return grpc.aio.AioRpcError(
+        code=code,
+        initial_metadata=grpc.aio.Metadata(),
+        trailing_metadata=grpc.aio.Metadata(),
+        details="test error",
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("content_file_viewer")
+def test_content_file_vector_search_missing_collection_override_returns_400(
+    client, mock_qdrant
+):
+    """A collection_name the caller named that doesn't exist gets a 400."""
+    mock_qdrant.query_points.side_effect = _qdrant_error(grpc.StatusCode.NOT_FOUND)
+
+    response = client.get(
+        reverse("vector_search:v0:vector_content_files_search"),
+        data={"q": "test", "collection_name": "does_not_exist"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"collection_name": ["Collection does not exist."]}
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("content_file_viewer")
+@pytest.mark.parametrize(
+    ("params", "field"),
+    [
+        ({"group_by": "does_not_exist"}, "group_by"),
+        ({"group_by": "platform.code"}, "group_by"),
+        ({"group_by": "key", "group_size": 0}, "group_size"),
+    ],
+)
+def test_content_file_vector_search_rejects_bad_group_params(
+    client, mock_qdrant, params, field
+):
+    """A group_by Qdrant can't group on, or a group_size below 1, gets a 400."""
+    response = client.get(
+        reverse("vector_search:v0:vector_content_files_search"),
+        data={"q": "test", **params},
+    )
+
+    assert response.status_code == 400
+    assert list(response.json()) == [field]
+    mock_qdrant.query_points_groups.assert_not_called()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("content_file_viewer")
+@pytest.mark.parametrize(
+    ("params", "code"),
+    [
+        ({}, grpc.StatusCode.NOT_FOUND),
+        ({"collection_name": "does_not_exist"}, grpc.StatusCode.UNAVAILABLE),
+    ],
+)
+def test_content_file_vector_search_other_qdrant_errors_propagate(
+    client, mock_qdrant, params, code
+):
+    """A missing default collection or a server error is not the caller's fault."""
+    exc = _qdrant_error(code)
+    mock_qdrant.query_points.side_effect = exc
+
+    with pytest.raises(type(exc)):
+        client.get(
+            reverse("vector_search:v0:vector_content_files_search"),
+            data={"q": "test", **params},
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("content_file_viewer")
+def test_content_file_vector_search_missing_named_default_collection_propagates(
+    client, mock_qdrant, mocker, settings
+):
+    """OCW names the default collection. If it's missing, that's ours, not a 400."""
+    # The constant is built at import, before conftest sets the test base name.
+    mocker.patch(
+        "vector_search.views.CONTENT_FILES_COLLECTION_NAME",
+        f"{settings.QDRANT_BASE_COLLECTION_NAME}.content_files",
+    )
+    exc = _qdrant_error(grpc.StatusCode.NOT_FOUND)
+    mock_qdrant.query_points.side_effect = exc
+
+    with pytest.raises(type(exc)):
+        client.get(
+            reverse("vector_search:v0:vector_content_files_search"),
+            data={"q": "test", "collection_name": "content_files"},
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    "exc",
+    [
+        RuntimeError("boom"),
+        _qdrant_error(grpc.StatusCode.NOT_FOUND),
+        _qdrant_error(grpc.StatusCode.INVALID_ARGUMENT),
+        _qdrant_error(grpc.StatusCode.UNAVAILABLE),
+        _qdrant_error(grpc.StatusCode.INTERNAL),
+        _qdrant_error(grpc.StatusCode.DEADLINE_EXCEEDED),
+    ],
+)
+def test_vector_search_unexpected_errors_propagate(client, mock_qdrant, exc):
+    """Errors DRF doesn't know how to answer still reach Django's error handling."""
+    mock_qdrant.query_points.side_effect = exc
+
+    with pytest.raises(type(exc)):
+        client.get(
+            reverse("vector_search:v0:vector_learning_resources_search"),
+            data={"q": "test"},
+        )
 
 
 @pytest.mark.django_db(transaction=True)

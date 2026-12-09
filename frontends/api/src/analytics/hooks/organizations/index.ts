@@ -29,8 +29,8 @@ export type {
  * carry no k-anonymity floor; their outcomes are gated on per-learner consent
  * instead. When `outcomes_shared` is false the API nulls `completion_status`,
  * `is_passing`, `grade`, `letter_grade`, `content_progress`,
- * `certificate_issued_on`, `certificate_is_revoked`, `last_active_on` and
- * `needs_attention`. A `null` there means "the learner has not agreed to share
+ * `certificate_issued_on`, `certificate_is_revoked`, `last_active_on`,
+ * `needs_attention` and `is_inactive`. A `null` there means "the learner has not agreed to share
  * this", a different thing from zero, from absent, and from suppression.
  * `outcomes_consent_status` is always present; `outcomes_shared` also folds in
  * the deployment's default for `not_recorded`, so it can be either value
@@ -42,7 +42,7 @@ export type {
  * `last_active_on` is a plain calendar date (`YYYY-MM-DD`), unlike every other
  * date field, which is a timestamp. `new Date()` reads it as UTC midnight, so
  * formatting it in a negative-offset timezone renders the previous day; parse
- * the parts instead. Read `needs_attention` rather than re-deriving it from
+ * the parts instead. Read `is_inactive` rather than re-deriving it from
  * `last_active_on`: the 30-day cutoff is resolved in the warehouse's timezone.
  *
  * `LearnerWithEnrollments.enrollments` has one entry per course in `/courses`,

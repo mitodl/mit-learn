@@ -10,8 +10,10 @@ from celery.utils.time import get_exponential_backoff_interval
 from django.conf import settings
 from django.core.cache import caches
 from django.db.models import Q
+from qdrant_client import models
 
 from learning_resources.models import (
+    ASSESSMENT_Q,
     ContentFile,
     Course,
     LearningResource,
@@ -44,9 +46,11 @@ from vector_search.constants import (
 )
 from vector_search.utils import (
     _stored_content_payloads,
+    assessment_points_filter,
     embed_learning_resources,
     embed_topics,
     filter_existing_qdrant_points_by_ids,
+    qdrant_client,
     qdrant_content_files,
     remove_points_matching_params,
     remove_qdrant_records,
@@ -178,6 +182,14 @@ def generate_embeddings(
     non-transient error: if failure_key is set, log + record the failure and return so
     the chain continues (finalize_embeddings fails the parent); otherwise propagate.
     """
+    if resource_type == CONTENT_FILE_TYPE:
+        # Never embed assessments, whoever asks
+        assessment_ids = set(
+            ContentFile.objects.filter(id__in=ids)
+            .filter(ASSESSMENT_Q)
+            .values_list("id", flat=True)
+        )
+        ids = [cf_id for cf_id in ids if cf_id not in assessment_ids]
     try:
         with wrap_retry_exception(*SEARCH_CONN_EXCEPTIONS):
             embed_learning_resources(ids, resource_type, overwrite)
@@ -227,6 +239,45 @@ def remove_embeddings(ids, resource_type):
         raise RetryError(SystemExit.__name__) from err
     except grpc.RpcError as err:
         if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+            raise RetryError(str(err)) from err
+        raise
+
+
+@app.task(
+    acks_late=True,
+    reject_on_worker_lost=True,
+    autoretry_for=(RetryError,),
+    retry_backoff=True,
+    rate_limit=settings.CELERY_VECTOR_SEARCH_RATE_LIMIT,
+)
+def remove_assessment_points(groups):
+    """
+    Delete the Qdrant points of assessment content files: one filter delete per
+    (platform, resource_readable_id, run_readable_id, keys) group, from
+    assessment_point_groups.
+    """
+    client = qdrant_client()
+    try:
+        with wrap_retry_exception(*SEARCH_CONN_EXCEPTIONS):
+            for group in groups:
+                # wait=True so a batch holds its worker until Qdrant is done,
+                # rather than piling deletes onto Qdrant faster than it applies them
+                client.delete(
+                    collection_name=CONTENT_FILES_COLLECTION_NAME,
+                    points_selector=models.FilterSelector(
+                        filter=assessment_points_filter(*group)
+                    ),
+                    wait=True,
+                )
+    except (RetryError, Ignore):
+        raise
+    except SystemExit as err:
+        raise RetryError(SystemExit.__name__) from err
+    except grpc.RpcError as err:
+        if err.code() in (
+            grpc.StatusCode.DEADLINE_EXCEEDED,
+            grpc.StatusCode.UNAVAILABLE,
+        ):
             raise RetryError(str(err)) from err
         raise
 
@@ -517,6 +568,7 @@ def embed_run_content_files(self, run_id):
         (cf_id, first_chunk_point_id(key), checksum, meta)
         for cf_id, key, checksum, *meta in run.content_files.visible()
         .exclude(contentless)
+        .exclude(ASSESSMENT_Q)
         .values_list("id", "key", "checksum", *CONTENT_FILE_PREPASS_PAYLOAD_FIELDS)
     ]
     contentless_rows = [

@@ -41,14 +41,13 @@ from learning_resources.etl.utils import process_olx_path
 from learning_resources.factories import (
     ContentFileFactory,
     LearningResourceFactory,
-    LearningResourcePlatformFactory,
     LearningResourceRunFactory,
     TutorProblemFileFactory,
 )
 from learning_resources.models import ContentFile, LearningResource
 from main.utils import now_in_utc
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("canvas_platform")]
 
 
 DEFAULT_SETTINGS_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -112,12 +111,6 @@ DEFAULT_MANIFEST_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 @pytest.fixture
 def sample_pdf_content():
     return Path("test_pdfs/notes.pdf").read_bytes()
-
-
-@pytest.fixture(autouse=True)
-def canvas_platform():
-    """Fixture for the canvas platform"""
-    return LearningResourcePlatformFactory.create(code=PlatformType.canvas.name)
 
 
 @pytest.fixture
