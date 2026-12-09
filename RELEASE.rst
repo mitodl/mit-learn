@@ -1,6 +1,15 @@
 Release Notes
 =============
 
+Version 0.89.5
+--------------
+
+- hubspot page tracker (#4432)
+- Bump smoot-design to 6.44.2 so Contact Us keeps the learner's email after filing (#4447)
+- Bump smoot-design to 6.44.1 (#4444)
+- Prepare the content summarizer for gpt-6-luna (#4435)
+- Announce the learner count in the Courses menu and toggle courses with Space (#4440)
+
 Version 0.89.4
 --------------
 
