@@ -2997,13 +2997,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mitodl/mit-learn-api-axios@npm:2026.1124.0, @mitodl/mit-learn-api-axios@npm:^2026.8.19":
-  version: 2026.1124.0
-  resolution: "@mitodl/mit-learn-api-axios@npm:2026.1124.0"
+"@mitodl/mit-learn-api-axios@file:./frontends/api/mit-learn-api-axios-76f06d705e52.tgz::locator=mit-learn%40workspace%3A.":
+  version: 0.0.0-branch.g76f06d705e52
+  resolution: "@mitodl/mit-learn-api-axios@file:./frontends/api/mit-learn-api-axios-76f06d705e52.tgz#./frontends/api/mit-learn-api-axios-76f06d705e52.tgz::hash=5ed7c3&locator=mit-learn%40workspace%3A."
   dependencies:
     "@types/node": "npm:^22.0.0"
     axios: "npm:^1.6.5"
-  checksum: 10/45a8b5455c298228a3d8b4539b9e0997ccfdd46de884295ea95072d5368297de796854b3d73542f553f2c202ee7fd693f12b714c7fef93443257ca4b13407466
+  checksum: 10/07ecd391206cb66ac708cfb2150d9d3d22aa26db1d73c1459bfe70099f230a7b386cd9bbbf8ec13b59ef5283190aa251d7487c449d96802e6107c0c8560a7113
   languageName: node
   linkType: hard
 

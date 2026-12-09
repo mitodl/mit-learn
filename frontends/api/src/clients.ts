@@ -11,6 +11,7 @@ import {
   LearningResourcesUserSubscriptionApi,
   SchoolsApi,
   FeaturedApi,
+  FeaturedListsApi,
   MediaApi,
   VideoPlaylistsApi,
   PodcastEpisodesApi,
@@ -52,6 +53,12 @@ const learningResourcesSearchAdminParamsApi =
   new LearningResourcesSearchAdminParamsApi(undefined, BASE_PATH, axiosInstance)
 
 const featuredApi = new FeaturedApi(undefined, BASE_PATH, axiosInstance)
+
+const featuredListsApi = new FeaturedListsApi(
+  undefined,
+  BASE_PATH,
+  axiosInstance,
+)
 
 const learningPathsApi = new LearningpathsApi(
   undefined,
@@ -147,6 +154,7 @@ export {
   schoolsApi,
   newsEventsApi,
   featuredApi,
+  featuredListsApi,
   testimonialsApi,
   learningResourcesSearchAdminParamsApi,
   videoPlaylistsApi,
