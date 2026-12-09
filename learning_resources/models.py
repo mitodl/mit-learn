@@ -1732,7 +1732,8 @@ class ProfileClaim(models.Model):
     display_id = models.CharField(max_length=32)
     level = models.CharField(max_length=16, choices=Level.choices)
     kind = models.CharField(max_length=16, choices=Kind.choices)
-    label = models.CharField(max_length=512)
+    # blank for a summary, which is all description
+    label = models.CharField(max_length=512, blank=True)
     description = models.TextField()
     unit = models.ForeignKey(
         Unit,

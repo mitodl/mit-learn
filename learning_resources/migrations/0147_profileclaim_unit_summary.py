@@ -1,4 +1,4 @@
-"""Add the unit summary kind of profile claim"""
+"""Add the unit summary kind of profile claim, and allow blank claim labels"""
 
 from django.db import migrations, models
 
@@ -29,5 +29,10 @@ class Migration(migrations.Migration):
                 ],
                 max_length=16,
             ),
+        ),
+        migrations.AlterField(
+            model_name="profileclaim",
+            name="label",
+            field=models.CharField(blank=True, max_length=512),
         ),
     ]

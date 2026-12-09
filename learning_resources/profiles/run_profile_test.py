@@ -312,7 +312,7 @@ def test_build_run_profile_unit_summaries(resource):
     assert summary.uid == f"u:{first_extraction.key[:12]}:{first.id}:summary"
     assert summary.kind == ProfileClaim.Kind.UNIT_SUMMARY
     assert summary.level == ProfileClaim.Level.UNIT
-    assert summary.label == "The unit teaches mechanics."
+    assert summary.label == ""
     assert summary.description == "The unit teaches mechanics."
     assert summary.unit == first
     assert summary.extraction == first_extraction
@@ -366,6 +366,7 @@ def test_build_run_profile_run_claims(resource):
     summary = claims["run:summary:0"]
     assert summary.uid == f"r:{run_extraction.key[:12]}:summary:0"
     assert summary.kind == ProfileClaim.Kind.SUMMARY
+    assert summary.label == ""
     assert summary.description == "A resource on mechanics."
     assert summary.data == {"claim_ids": ["U01:c1", "ctx:aud:0"]}
     assert set(summary.cited_claims.all()) == {claims["U01:c1"], claims["ctx:aud:0"]}

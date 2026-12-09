@@ -12,7 +12,7 @@ which can be queried, and makes no model calls.
   is shared by the runs of a resource with the same context files.
 - Each unit's summary is a ProfileClaim too (U03:summary), stored before the
   unit's other claims. Like the run's summary, it quotes no sources, so it
-  has no evidence.
+  has no evidence, and its label is blank: its text is its description.
 - Each evidence item is a ClaimEvidence. The stored outputs name their
   sources S01, S02, ... by position, without content file ids, since an
   extraction is shared by every unit with the same files. A source is
@@ -319,7 +319,7 @@ class _ProfileLoader:
                 display_id=f"{display_id}:{UNIT_SUMMARY_ID}",
                 level=ProfileClaim.Level.UNIT,
                 kind=ProfileClaim.Kind.UNIT_SUMMARY,
-                label=summary,
+                label="",
                 description=summary,
             )
             self._add(_PendingClaim(claim, UNIT_SUMMARY_ID))
@@ -402,15 +402,20 @@ class _ProfileLoader:
         ]
         for kind, local_id, item in items:
             # a topic and a preparation item have a label and a description;
-            # the rest only text
+            # the rest only text, which is their label too, but a summary's
+            # label is blank
             description = item.get("description") or item.get("text") or ""
+            if kind == ProfileClaim.Kind.SUMMARY:
+                label = ""
+            else:
+                label = item.get("label") or description
             claim = ProfileClaim(
                 extraction=run_extraction,
                 unit=None,
                 display_id=f"{RUN_PREFIX}{local_id}",
                 level=ProfileClaim.Level.RUN,
                 kind=kind,
-                label=item.get("label") or description,
+                label=label,
                 description=description,
                 data=_extra_fields(item, _RUN_FIELDS_NOT_IN_DATA),
             )
