@@ -1217,7 +1217,7 @@ describe("AnalyticsContent, contract-scoped", () => {
         .map((definition) => definition.textContent),
     ).toEqual([
       "Passed every course that has started",
-      "No activity for 30+ days in every in-progress course",
+      "No activity for 30+ days in every course they've started but not finished",
     ])
     expect(screen.queryByText(/more than one/)).not.toBeInTheDocument()
     expect(screen.queryByText(/needs attention/i)).not.toBeInTheDocument()

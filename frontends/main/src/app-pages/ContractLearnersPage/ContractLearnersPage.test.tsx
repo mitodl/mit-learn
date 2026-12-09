@@ -535,7 +535,7 @@ describe("ContractLearnersPage", () => {
       expect(
         within(ada).getByText("Last active Sep 30, 2026"),
       ).toBeInTheDocument()
-      expect(within(ada).getAllByText(/, Inactive 30\+ days/)).toHaveLength(1)
+      expect(within(ada).getAllByText(/, Not active 30\+ days/)).toHaveLength(1)
       expect(within(ada).queryByText(/, Not started/)).not.toBeInTheDocument()
     })
 
@@ -810,9 +810,9 @@ describe("ContractLearnersPage", () => {
         within(dialog).getByRole("region", { name: "Courses" }),
       ).getAllByRole("listitem")
       expect(modules[0]).toHaveTextContent("Completed 100%")
-      expect(modules[0]).not.toHaveTextContent("inactive")
+      expect(modules[0]).not.toHaveTextContent("not active")
       expect(modules[1]).toHaveTextContent(
-        "In progress 40%, inactive 30+ days, last active Sep 30, 2026",
+        "In progress 40%, not active 30+ days, last active Sep 30, 2026",
       )
       expect(statValue(modules[1], "Days active")).toHaveTextContent("5")
       expect(statValue(modules[1], "Videos watched")).toHaveTextContent("7")
@@ -1718,7 +1718,7 @@ describe("ContractLearnersPage", () => {
         "Not enrolled",
         "Not started",
         "In progress",
-        "In progress, inactive 30+ days",
+        "In progress, not active 30+ days",
         "Completed",
       ])
       await user.click(within(listbox).getByText("Completed"))
@@ -1749,7 +1749,7 @@ describe("ContractLearnersPage", () => {
       expect(location.current.searchParams.get("status")).toBe("not_enrolled")
     })
 
-    test("In progress, inactive 30+ days asks for in-progress courses with no activity for 30+ days", async () => {
+    test("In progress, not active 30+ days asks for in-progress courses with no activity for 30+ days", async () => {
       const { contractId, location } = renderGrid("/", oneModule())
       mockGridPage(contractId, 0, [learnerNamed("Everyone")])
       mockGridPage(
@@ -1761,7 +1761,7 @@ describe("ContractLearnersPage", () => {
       )
 
       await screen.findByText("Everyone")
-      await pickStatus("In progress, inactive 30+ days")
+      await pickStatus("In progress, not active 30+ days")
 
       await screen.findByText("Quiet Learner")
       expect(location.current.search).toBe("?status=in_progress_inactive")
@@ -2056,7 +2056,7 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Ada Stale")
       expect(
         screen.getByRole("combobox", { name: /^status/i }),
-      ).toHaveTextContent("In progress, inactive 30+ days")
+      ).toHaveTextContent("In progress, not active 30+ days")
     })
 
     /** The API accepts at most 50 modules; every module is sent as no module filter instead. */
@@ -2250,7 +2250,7 @@ describe("ContractLearnersPage", () => {
       await screen.findByText("Not Started")
       expect(location.current.search).toBe("?status=not_started")
 
-      await pickStatus("In progress, inactive 30+ days")
+      await pickStatus("In progress, not active 30+ days")
       await screen.findByText("Stale")
       expect(location.current.search).toBe("?status=in_progress_inactive")
     })
@@ -2389,7 +2389,7 @@ describe("ContractLearnersPage", () => {
 
       expect(csv.split("\n")).toEqual([
         "Name,Email,Last activity,Module 5 status,Module 5 progress,Module 6 status,Module 6 progress",
-        "Ada Lovelace,ada@example.com,2026-09-30,In progress (inactive 30+ days),90%,Not started,",
+        "Ada Lovelace,ada@example.com,2026-09-30,In progress (not active 30+ days),90%,Not started,",
         "Bob Barker,bob@example.com,,In progress,35%,Not enrolled,",
       ])
       expect(await screen.findByText("CSV download started.")).toBeVisible()

@@ -184,7 +184,7 @@ const moduleStatusText = (enrollment: LearnerEnrollment) => {
   const label = DISPLAY_STATUS_LABEL[status]
   const percent = contentProgressPercent(enrollment, status)
   const progress = percent === null ? "" : ` ${percent}%`
-  const inactive = enrollment.is_inactive ? ", inactive 30+ days" : ""
+  const inactive = enrollment.is_inactive ? ", not active 30+ days" : ""
   const date = enrollment.last_active_on
     ? `, last active ${formatDate(enrollment.last_active_on)}`
     : ""

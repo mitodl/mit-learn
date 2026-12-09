@@ -218,7 +218,7 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
-  { value: "in_progress_inactive", label: "In progress, inactive 30+ days" },
+  { value: "in_progress_inactive", label: "In progress, not active 30+ days" },
   { value: "passed", label: "Completed" },
 ]
 /** The keys MUI's select opens on. */

@@ -119,7 +119,8 @@ const DEFINITIONS = [
   { term: "Completed:", definition: "Passed every course that has started" },
   {
     term: "Not active:",
-    definition: "No activity for 30+ days in every in-progress course",
+    definition:
+      "No activity for 30+ days in every course they've started but not finished",
   },
 ]
 
