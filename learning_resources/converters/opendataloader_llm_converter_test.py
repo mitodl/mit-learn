@@ -1,12 +1,13 @@
 import json
 import shutil
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import pymupdf
 import pypdfium2 as pdfium
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from learning_resources.converters.figures import (
     GRAPHIC,
@@ -15,8 +16,11 @@ from learning_resources.converters.figures import (
     FigureOutput,
     display_box,
     find_figure_boxes,
+    matching_part,
+    page_layout,
     page_space,
     parse_figure_mark,
+    snap_to_ink,
 )
 from learning_resources.converters.opendataloader_llm_converter import (
     OpenDataLoaderLLMConverter,
@@ -559,16 +563,18 @@ def test_display_box(rotation, expected):
     assert display_box([10, 20, 30, 40], rotation, 100, 100) == expected
 
 
-def _cropped_pdf(tmp_path):
+def _cropped_pdf(tmp_path, words=()):
     """
     Write a page whose media box is 792 wide, cropped to 90-702 (612 wide), with a
     filled rectangle at x 400-500, y 300-400 of the media box (as pdfium sees
-    it, bottom-left origin).
+    it, bottom-left origin), and each (x, y, text) of words at that baseline.
     """
     doc = pymupdf.open()
     page = doc.new_page(width=792, height=792)
     # pymupdf draws with a top-left origin: y 300-400 from the bottom
     page.draw_rect(pymupdf.Rect(400, 392, 500, 492), color=(0, 0, 0), fill=(0, 0, 0))
+    for x, y, text in words:
+        page.insert_text((x, 792 - y), text, fontname="helv", fontsize=8)
     page.set_cropbox(pymupdf.Rect(90, 0, 702, 792))
     path = tmp_path / "cropped.pdf"
     doc.save(path)
@@ -603,6 +609,326 @@ def test_short_blocks_inside_a_paragraph_are_not_labels(tmp_path):
         pdf.close()
     # grown up and left over the label, not down over the fragment
     assert box == pytest.approx([300, 300, 410, 415], abs=1)
+
+
+def test_a_paragraphs_last_word_in_a_label_block_is_not_folded_in(tmp_path):
+    """
+    The parser can join a figure's label with the last word of the paragraph
+    beside it in one block: the figure grows over the label, not the word
+    """
+    # (media box x; the crop box starts at 90) the label 4 pt right of the
+    # figure, and a paragraph whose last line, "beam.", is level with it
+    words = [
+        (504, 350, "10 in"),
+        (555, 360, "Compare the stress in a standard wood"),
+        (555, 350, "beam."),
+    ]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        paragraph = ([465, 358, 620, 368], "Compare the stress in a standard wood")
+        block = ([413, 347, 490, 357], "10 in beam.")
+        [(box, _)] = find_figure_boxes(page, [paragraph, block])
+    finally:
+        pdf.close()
+    assert 425 < box[2] < 440  # the end of "10 in", not of "beam." (~487)
+    assert box[:2] == pytest.approx([310, 300], abs=1)
+
+
+def test_a_label_block_without_paragraph_lines_is_folded_in_whole(tmp_path):
+    """A label block can be what joins a drawing's parts, so it is kept whole"""
+    words = [(504, 350, "10 in"), (555, 350, "20 in")]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        paragraph = ([100, 600, 400, 640], "a sentence " * 10)
+        block = ([413, 347, 490, 357], "10 in 20 in")
+        [(box, _)] = find_figure_boxes(page, [paragraph, block])
+    finally:
+        pdf.close()
+    assert box[2] > 475  # out to the end of "20 in"
+
+
+def test_a_label_keeps_its_own_box(tmp_path):
+    """
+    A label block none of whose runs is a paragraph line keeps the parser's
+    box, a little looser than its runs: a label just within LABEL_DISTANCE of
+    the figure still joins it when the page has a paragraph
+    """
+    # (media box x; the crop box starts at 90) the run's top is about 14 pt
+    # below the figure, which starts at y 300; the block's is 10 pt below
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, [(400, 280, "x>a")]))
+    try:
+        page = pdf[0]
+        paragraph = ([100, 600, 285, 630], "a sentence of the problem " * 3)
+        label = ([308, 278, 330, 290], "x>a")
+        [(box, _)] = find_figure_boxes(page, [paragraph, label])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([308, 278, 410, 400], abs=1)
+
+
+@pytest.mark.parametrize(
+    ("block", "joins"),
+    [
+        # a line of text ending near the figure's corner
+        (([200, 288, 305, 296], "Complete the diagram below."), False),
+        # a letter at its corner
+        (([296, 288, 306, 296], "A"), True),
+        # a line right under it
+        (([300, 288, 400, 296], "Complete the diagram below."), True),
+    ],
+)
+def test_a_label_at_a_corner_is_only_a_letter(tmp_path, block, joins):
+    """A wide block that only meets a figure at a corner isn't its label"""
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path))
+    try:
+        [(box, _)] = find_figure_boxes(pdf[0], [block])
+    finally:
+        pdf.close()
+    figure = [310, 300, 410, 400]
+    assert (box != pytest.approx(figure, abs=1)) == joins
+
+
+def test_a_paragraph_lines_tail_is_not_a_label(tmp_path):
+    """
+    A paragraph line that runs on past the parser's box, its tail split into a
+    short block next to the figure, is not folded into the figure
+    """
+    # (media box x; the crop box starts at 90) "1.050." is a run of its own,
+    # ending 10 pt left of the figure, which starts at 310
+    words = [
+        (190, 370, "The moment of inertia about the axis is"),
+        (190, 360, "given on the steel section page, MIT server"),
+        (368, 360, "1.050."),
+        (190, 350, "Use it to find the stress in the beam."),
+    ]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        paragraph = (
+            [100, 348, 285, 378],
+            "The moment of inertia about the axis is " * 2,
+        )
+        tail = ([272, 356, 300, 368], "1.050.")
+        [(box, _)] = find_figure_boxes(page, [paragraph, tail])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([310, 300, 410, 400], abs=1)
+
+
+def test_a_long_block_of_a_drawings_labels_is_folded_in(tmp_path):
+    """
+    The parser can put a drawing's labels in one block of more words than a
+    label has (1.050 emech8_04 p3: "z 1 y 2 x Mt a f f f f"): it is not a
+    paragraph, so the labels below the drawing, which its box reaches, join
+    """
+    # (media box x; the crop box starts at 90) labels inside the figure, which
+    # is x 310-410, y 300-400 as shown, and "4", "a" and "3" just below it
+    inside = [
+        (404, 380, "z"),
+        (404, 350, "1"),
+        (430, 370, "y"),
+        (404, 320, "2"),
+        (450, 360, "x"),
+        (420, 340, "Mt"),
+        (470, 350, "f"),
+        (480, 330, "f"),
+    ]
+    below = [(402, 291, "4"), (440, 291, "a"), (490, 291, "3")]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, inside + below))
+    try:
+        page = pdf[0]
+        block = ([312, 289, 400, 388], "z 1 y 2 x Mt f f 4 a 3")
+        labels = [([x - 92, 289, x - 84, 298], text) for x, _, text in below]
+        [(box, _)], paragraphs = page_layout(page, [block, *labels])
+    finally:
+        pdf.close()
+    assert paragraphs == []
+    assert box[1] < 292  # down over "4", "a" and "3"
+
+
+def test_a_drawings_label_in_a_block_with_the_text_beside_it(tmp_path):
+    """
+    The parser can put a drawing's label in one block with the paragraph
+    beside it (1.050 emech9_04 p19: "E1 E2 computing the location of"): the
+    paragraph is only the text's own lines, and a label next to the drawing
+    that the block's box covered still joins it
+    """
+    # (media box x; the crop box starts at 90) the paragraph starts at 430,
+    # 20 pt right of the figure; "h/2" is 4 pt right of the figure, between
+    # two of its lines
+    words = [
+        (520, 380, "What does this mean? Think of it as a machine"),
+        (520, 368, "for computing the location of the neutral axis,"),
+        (520, 356, "but at the centroid of the area weighted by the"),
+        (410, 370, "E1"),
+        (450, 370, "E2"),
+        (504, 362, "h/2"),
+    ]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        page = pdf[0]
+        block = (
+            [318, 354, 620, 390],
+            "E1 E2 What does this mean? Think of it as a machine for computing",
+        )
+        label = ([413, 360, 426, 368], "h/2")
+        [(box, _)], [paragraph] = page_layout(page, [block, label])
+    finally:
+        pdf.close()
+    assert paragraph[0] == pytest.approx(430, abs=1)
+    assert 425 < box[2] < 430  # out over "h/2", not to the paragraph
+
+
+def _inline_formula_pdf(tmp_path):
+    """
+    Write a page with a picture of a formula (x 200-260, y 495-515) in a line
+    of text, and a line under it.
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    picture = Image.new("RGB", (60, 20), "black")
+    data = BytesIO()
+    picture.save(data, format="PNG")
+    page.insert_image(
+        pymupdf.Rect(200, 792 - 515, 260, 792 - 495), stream=data.getvalue()
+    )
+    for x, y, text in [
+        (100, 500, "The force deformation relations"),
+        (265, 500, "can then be written as"),
+        (100, 485, "where the elements of the matrix are given by"),
+    ]:
+        page.insert_text((x, 792 - y), text, fontname="helv", fontsize=8)
+    path = tmp_path / "inline.pdf"
+    doc.save(path)
+    return path
+
+
+def test_text_either_side_of_a_formula_picture_is_not_its_labels(tmp_path):
+    """
+    A picture of a formula in a line splits the line into short pieces: they
+    are text, not labels for it (1.050 emech5_04 p29)
+    """
+    pdf = pdfium.PdfDocument(_inline_formula_pdf(tmp_path))
+    try:
+        block = (
+            [98, 482, 340, 508],
+            "The force deformation relations can then be written as where the",
+        )
+        [(box, _)], _ = page_layout(pdf[0], [block])
+    finally:
+        pdf.close()
+    assert box == pytest.approx([200, 495, 260, 515], abs=1)
+
+
+def test_a_label_block_over_two_lines_is_split(tmp_path):
+    """
+    The parser can join a drawing's label with a piece of the formula beside
+    it, a line above, in one short block (1.050 emech8_04 p15: "Mt" and "d"):
+    the label joins the drawing, the formula doesn't
+    """
+    # (media box x; the crop box starts at 90) "Mt" 4 pt under the figure,
+    # "d" well to its left, a line above "Mt"
+    words = [(420, 288, "Mt"), (300, 300, "d")]
+    pdf = pdfium.PdfDocument(_cropped_pdf(tmp_path, words))
+    try:
+        block = ([208, 286, 345, 308], "Mt d")
+        [(box, _)] = find_figure_boxes(pdf[0], [block])
+    finally:
+        pdf.close()
+    assert box[1] < 292  # down over "Mt"
+    assert box[0] > 300  # not out to "d"
+
+
+@pytest.mark.parametrize(
+    ("box", "expected"),
+    [
+        # the OCR's box cuts the left part's label off: the part, whole
+        ([96, 100, 190, 370], [80, 100, 191, 370]),
+        # over both parts: neither
+        ([80, 100, 500, 370], None),
+        # beside both
+        ([520, 100, 600, 200], None),
+        # over two of the three drawings stacked in the left part: not the part
+        ([80, 100, 191, 280], None),
+    ],
+)
+def test_matching_part(box, expected):
+    """A box the OCR placed takes the side-by-side part it stands for"""
+    parts = [[80, 100, 191, 370], [231, 240, 495, 330]]
+    assert matching_part(box, parts) == expected
+
+
+def test_a_box_over_two_parts_matches_neither():
+    """
+    A box taking in a big part and a small one stands for both, even though
+    the big part fills most of it
+    """
+    parts = [[80, 100, 400, 370], [420, 100, 460, 140]]
+    assert matching_part([80, 100, 470, 370], parts) is None
+
+
+def _drawing_beside_text():
+    """Draw a drawing and, at its left, lines of a paragraph"""
+    image = Image.new("RGB", (400, 300), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([200, 50, 350, 250], outline="black", width=3)
+    for y in range(60, 240, 20):
+        draw.line([20, y, 170, y], fill="black", width=4)
+    return image
+
+
+@pytest.mark.parametrize(
+    ("paragraphs", "expected_left"),
+    [
+        # the guess reaches into the paragraph: its lines are left out
+        ([[10, 50, 175, 245]], 198),
+        # no paragraph known: the lines in the guess are kept
+        ([], 107),
+        # a paragraph over everything in the guess: nothing would be left
+        ([[0, 0, 400, 300]], 107),
+    ],
+)
+def test_snap_to_ink_leaves_out_paragraphs(paragraphs, expected_left):
+    """A loose guess at a graphic doesn't take the paragraph beside it"""
+    left, _top, right, _bottom = snap_to_ink(
+        _drawing_beside_text(), [140, 40, 360, 260], paragraphs
+    )
+    assert left == pytest.approx(expected_left, abs=3)
+    assert right == pytest.approx(355, abs=3)
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        # a graphic takes the side-by-side part it stands for
+        (GRAPHIC, [80, 100, 191, 370]),
+        # a region keeps its whole layout crop
+        (REGION, [96, 100, 190, 370]),
+    ],
+)
+def test_new_figure_matches_parts_only_for_graphics(mocker, no_pdf, kind, expected):
+    """Only a new graphic, not a region, is replaced by a side-by-side part"""
+    converter = OpenDataLoaderLLMConverter(Path("test.pdf"))
+    converter.figures = [
+        Figure(
+            "p1_1",
+            1,
+            [80, 100, 495, 370],
+            None,
+            612,
+            792,
+            parts=[[80, 100, 191, 370], [231, 240, 495, 330]],
+        )
+    ]
+    converter._page_renderer = mocker.Mock(  # noqa: SLF001
+        scale=1,
+        **{"get_page_image.return_value": Image.new("RGB", (612, 792), "white")},
+    )
+    box = f"{96 / 612},{(792 - 370) / 792},{190 / 612},{(792 - 100) / 792}"
+    figure = converter._new_figure(1, "a drawing", box, kind=kind)  # noqa: SLF001
+    assert figure.bounding_box == pytest.approx(expected)
 
 
 def test_crops_line_up_with_the_page_on_a_cropped_page(tmp_path):
@@ -717,6 +1043,35 @@ def test_rejected_crop_falls_back_to_placeholder(figure_page, mocker, tmp_path):
     assert figure.path is None
     assert figure.placeholder() in markdown
     assert ".png" not in markdown
+
+
+def test_side_by_side_crop_keeps_a_paragraph_wholly_inside_it(mocker, no_pdf):
+    """
+    A side-by-side graphic's crop leaves out the paragraphs that run into it,
+    but not one wholly inside it: that one's block left the markdown with the
+    figure, so the crop is the only place it is
+    """
+    converter = OpenDataLoaderLLMConverter(Path("test.pdf"))
+    figure = Figure(
+        "p1_1",
+        1,
+        [100, 400, 500, 600],
+        None,
+        612,
+        792,
+        kind=GRAPHIC,
+        parts=[[100, 400, 250, 600], [350, 400, 500, 600]],
+    )
+    converter.figures = [figure]
+    inside = [260, 420, 340, 440]  # a caption between the parts
+    across = [300, 300, 560, 410]  # a paragraph the crop reaches into
+    converter._paragraphs = {1: [inside, across]}  # noqa: SLF001
+    renderer = mocker.Mock(**{"extract_region.return_value": None})
+    converter._page_renderer = renderer  # noqa: SLF001
+    converter._save_graphics()  # noqa: SLF001
+    _page, _box, erase, spare = renderer.extract_region.call_args.args
+    assert erase == [across]
+    assert len(spare) == 2
 
 
 def test_figure_ocr_failure_keeps_parsed_text(figure_page):
@@ -1394,3 +1749,23 @@ def test_a_lone_math_letter_is_not_inline_math(tmp_path):
         math = page_math(doc[0])
     assert math.math_chars == 1
     assert not math.flattened
+
+
+def test_extract_region_erases_all_but_the_spared_boxes(mocker):
+    """The erase boxes are painted white, except where they overlap a spare box"""
+    renderer = PDFPageRenderer(Path("test.pdf"), dpi=72)
+    page = Image.new("RGB", (612, 792), "black")
+    mocker.patch.object(renderer, "_get_cached_page", return_value=page)
+    # the clip spans x 100-400 and PDF y 400-600 (pixel rows 192-392)
+    crop = renderer.extract_region(
+        1,
+        [100, 400, 400, 600],
+        erase=[[100, 400, 300, 600]],
+        spare=[[100, 500, 200, 600]],
+    )
+    assert crop.size == (300, 200)
+    assert crop.getpixel((50, 50)) == (0, 0, 0)  # erased, but spared
+    assert crop.getpixel((150, 50)) == (255, 255, 255)  # erased
+    assert crop.getpixel((50, 150)) == (255, 255, 255)  # erased, below the spare
+    assert crop.getpixel((250, 50)) == (0, 0, 0)  # neither: as drawn
+    assert page.getpixel((150, 250)) == (0, 0, 0)  # the page render is untouched
