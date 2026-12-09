@@ -203,7 +203,7 @@ const SHOW_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
   { value: "not_enrolled_in_any", label: "Not enrolled in any course" },
   { value: "completed_in_all", label: "Completed all courses" },
-  { value: "inactive_in_all", label: "Inactive in all courses" },
+  { value: "inactive_in_all", label: "Not active in any course" },
 ]
 /** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
 type Unavailable = { value: string; hint: string; busy?: boolean }

@@ -1873,7 +1873,7 @@ describe("ContractLearnersPage", () => {
         "All learners",
         "Not enrolled in any course",
         "Completed all courses",
-        "Inactive in all courses",
+        "Not active in any course",
       ])
       await user.keyboard("{Escape}")
 
@@ -1886,7 +1886,7 @@ describe("ContractLearnersPage", () => {
     test.each([
       { show: "not_enrolled_in_any", label: "Not enrolled in any course" },
       { show: "completed_in_all", label: "Completed all courses" },
-      { show: "inactive_in_all", label: "Inactive in all courses" },
+      { show: "inactive_in_all", label: "Not active in any course" },
     ] as const)(
       "opens $label from the dashboard tile's link, for every course",
       async ({ show, label }) => {
@@ -1996,7 +1996,7 @@ describe("ContractLearnersPage", () => {
       )
 
       await screen.findByText("Completed Learner")
-      await pickShow("Inactive in all courses")
+      await pickShow("Not active in any course")
 
       await screen.findByText("Quiet Learner")
       expect(screen.getByText("Status filter cleared.")).toHaveAttribute(

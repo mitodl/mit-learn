@@ -26,7 +26,7 @@ import SectionError from "./SectionError"
 const BUCKETS = [
   { label: "Not enrolled in any course", view: "not_enrolled_in_any" },
   { label: "Completed all courses", view: "completed_in_all" },
-  { label: "Inactive in all courses", view: "inactive_in_all" },
+  { label: "Not active in any course", view: "inactive_in_all" },
 ] as const satisfies readonly {
   label: string
   view: ContractLearnersView
@@ -116,9 +116,9 @@ const NoteRow = styled.div({
 })
 
 const DEFINITIONS = [
-  { term: "Completed", definition: "Passed every course that has started" },
+  { term: "Completed:", definition: "Passed every course that has started" },
   {
-    term: "Inactive",
+    term: "Not active:",
     definition: "No activity for 30+ days in every in-progress course",
   },
 ]
