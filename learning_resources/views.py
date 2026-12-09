@@ -33,6 +33,10 @@ from channels.api import clear_featured_caches
 from channels.constants import ChannelType
 from channels.models import Channel
 from learning_resources import permissions
+from learning_resources.api import (
+    FEATURED_LISTS_CACHE_PREFIX,
+    clear_featured_list_caches,
+)
 from learning_resources.constants import (
     CONTENT_FILE_LARGE_FIELDS,
     CREDENTIAL_METADATA_RESOURCE_TYPES,
@@ -48,6 +52,7 @@ from learning_resources.etl.podcast import generate_aggregate_podcast_rss
 from learning_resources.exceptions import WebhookException
 from learning_resources.filters import (
     ContentFileFilter,
+    FeaturedListFilter,
     LearningResourceFilter,
     TopicFilter,
     UnitFilter,
@@ -55,6 +60,7 @@ from learning_resources.filters import (
 from learning_resources.models import (
     ContentFile,
     CredentialMetadata,
+    FeaturedList,
     LearningResource,
     LearningResourceContentTag,
     LearningResourceDepartment,
@@ -81,6 +87,7 @@ from learning_resources.serializers import (
     CourseResourceSerializer,
     CredentialMetadataRequestSerializer,
     CredentialMetadataSerializer,
+    FeaturedListSerializer,
     LearningPathRelationshipCreateSerializer,
     LearningPathRelationshipSerializer,
     LearningPathResourceSerializer,
@@ -573,7 +580,8 @@ class PodcastEpisodeViewSet(BaseLearningResourceViewSet):
 def _clear_featured_caches_on_commit(path_resource_ids):
     """
     Clear the featured caches after commit if any of the given paths is a
-    channel's featured list; best-effort, never raises.
+    channel's featured list or fills a FeaturedList slot; best-effort, never
+    raises.
 
     Every channel type is considered, not only units: a topic channel serves
     its own featured row from its own cached endpoint, and leaving its list
@@ -583,7 +591,10 @@ def _clear_featured_caches_on_commit(path_resource_ids):
     by the time the editor's save returns, regardless of worker backlog.
     """
     channels = list(Channel.objects.filter(featured_list_id__in=path_resource_ids))
-    if not channels:
+    in_slot = FeaturedList.objects.filter(
+        learning_path_id__in=path_resource_ids
+    ).exists()
+    if not channels and not in_slot:
         return
     # An unpublished channel has no page to purge, but an unpublished unit's
     # featured list still feeds the aggregated featured row, so it still
@@ -591,13 +602,16 @@ def _clear_featured_caches_on_commit(path_resource_ids):
     channel_urls = [channel.channel_url for channel in channels if channel.channel_url]
 
     def _clear():
-        try:
-            clear_featured_caches(channel_urls)
-        except Exception:
-            log.exception(
-                "Failed to clear featured caches for channels %s",
-                channel_urls,
-            )
+        if channels:
+            try:
+                clear_featured_caches(channel_urls)
+            except Exception:
+                log.exception(
+                    "Failed to clear featured caches for channels %s",
+                    channel_urls,
+                )
+        if in_slot:
+            clear_featured_list_caches()
 
     transaction.on_commit(_clear)
 
@@ -671,6 +685,19 @@ class LearningPathViewSet(BaseLearningResourceViewSet, viewsets.ModelViewSet):
         _clear_featured_caches_on_commit([serializer.instance.id])
 
     def perform_destroy(self, instance):
+        # A path in a featured list slot is protected (on_delete=PROTECT):
+        # say which slots, rather than fail the delete with a 500.
+        slugs = list(
+            FeaturedList.objects.filter(learning_path=instance).values_list(
+                "slug", flat=True
+            )
+        )
+        if slugs:
+            msg = (
+                "This learning path is featured on the site"
+                f" ({', '.join(slugs)}). Replace it there before deleting it."
+            )
+            raise ValidationError(msg)
         # Resolve channel URLs before the delete (Channel.featured_list is
         # on_delete=SET_NULL); the atomic block defers the on_commit clear
         # until after the delete commits.
@@ -1040,6 +1067,61 @@ class TopicViewSet(viewsets.ReadOnlyModelViewSet):
     )
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="List",
+        description=(
+            "Get the featured list slots, each with its learning path and the"
+            " ids of the path's published items in order"
+        ),
+    ),
+    retrieve=extend_schema(summary="Retrieve", description="Get one slot by slug"),
+)
+class FeaturedListViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Featured list slots: named places on pages that show a learning path.
+    The same for every user, so cached for all; edits to a slot or its path
+    clear the cache (see clear_featured_list_caches).
+    """
+
+    queryset = FeaturedList.objects.select_related("learning_path").prefetch_related(
+        Prefetch(
+            "learning_path__children",
+            queryset=LearningResourceRelationship.objects.filter(
+                relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value,
+                child__published=True,
+            ).order_by("position"),
+            to_attr="featured_items",
+        )
+    )
+    serializer_class = FeaturedListSerializer
+    pagination_class = LargePagination
+    permission_classes = (AnonymousAccessReadonlyPermission,)
+    filter_backends = [MultipleOptionsFilterBackend]
+    filterset_class = FeaturedListFilter
+    lookup_field = "slug"
+
+    @method_decorator(
+        cache_page_for_all_users(
+            settings.REDIS_VIEW_CACHE_DURATION,
+            cache="redis",
+            key_prefix=FEATURED_LISTS_CACHE_PREFIX,
+        )
+    )
+    def list(self, request, *args, **kwargs):
+        return super().list(request, *args, **kwargs)
+
+    @method_decorator(
+        cache_page_for_all_users(
+            settings.REDIS_VIEW_CACHE_DURATION,
+            cache="redis",
+            key_prefix=FEATURED_LISTS_CACHE_PREFIX,
+        )
+    )
+    def retrieve(self, request, *args, **kwargs):
+        return super().retrieve(request, *args, **kwargs)
 
 
 @extend_schema_view(

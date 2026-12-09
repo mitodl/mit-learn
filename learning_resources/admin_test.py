@@ -23,6 +23,7 @@ from learning_resources.admin import (
 from learning_resources.factories import (
     ContentFileFactory,
     CredentialMetadataFactory,
+    LearningPathFactory,
     LearningResourceFactory,
     LearningResourceRunFactory,
     TutorProblemFileFactory,
@@ -33,6 +34,7 @@ from learning_resources.models import (
     ClaimEvidence,
     CredentialMetadata,
     ETLShadowRun,
+    FeaturedList,
     LearningResource,
     ProfileClaim,
     RunProfile,
@@ -632,3 +634,24 @@ def test_resource_context_document_none(admin_client, mocker):
     )
 
     assert resp.json() == {"context": None, "html": None}
+
+
+def test_featured_list_admin_change_clears_caches(
+    admin_client, mocker, django_capture_on_commit_callbacks
+):
+    """Pointing a slot at another path saves it and clears the caches; the slug stays"""
+    mock_clear = mocker.patch("learning_resources.admin.clear_featured_list_caches")
+    slot = FeaturedList.objects.get(slug="learn")
+    path = LearningPathFactory.create().learning_resource
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = admin_client.post(
+            reverse("admin:learning_resources_featuredlist_change", args=[slot.id]),
+            {"slug": "renamed", "learning_path": path.id, "description": "Learn"},
+        )
+
+    assert resp.status_code == 302
+    slot.refresh_from_db()
+    assert slot.learning_path == path
+    assert slot.slug == "learn"
+    mock_clear.assert_called_once_with()
