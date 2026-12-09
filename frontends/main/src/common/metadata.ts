@@ -170,7 +170,7 @@ export const standardizeMetadata = ({
   }
 }
 
-type WagtailPageSeo = {
+export type WagtailPageSeo = {
   seo_title?: string | null
   search_description?: string | null
 }

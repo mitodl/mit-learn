@@ -1,11 +1,7 @@
 import type { AppPageProps } from "@/common/searchParams"
 import React from "react"
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
-import {
-  safeGenerateMetadata,
-  wagtailPageMetadata,
-  MetadataNotFound,
-} from "@/common/metadata"
+import { productPageMetadata } from "@/app-pages/ProductPages/productPageMetadata"
 import ProgramPage from "@/app-pages/ProductPages/ProgramPage"
 import { reqTreeChildQueries } from "@/app-pages/ProductPages/useReqTreeChildren"
 import { notFound, redirect } from "next/navigation"
@@ -13,7 +9,6 @@ import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import { programPageView } from "@/common/urls"
 import { pagesQueries } from "api/mitxonline-hooks/pages"
 import { programsQueries } from "api/mitxonline-hooks/programs"
-import { DEFAULT_RESOURCE_IMG } from "ol-utilities"
 import { getQueryClient } from "@/app/getQueryClient"
 
 export const generateMetadata = async (
@@ -22,33 +17,12 @@ export const generateMetadata = async (
   const params = await props.params
   const readableId = decodeURIComponent(params.readable_id)
 
-  return safeGenerateMetadata(async () => {
-    const queryClient = getQueryClient()
-
-    const [{ results: programs }, wagtailPage] = await Promise.all([
-      queryClient.fetchQuery(
-        programsQueries.programsList({ readable_id: readableId, live: true }),
-      ),
-      // Only for the Wagtail SEO fields; without them the program's own title
-      // is used, so a failed lookup shouldn't cost the page its metadata.
-      queryClient
-        .fetchQuery(pagesQueries.programPages(readableId))
-        .then((pages) => pages.items[0])
-        .catch(() => undefined),
-    ])
-
-    if (programs.length === 0) {
-      throw new MetadataNotFound()
-    }
-    const [program] = programs
-
-    const image = program.page?.feature_image_src || DEFAULT_RESOURCE_IMG
-
-    return wagtailPageMetadata({
-      meta: wagtailPage?.meta,
-      title: program.title,
-      image,
-    })
+  return productPageMetadata({
+    productsQuery: programsQueries.programsList({
+      readable_id: readableId,
+      live: true,
+    }),
+    wagtailPagesQuery: pagesQueries.programPages(readableId),
   })
 }
 

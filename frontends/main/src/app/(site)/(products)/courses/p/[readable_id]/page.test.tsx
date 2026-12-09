@@ -9,7 +9,7 @@ import {
 import { setMockResponse } from "api/test-utils"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import { reqTreeChildQueries } from "@/app-pages/ProductPages/useReqTreeChildren"
-import Page from "./page"
+import Page, { generateMetadata } from "./page"
 
 jest.mock("@/app/getQueryClient", () => {
   const { makeBrowserQueryClient } = jest.requireActual("@/app/getQueryClient")
@@ -90,4 +90,35 @@ test("Prefetches the requirement tree's child courses and programs", async () =>
       children.programs.queryKey,
     ]),
   )
+})
+
+test("generateMetadata uses the program page's Wagtail SEO fields", async () => {
+  const program = factories.programs.program({
+    display_mode: DisplayModeEnum.Course,
+  })
+  setMockResponse.get(
+    urls.programs.programsList({
+      readable_id: program.readable_id,
+      live: true,
+    }),
+    { results: [program] },
+  )
+  setMockResponse.get(urls.pages.programPages(program.readable_id), {
+    items: [
+      factories.pages.programPageItem({
+        program_details: program,
+        meta: {
+          seo_title: "Data Science Course Online",
+          search_description: "Earn an MIT credential.",
+        },
+      }),
+    ],
+  })
+
+  const meta = await generateMetadata(
+    pageProps(program.readable_id) as Parameters<typeof generateMetadata>[0],
+  )
+
+  expect(meta.title).toBe("Data Science Course Online")
+  expect(meta.description).toBe("Earn an MIT credential.")
 })

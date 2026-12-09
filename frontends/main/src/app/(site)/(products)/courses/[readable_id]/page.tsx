@@ -1,16 +1,11 @@
 import type { AppPageProps } from "@/common/searchParams"
 import React from "react"
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
-import {
-  safeGenerateMetadata,
-  wagtailPageMetadata,
-  MetadataNotFound,
-} from "@/common/metadata"
+import { productPageMetadata } from "@/app-pages/ProductPages/productPageMetadata"
 import CoursePage from "@/app-pages/ProductPages/CoursePage"
 import { notFound } from "next/navigation"
 import { pagesQueries } from "api/mitxonline-hooks/pages"
 import { coursesQueries } from "api/mitxonline-hooks/courses"
-import { DEFAULT_RESOURCE_IMG } from "ol-utilities"
 import { getQueryClient } from "@/app/getQueryClient"
 import { getOutlineCoursewareId } from "@/app-pages/ProductPages/util"
 
@@ -20,33 +15,12 @@ export const generateMetadata = async (
   const params = await props.params
   const readableId = decodeURIComponent(params.readable_id)
 
-  return safeGenerateMetadata(async () => {
-    const queryClient = getQueryClient()
-
-    const [{ results: courses }, wagtailPage] = await Promise.all([
-      queryClient.fetchQuery(
-        coursesQueries.coursesList({ readable_id: readableId, live: true }),
-      ),
-      // Only for the Wagtail SEO fields; without them the course's own title
-      // is used, so a failed lookup shouldn't cost the page its metadata.
-      queryClient
-        .fetchQuery(pagesQueries.coursePages(readableId))
-        .then((pages) => pages.items[0])
-        .catch(() => undefined),
-    ])
-
-    if (courses.length === 0) {
-      throw new MetadataNotFound()
-    }
-    const [course] = courses
-
-    const image = course.page?.feature_image_src || DEFAULT_RESOURCE_IMG
-
-    return wagtailPageMetadata({
-      meta: wagtailPage?.meta,
-      title: course.title,
-      image,
-    })
+  return productPageMetadata({
+    productsQuery: coursesQueries.coursesList({
+      readable_id: readableId,
+      live: true,
+    }),
+    wagtailPagesQuery: pagesQueries.coursePages(readableId),
   })
 }
 
