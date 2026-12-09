@@ -19,6 +19,7 @@ from django.utils.html import format_html
 from learning_resources import constants, models
 from learning_resources.api import clear_featured_list_caches
 from learning_resources.profiles import admin as profiles_admin  # noqa: F401
+from learning_resources.utils import clear_featured_list_caches_on_commit, is_featured
 
 
 class LineSeparatedArrayField(SimpleArrayField):
@@ -456,6 +457,27 @@ class LearningResourceAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         qs = super().get_queryset(request)
         return qs.for_serialization()
+
+    # A featured path, or an item in one, edited here changes what the
+    # featured lists serve. The checks run before a delete cascades away the
+    # path items; the clear runs after the admin's transaction commits, so it
+    # also covers the path items edited through LearningPathInline.
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change and is_featured([obj.id]):
+            clear_featured_list_caches_on_commit()
+
+    def delete_model(self, request, obj):
+        featured = is_featured([obj.id])
+        super().delete_model(request, obj)
+        if featured:
+            clear_featured_list_caches_on_commit()
+
+    def delete_queryset(self, request, queryset):
+        featured = is_featured(list(queryset.values_list("id", flat=True)))
+        super().delete_queryset(request, queryset)
+        if featured:
+            clear_featured_list_caches_on_commit()
 
     def get_urls(self):
         """Add the context document endpoint to the resource admin's URLs."""

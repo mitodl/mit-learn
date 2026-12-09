@@ -32,6 +32,7 @@ from learning_resources.etl.constants import MARKETING_PAGE_FILE_TYPE
 from learning_resources.hooks import get_plugin_manager
 from learning_resources.models import (
     ContentFile,
+    FeaturedList,
     LearningResource,
     LearningResourceDepartment,
     LearningResourceOfferor,
@@ -347,6 +348,25 @@ def resource_upserted_actions(
     )
 
 
+def is_featured(resource_ids) -> bool:
+    """
+    Whether any of the resources fills a FeaturedList slot, either as the
+    slot's learning path or as an item of it.
+    """
+    return FeaturedList.objects.filter(
+        Q(learning_path_id__in=resource_ids)
+        | Q(learning_path__children__child_id__in=resource_ids)
+    ).exists()
+
+
+def clear_featured_list_caches_on_commit():
+    """Clear the featured lists caches once the current transaction commits."""
+    # Imported here: learning_resources.api imports this module.
+    from learning_resources.api import clear_featured_list_caches
+
+    transaction.on_commit(clear_featured_list_caches)
+
+
 def resource_unpublished_actions(resource: LearningResource):
     """
     Unpublish a resource's direct content files (e.g. marketing pages) and
@@ -354,6 +374,8 @@ def resource_unpublished_actions(resource: LearningResource):
     """
     if not resource.test_mode:
         resource.resource_content_files.filter(published=True).update(published=False)
+    if is_featured([resource.id]):
+        clear_featured_list_caches_on_commit()
     pm = get_plugin_manager()
     hook = pm.hook
     hook.resource_unpublished(resource=resource)
@@ -374,10 +396,14 @@ def resource_delete_actions(resource: LearningResource):
     """
     Trigger plugin to handle learning resource deletion
     """
+    # Checked before the delete, which cascades away the resource's path items.
+    featured = is_featured([resource.id])
     pm = get_plugin_manager()
     hook = pm.hook
     hook.resource_before_delete(resource=resource)
     resource.delete()
+    if featured:
+        clear_featured_list_caches_on_commit()
 
 
 def bulk_resources_unpublished_actions(resource_ids: list[int], resource_type: str):
@@ -390,6 +416,8 @@ def bulk_resources_unpublished_actions(resource_ids: list[int], resource_type: s
         learning_resource__test_mode=False,
         published=True,
     ).update(published=False)
+    if is_featured(resource_ids):
+        clear_featured_list_caches_on_commit()
     pm = get_plugin_manager()
     hook = pm.hook
     hook.bulk_resources_unpublished(

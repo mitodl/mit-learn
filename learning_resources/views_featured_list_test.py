@@ -1,10 +1,17 @@
 """Tests for the featured lists API and its cache clearing"""
 
 import pytest
+from django.contrib.admin import site
 from django.urls import reverse
 
 from learning_resources import factories, models
-from learning_resources.utils import update_editor_group
+from learning_resources.admin import LearningResourceAdmin
+from learning_resources.utils import (
+    bulk_resources_unpublished_actions,
+    resource_delete_actions,
+    resource_unpublished_actions,
+    update_editor_group,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -124,12 +131,6 @@ def mock_list_clear(mocker):
 
 
 @pytest.fixture
-def mock_channel_clear(mocker):
-    """Mock the channel featured cache clear the views call"""
-    return mocker.patch("learning_resources.views.clear_featured_caches")
-
-
-@pytest.fixture
 def slotted_path(client, user):
     """Put a learning path in a slot (and no channel), logging in an editor"""
     update_editor_group(user, True)  # noqa: FBT003
@@ -143,7 +144,7 @@ def test_path_edit_clears_featured_list_caches(
     client,
     slotted_path,
     mock_list_clear,
-    mock_channel_clear,
+    mock_featured_clear,
     django_capture_on_commit_callbacks,
 ):
     """Editing a slot's path clears the featured list caches, not the channels'"""
@@ -158,14 +159,14 @@ def test_path_edit_clears_featured_list_caches(
 
     assert resp.status_code == 200
     mock_list_clear.assert_called_once_with()
-    mock_channel_clear.assert_not_called()
+    mock_featured_clear.assert_not_called()
 
 
 def test_path_item_add_clears_featured_list_caches(
     client,
     slotted_path,
     mock_list_clear,
-    mock_channel_clear,
+    mock_featured_clear,
     django_capture_on_commit_callbacks,
 ):
     """Adding an item to a slot's path clears the featured list caches"""
@@ -199,3 +200,98 @@ def test_edit_of_unslotted_path_clears_nothing(
 
     assert resp.status_code == 200
     mock_list_clear.assert_not_called()
+
+
+@pytest.fixture
+def mock_api_list_clear(mocker):
+    """Mock the featured list cache clear the shared resource actions call,
+    and the search plugins those actions also trigger"""
+    mocker.patch("learning_resources.utils.get_plugin_manager")
+    return mocker.patch("learning_resources.api.clear_featured_list_caches")
+
+
+@pytest.mark.parametrize("slotted", [True, False])
+def test_item_unpublish_clears_featured_list_caches(
+    mock_api_list_clear, django_capture_on_commit_callbacks, slotted
+):
+    """Unpublishing an item of a slot's path, as the ETL and webhooks do, clears
+    the featured list caches; an item of an unslotted path doesn't"""
+    path, items = path_with_items()
+    if slotted:
+        fill_slot("learn", path)
+    item = items[0].child
+    item.published = False
+    item.save()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resource_unpublished_actions(item)
+
+    assert mock_api_list_clear.call_count == (1 if slotted else 0)
+
+
+def test_bulk_unpublish_clears_featured_list_caches(
+    mock_api_list_clear, django_capture_on_commit_callbacks
+):
+    """A bulk unpublish that includes a slot's item clears the caches once"""
+    path, items = path_with_items()
+    fill_slot("learn", path)
+    other = factories.CourseFactory.create().learning_resource
+
+    with django_capture_on_commit_callbacks(execute=True):
+        bulk_resources_unpublished_actions(
+            [items[0].child.id, items[1].child.id, other.id], "course"
+        )
+
+    mock_api_list_clear.assert_called_once_with()
+
+
+def test_item_delete_clears_featured_list_caches(
+    mock_api_list_clear, django_capture_on_commit_callbacks
+):
+    """Deleting a slot's item clears the caches, though the delete cascades
+    the item out of the path"""
+    path, items = path_with_items()
+    fill_slot("learn", path)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resource_delete_actions(items[0].child)
+
+    mock_api_list_clear.assert_called_once_with()
+
+
+def test_admin_item_save_clears_featured_list_caches(
+    rf, admin_user, mock_api_list_clear, django_capture_on_commit_callbacks
+):
+    """Saving a slot's item in the resource admin clears the caches"""
+    path, items = path_with_items()
+    fill_slot("learn", path)
+    item = items[0].child
+    item.published = False
+    request = rf.post("/")
+    request.user = admin_user
+
+    with django_capture_on_commit_callbacks(execute=True):
+        LearningResourceAdmin(models.LearningResource, site).save_model(
+            request, item, form=None, change=True
+        )
+
+    mock_api_list_clear.assert_called_once_with()
+
+
+def test_admin_item_delete_clears_featured_list_caches(
+    admin_client, mock_api_list_clear, django_capture_on_commit_callbacks
+):
+    """Deleting a slot's item in the resource admin clears the caches"""
+    path, items = path_with_items()
+    fill_slot("learn", path)
+    item = items[0].child
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = admin_client.post(
+            reverse("admin:learning_resources_learningresource_delete", args=[item.id]),
+            data={"post": "yes"},
+        )
+
+    assert resp.status_code == 302
+    assert not models.LearningResource.objects.filter(id=item.id).exists()
+    mock_api_list_clear.assert_called_once_with()

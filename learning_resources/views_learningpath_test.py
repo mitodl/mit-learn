@@ -570,12 +570,6 @@ def test_adding_to_learning_path_not_effect_existing_membership(client, staff_us
 
 
 @pytest.fixture
-def mock_featured_clear(mocker):
-    """Mock the synchronous clear_featured_caches function"""
-    return mocker.patch("learning_resources.views.clear_featured_caches")
-
-
-@pytest.fixture
 def featured_path(client, user):
     """Create a learning path featured by a unit channel and log in an editor"""
     update_editor_group(user, True)  # noqa: FBT003
