@@ -241,10 +241,12 @@ def test_build_run_profile_claims(resource):
     assert set(claims) == {
         "ctx:aud:0",
         "ctx:prereq:0",
+        "U01:summary",
         "U01:c1",
         "U01:c2",
         "U01:s1",
         "U01:a1",
+        "U02:summary",
         "U02:c1",
         "run:summary:0",
         "run:audience:0",
@@ -295,6 +297,43 @@ def test_build_run_profile_claims(resource):
     assert (
         claims["ctx:prereq:0"].evidence.get().content_file == (resource["files"][0][0])
     )
+
+
+def test_build_run_profile_unit_summaries(resource):
+    """
+    Each unit's summary is a claim with no evidence, stored before the unit's
+    other claims, so ordering by id reads it first
+    """
+    profile, _ = build_run_profile(resource["run_extraction"])
+
+    _, first, second = resource["units"]
+    _, first_extraction, _ = resource["extractions"]
+    summary = profile.claims.get(display_id="U01:summary")
+    assert summary.uid == f"u:{first_extraction.key[:12]}:{first.id}:summary"
+    assert summary.kind == ProfileClaim.Kind.UNIT_SUMMARY
+    assert summary.level == ProfileClaim.Level.UNIT
+    assert summary.label == "The unit teaches mechanics."
+    assert summary.description == "The unit teaches mechanics."
+    assert summary.unit == first
+    assert summary.extraction == first_extraction
+    assert summary.data == {}
+    assert not summary.evidence.exists()
+    for unit, unit_id in ((first, "U01"), (second, "U02")):
+        claims = profile.claims.filter(unit=unit).order_by("id")
+        assert claims.first().display_id == f"{unit_id}:summary"
+
+
+def test_unit_without_summary(resource):
+    """A unit extraction without a summary adds no summary claim"""
+    _, first_extraction, _ = resource["extractions"]
+    first_extraction.output["summary"] = ""
+    first_extraction.save()
+
+    profile, _ = build_run_profile(resource["run_extraction"])
+
+    assert not profile.claims.filter(display_id="U01:summary").exists()
+    assert profile.claims.filter(display_id="U01:c1").exists()
+    assert profile.claims.filter(display_id="U02:summary").exists()
 
 
 def test_build_run_profile_run_claims(resource):
