@@ -52,8 +52,19 @@ def user_certificates(user) -> QuerySet[ProgramCertificate]:
 
     A blank email matches nothing, so a user without one only gets certificates
     they already have letters for.
+
+    Both email matches go through user_email__iexact so they can use the
+    UPPER(user_email) index. The lettered certificate ids are fetched first
+    rather than joined or subqueried: Postgres can only combine the primary-key
+    and email indexes for an OR against a plain list, and otherwise scans every
+    certificate.
     """
-    match = Q(programletter__user=user)
+    lettered_ids = list(
+        ProgramLetter.objects.filter(user=user, certificate__isnull=False)
+        .values_list("certificate_id", flat=True)
+        .distinct()
+    )
+    match = Q(pk__in=lettered_ids)
     email = (user.email or "").strip()
     if email:
         shares_email = (
@@ -62,8 +73,11 @@ def user_certificates(user) -> QuerySet[ProgramCertificate]:
             .exclude(pk=user.pk)
             .exists()
         )
-        match |= Q(user_email=email) if shares_email else Q(user_email__iexact=email)
-    return ProgramCertificate.objects.filter(match, is_revoked=False).distinct()
+        email_match = Q(user_email__iexact=email)
+        if shares_email:
+            email_match &= Q(user_email=email)
+        match |= email_match
+    return ProgramCertificate.objects.filter(match, is_revoked=False)
 
 
 def profiles_for_serialization() -> QuerySet[Profile]:
