@@ -3,7 +3,7 @@ import React from "react"
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 import {
   safeGenerateMetadata,
-  standardizeMetadata,
+  wagtailPageMetadata,
   MetadataNotFound,
 } from "@/common/metadata"
 import CoursePage from "@/app-pages/ProductPages/CoursePage"
@@ -23,9 +23,17 @@ export const generateMetadata = async (
   return safeGenerateMetadata(async () => {
     const queryClient = getQueryClient()
 
-    const { results: courses } = await queryClient.fetchQuery(
-      coursesQueries.coursesList({ readable_id: readableId, live: true }),
-    )
+    const [{ results: courses }, wagtailPage] = await Promise.all([
+      queryClient.fetchQuery(
+        coursesQueries.coursesList({ readable_id: readableId, live: true }),
+      ),
+      // Only for the Wagtail SEO fields; without them the course's own title
+      // is used, so a failed lookup shouldn't cost the page its metadata.
+      queryClient
+        .fetchQuery(pagesQueries.coursePages(readableId))
+        .then((pages) => pages.items[0])
+        .catch(() => undefined),
+    ])
 
     if (courses.length === 0) {
       throw new MetadataNotFound()
@@ -34,7 +42,8 @@ export const generateMetadata = async (
 
     const image = course.page?.feature_image_src || DEFAULT_RESOURCE_IMG
 
-    return standardizeMetadata({
+    return wagtailPageMetadata({
+      meta: wagtailPage?.meta,
       title: course.title,
       image,
     })

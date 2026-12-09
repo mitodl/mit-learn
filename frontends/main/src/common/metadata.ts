@@ -18,6 +18,11 @@ type MetadataAsyncProps = {
   imageAlt?: string
   searchParams?: Promise<ServerSearchParams>
   social?: boolean
+  /**
+   * Append " | <site name>" to the title. Off for a title written in full by
+   * an editor, e.g. a Wagtail "Title tag".
+   */
+  appendSiteName?: boolean
 } & Metadata
 
 /**
@@ -121,9 +126,12 @@ export const standardizeMetadata = ({
   image = DEFAULT_OG_IMAGE,
   imageAlt,
   social = true,
+  appendSiteName = true,
   ...otherMeta
 }: MetadataProps = {}): Metadata => {
-  title = `${title} | ${env("NEXT_PUBLIC_SITE_NAME")}`
+  if (appendSiteName) {
+    title = `${title} | ${env("NEXT_PUBLIC_SITE_NAME")}`
+  }
   description = htmlToPlainText(description)
   const socialMetadata = social
     ? {
@@ -160,4 +168,34 @@ export const standardizeMetadata = ({
       process.env.MITOL_NOINDEX === "false" ? undefined : "noindex, nofollow",
     ...otherMeta,
   }
+}
+
+type WagtailPageSeo = {
+  seo_title?: string | null
+  search_description?: string | null
+}
+
+/**
+ * Standardized metadata for a page backed by a Wagtail page, using the SEO
+ * fields editors set on its Promote tab.
+ *
+ * A non-blank "Title tag" (seo_title) is used verbatim as the title, with no
+ * site name appended, so editors control the whole tag. A non-blank "Meta
+ * description" (search_description) is used as the description. Blank or
+ * missing fields fall back to `title` (with the site name) and `description`.
+ */
+export const wagtailPageMetadata = ({
+  meta,
+  title,
+  description,
+  ...otherMeta
+}: MetadataProps & { meta?: WagtailPageSeo | null }): Metadata => {
+  const seoTitle = meta?.seo_title?.trim()
+  const seoDescription = meta?.search_description?.trim()
+  return standardizeMetadata({
+    ...otherMeta,
+    title: seoTitle || title,
+    appendSiteName: !seoTitle,
+    description: seoDescription || description,
+  })
 }
