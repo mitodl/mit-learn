@@ -205,7 +205,8 @@ def test_edit_of_unslotted_path_clears_nothing(
 @pytest.fixture
 def mock_api_list_clear(mocker):
     """Mock the featured list cache clear the shared resource actions call,
-    and the search plugins those actions also trigger"""
+    and the search plugins those actions also trigger
+    """
     mocker.patch("learning_resources.utils.get_plugin_manager")
     return mocker.patch("learning_resources.api.clear_featured_list_caches")
 
@@ -215,7 +216,8 @@ def test_item_unpublish_clears_featured_list_caches(
     mock_api_list_clear, django_capture_on_commit_callbacks, slotted
 ):
     """Unpublishing an item of a slot's path, as the ETL and webhooks do, clears
-    the featured list caches; an item of an unslotted path doesn't"""
+    the featured list caches; an item of an unslotted path doesn't
+    """
     path, items = path_with_items()
     if slotted:
         fill_slot("learn", path)
@@ -249,7 +251,8 @@ def test_item_delete_clears_featured_list_caches(
     mock_api_list_clear, django_capture_on_commit_callbacks
 ):
     """Deleting a slot's item clears the caches, though the delete cascades
-    the item out of the path"""
+    the item out of the path
+    """
     path, items = path_with_items()
     fill_slot("learn", path)
 
