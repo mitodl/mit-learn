@@ -332,8 +332,16 @@ def ensure_resource_content_vector(client):
 
     It is used only to rescore candidates the metadata vectors already found
     (see QdrantView._build_search_params), never searched on its own, so it gets
-    no HNSW graph (m=0) and lives on disk. Scoring is MaxSim: a resource scores
-    by its best-matching chunk, however many chunks it has.
+    no HNSW graph (m=0) and lives on disk. Its quantized copy is kept on disk
+    too: the collection's binary quantization holds its copies in RAM, and
+    rescoring reads the stored vectors anyway (quantization ignore=True). A
+    vector cannot opt out of the collection's quantization altogether: a
+    per-vector Disabled only clears the override, so it inherits the
+    collection's always_ram copy again. Scoring is MaxSim: a resource scores by
+    its best-matching chunk, however many chunks it has.
+
+    A vector that already exists at the configured size has those settings
+    applied again if they have drifted.
 
     create_vector_name adds it to a live collection without a rebuild; the
     points pick their multivectors up as they are re-embedded.
@@ -351,7 +359,44 @@ def ensure_resource_content_vector(client):
                 existing.size,
                 dim,
             )
-        return
+            return
+        if _content_vector_params_applied(existing):
+            return
+    else:
+        _create_resource_content_vector(client, vector_name, dim)
+    client.update_collection(
+        collection_name=RESOURCES_COLLECTION_NAME,
+        vectors_config={
+            vector_name: models.VectorParamsDiff(
+                hnsw_config=models.HnswConfigDiff(m=0),
+                on_disk=True,
+                quantization_config=_CONTENT_VECTOR_QUANTIZATION,
+            )
+        },
+    )
+
+
+# The content vector's own quantization: binary like the collection's, but kept
+# on disk rather than in RAM (see ensure_resource_content_vector).
+_CONTENT_VECTOR_QUANTIZATION = models.BinaryQuantization(
+    binary=models.BinaryQuantizationConfig(always_ram=False)
+)
+
+
+def _content_vector_params_applied(params):
+    """Return whether the content vector is unindexed and its storage on disk."""
+    quantization = params.quantization_config
+    return (
+        params.hnsw_config is not None
+        and params.hnsw_config.m == 0
+        and params.on_disk is True
+        and isinstance(quantization, models.BinaryQuantization)
+        and quantization.binary.always_ram is False
+    )
+
+
+def _create_resource_content_vector(client, vector_name, dim):
+    """Add the content chunk multivector to the resources collection."""
     client.create_vector_name(
         collection_name=RESOURCES_COLLECTION_NAME,
         vector_name=vector_name,
@@ -365,14 +410,6 @@ def ensure_resource_content_vector(client):
                 datatype=models.VectorStorageDatatype.FLOAT16,
             )
         ),
-    )
-    client.update_collection(
-        collection_name=RESOURCES_COLLECTION_NAME,
-        vectors_config={
-            vector_name: models.VectorParamsDiff(
-                hnsw_config=models.HnswConfigDiff(m=0), on_disk=True
-            )
-        },
     )
 
 

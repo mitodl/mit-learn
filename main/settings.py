@@ -970,11 +970,13 @@ QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = get_int(
 
 # Dimensions the content chunk vectors are shortened to, for storage. Only valid
 # for Matryoshka-trained encoders (text-embedding-3-*, nomic-embed-text), whose
-# vectors keep their meaning when truncated and renormalized. 0 keeps the
-# encoder's full size. Changing it needs the content vector deleted from the
-# resources collection (delete_vector_name) so it is recreated at the new size.
+# vectors keep their meaning when truncated and renormalized. An encoder with
+# fewer dimensions, or 0, keeps the encoder's full size. 512 keeps a 64-chunk
+# resource near 64 KB on disk instead of ~390 KB at 3072. Changing it needs the
+# content vector deleted from the resources collection (delete_vector_name) so
+# it is recreated at the new size.
 QDRANT_RESOURCE_CONTENT_VECTOR_DIM = get_int(
-    name="QDRANT_RESOURCE_CONTENT_VECTOR_DIM", default=0
+    name="QDRANT_RESOURCE_CONTENT_VECTOR_DIM", default=512
 )
 
 # Fraction of its own score a completeness = 0 resource gives up in vector

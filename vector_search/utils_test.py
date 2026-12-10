@@ -1628,6 +1628,11 @@ def test_content_vector_shortens_and_normalizes(settings):
     settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 0
     assert vs_utils.content_vector(np.ones((10, 1))) == [1.0] * 10
 
+    # More dimensions than the encoder has keeps its full size
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 512
+    assert vs_utils.resource_content_vector_dim() == 10
+    assert vs_utils.content_vector(np.ones((10, 1))) == [1.0] * 10
+
     settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 2
     assert vs_utils.content_vector([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) == pytest.approx(
         [0.6, 0.8]
@@ -1702,7 +1707,7 @@ def _collection_with_vectors(mocker, vectors):
 def test_ensure_resource_content_vector_creates_it(mocker):
     """
     A collection without the content multivector gets it added in place, as a
-    MaxSim multivector with no HNSW graph, kept on disk.
+    MaxSim multivector with no HNSW graph, kept on disk with its quantized copy.
     """
     client = _collection_with_vectors(mocker, {"dense": mocker.Mock(size=10)})
 
@@ -1717,23 +1722,67 @@ def test_ensure_resource_content_vector_creates_it(mocker):
     diff = client.update_collection.call_args.kwargs["vectors_config"][vector_name]
     assert diff.hnsw_config.m == 0
     assert diff.on_disk is True
+    assert diff.quantization_config.binary.always_ram is False
+
+
+_ON_DISK_BINARY = models.BinaryQuantization(
+    binary=models.BinaryQuantizationConfig(always_ram=False)
+)
+
+
+def _content_vector_params(mocker, *, m=0, on_disk=True, quantization=_ON_DISK_BINARY):
+    return mocker.Mock(
+        size=vs_utils.resource_content_vector_dim(),
+        hnsw_config=models.HnswConfigDiff(m=m),
+        on_disk=on_disk,
+        quantization_config=quantization,
+    )
 
 
 def test_ensure_resource_content_vector_keeps_existing(mocker):
-    """An existing content multivector of the right size is left alone"""
+    """An existing content multivector with the right settings is left alone"""
     client = _collection_with_vectors(
         mocker,
-        {
-            vs_utils.resource_content_vector_name(): mocker.Mock(
-                size=vs_utils.resource_content_vector_dim()
-            )
-        },
+        {vs_utils.resource_content_vector_name(): _content_vector_params(mocker)},
     )
 
     vs_utils.ensure_resource_content_vector(client)
 
     client.create_vector_name.assert_not_called()
     client.update_collection.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        {"m": 16},
+        {"on_disk": False},
+        {
+            "quantization": models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(always_ram=True)
+            )
+        },
+        # Inheriting the collection's (in-RAM) quantization
+        {"quantization": None},
+    ],
+)
+def test_ensure_resource_content_vector_reapplies_settings(mocker, drift):
+    """
+    An existing content multivector whose index, storage or quantization
+    settings drifted gets them applied again, without being recreated.
+    """
+    vector_name = vs_utils.resource_content_vector_name()
+    client = _collection_with_vectors(
+        mocker, {vector_name: _content_vector_params(mocker, **drift)}
+    )
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    diff = client.update_collection.call_args.kwargs["vectors_config"][vector_name]
+    assert diff.hnsw_config.m == 0
+    assert diff.on_disk is True
+    assert diff.quantization_config.binary.always_ram is False
 
 
 def test_ensure_resource_content_vector_warns_on_size_mismatch(mocker):
@@ -1746,6 +1795,7 @@ def test_ensure_resource_content_vector_warns_on_size_mismatch(mocker):
     vs_utils.ensure_resource_content_vector(client)
 
     client.create_vector_name.assert_not_called()
+    client.update_collection.assert_not_called()
     mock_log.warning.assert_called_once()
 
 
