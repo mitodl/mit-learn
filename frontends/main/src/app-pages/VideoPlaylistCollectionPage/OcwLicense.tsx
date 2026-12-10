@@ -1,8 +1,6 @@
 import React from "react"
 import Image from "next/image"
 import { styled } from "ol-components"
-import type { LearningResourceOfferor } from "api/v1"
-import { CC_BY_NC_SA_URL } from "@/app-pages/TermsPage/TermsPage"
 import { externalLinkProps } from "@/common/utils"
 import CcIcon from "@/public/images/icons/creative-commons/cc.svg"
 import CcByIcon from "@/public/images/icons/creative-commons/cc-by.svg"
@@ -43,30 +41,47 @@ const Icons = styled.div({
   flexShrink: 0,
 })
 
+const ICONS = { cc: CcIcon, by: CcByIcon, nc: CcNcIcon, sa: CcSaIcon }
+
+/** The licenses OCW videos are published under, with their Creative Commons icons */
+const LICENSES: Record<
+  string,
+  { name: string; icons: (keyof typeof ICONS)[] }
+> = {
+  "https://creativecommons.org/licenses/by-nc-sa/4.0/": {
+    name: "Attribution-NonCommercial-ShareAlike 4.0 International",
+    icons: ["cc", "by", "nc", "sa"],
+  },
+  "https://creativecommons.org/licenses/by-nc/4.0/": {
+    name: "Attribution-NonCommercial 4.0 International",
+    icons: ["cc", "by", "nc"],
+  },
+}
+
 type OcwLicenseProps = {
-  resource?: { offered_by?: LearningResourceOfferor | null }
+  license?: string | null
 }
 
 /**
- * The Creative Commons license OCW publishes its content under, shown on a
- * video or playlist from OCW. Renders nothing for other offerors.
+ * The Creative Commons license of an OCW video or playlist. Renders nothing
+ * without a license, or for one OCW videos are not published under.
  */
-const OcwLicense: React.FC<OcwLicenseProps> = ({ resource }) => {
-  if (resource?.offered_by?.code !== "ocw") return null
+const OcwLicense: React.FC<OcwLicenseProps> = ({ license }) => {
+  const details = license ? LICENSES[license] : undefined
+  if (!license || !details) return null
   return (
     <Card>
       <Text>
         The content of this course is licensed under the Creative Commons{" "}
-        <a href={CC_BY_NC_SA_URL} {...externalLinkProps(CC_BY_NC_SA_URL)}>
-          Attribution-NonCommercial-ShareAlike 4.0 International
+        <a href={license} {...externalLinkProps(license)}>
+          {details.name}
         </a>
         .
       </Text>
       <Icons>
-        <Image src={CcIcon} alt="" />
-        <Image src={CcByIcon} alt="" />
-        <Image src={CcNcIcon} alt="" />
-        <Image src={CcSaIcon} alt="" />
+        {details.icons.map((icon) => (
+          <Image key={icon} src={ICONS[icon]} alt="" />
+        ))}
       </Icons>
     </Card>
   )

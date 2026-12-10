@@ -332,6 +332,7 @@ describe("VideoShortsModal", () => {
           duration: "PT1M",
           caption_urls: [],
           cover_image_url: null,
+          license: null,
         },
       }),
     ]

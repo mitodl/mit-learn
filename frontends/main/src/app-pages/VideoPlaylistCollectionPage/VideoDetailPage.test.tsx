@@ -335,6 +335,7 @@ describe("VideoDetailPage", () => {
         streaming_url: "https://cdn.example.com/video/index.m3u8",
         duration: "120",
         cover_image_url: null,
+        license: null,
       },
     })
     renderPage({ video })
@@ -343,30 +344,33 @@ describe("VideoDetailPage", () => {
   })
 
   describe("Creative Commons license", () => {
-    const LICENSE_NAME =
-      "Attribution-NonCommercial-ShareAlike 4.0 International"
+    const makeLicensedVideo = (license: string | null): VideoResource => {
+      const video = makeVideo()
+      return { ...video, video: { ...video.video!, license } }
+    }
 
-    test("shows the OCW license for a video from OCW outside a playlist", async () => {
-      const video = makeVideo({
-        offered_by: { code: "ocw", name: "OCW", channel_url: null },
+    test("shows the video's license outside a playlist", async () => {
+      renderPage({
+        video: makeLicensedVideo(
+          "https://creativecommons.org/licenses/by-nc/4.0/",
+        ),
       })
-      renderPage({ video })
 
-      const link = await screen.findByRole("link", { name: LICENSE_NAME })
+      const link = await screen.findByRole("link", {
+        name: "Attribution-NonCommercial 4.0 International",
+      })
       expect(link).toHaveAttribute(
         "href",
-        "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "https://creativecommons.org/licenses/by-nc/4.0/",
       )
     })
 
-    test("shows no license for a video not from OCW", async () => {
-      const video = makeVideo()
+    test("shows no license for a video without one", async () => {
+      const video = makeLicensedVideo(null)
       renderPage({ video })
 
       await screen.findByRole("heading", { name: video.title })
-      expect(
-        screen.queryByRole("link", { name: LICENSE_NAME }),
-      ).not.toBeInTheDocument()
+      expect(screen.queryByText(/is licensed under/)).not.toBeInTheDocument()
     })
   })
 })

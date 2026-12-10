@@ -53,6 +53,7 @@ describe("VideoEmbedPage", () => {
         duration: "PT5M",
         caption_urls: [],
         cover_image_url: null,
+        license: null,
       },
     })
 
@@ -71,6 +72,7 @@ describe("VideoEmbedPage", () => {
         duration: "PT3M",
         caption_urls: [],
         cover_image_url: null,
+        license: null,
       },
       content_files: [
         factories.learningResources.contentFile({ youtube_id: "dQw4w9WgXcQ" }),
