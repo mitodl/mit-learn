@@ -237,6 +237,34 @@ def test_sync_feed_empty_events_feed_deletes_past_events(
     assert sorted(FeedItem.objects.values_list("guid", flat=True)) == ["b", "other"]
 
 
+@pytest.mark.parametrize(
+    ("feed_name", "source_url", "title"),
+    [
+        ("ol_events", OL_EVENTS_URL, "Open Learning Events"),
+        (
+            "mitpe_events",
+            "https://professional.mit.edu/events",
+            "MIT Professional Education Events",
+        ),
+    ],
+)
+def test_sync_feed_empty_events_feed_creates_its_source(
+    settings, feed_name, source_url, title
+):
+    """An events feed with no rows still gets its source, as the legacy one does"""
+    settings.MITPE_BASE_URL = "https://professional.mit.edu/"
+    _owned(feed_name, FeedType.events.name)
+
+    assert _sync(feed_name, FeedType.events.name, []) == 0
+    source = FeedSource.objects.get()
+    assert (source.feed_type, source.url, source.title) == (
+        FeedType.events.name,
+        source_url,
+        title,
+    )
+    assert not FeedItem.objects.exists()
+
+
 def test_sync_feed_skips_an_undated_news_item():
     """A post with no publish date is skipped, as the feed transforms skip it"""
     _owned("mitpe_news", FeedType.news.name)

@@ -39,7 +39,12 @@ from learning_resources.etl.warehouse_guards import (
 from main.utils import clean_data, now_in_utc
 from news_events.constants import FeedType
 from news_events.etl.loaders import load_feed_sources
-from news_events.etl.ol_events import OL_EVENTS_SOURCE_URL
+from news_events.etl.mitpe_events import MITPE_EVENTS_DESCRIPTION, MITPE_EVENTS_TITLE
+from news_events.etl.ol_events import (
+    OL_EVENTS_DESCRIPTION,
+    OL_EVENTS_SOURCE_URL,
+    OL_EVENTS_TITLE,
+)
 from news_events.models import FeedItem
 
 log = logging.getLogger(__name__)
@@ -56,11 +61,19 @@ MEDIUM_FEED = "medium_mit_news"
 # refused: a partial build of ol_events with 8 stored events and 1 row deletes 7.
 DELETE_FLOOR = 10
 
-# Each events feed's FeedSource url, as its transform sets it and the view
-# repeats it, for a day the view has no rows for the feed
-EVENTS_SOURCE_URLS = {
-    "ol_events": lambda: OL_EVENTS_SOURCE_URL,
-    "mitpe_events": lambda: urljoin(settings.MITPE_BASE_URL, "/events"),
+# Each events feed's FeedSource, as its transform sets it and the view repeats
+# it, for a day the view has no rows for the feed
+EVENTS_SOURCES = {
+    "ol_events": lambda: {
+        "title": OL_EVENTS_TITLE,
+        "url": OL_EVENTS_SOURCE_URL,
+        "description": OL_EVENTS_DESCRIPTION,
+    },
+    "mitpe_events": lambda: {
+        "title": MITPE_EVENTS_TITLE,
+        "url": urljoin(settings.MITPE_BASE_URL, "/events"),
+        "description": MITPE_EVENTS_DESCRIPTION,
+    },
 }
 
 
@@ -202,15 +215,13 @@ def sync_feed(
     if feed_type == FeedType.news.name:
         refuse_empty(**{feed_name: rows})
     elif not rows:
-        # With no rows there is no source to load, but the events that have
-        # started still have to go, as the loader removes them on every run
-        deleted, _ = FeedItem.objects.filter(
-            source__feed_type=feed_type,
-            source__url=EVENTS_SOURCE_URLS[feed_name](),
-            event_details__event_datetime__lt=now_in_utc(),
-        ).delete()
-        log.info(
-            "No upcoming events in %s, deleted %d past event(s)", feed_name, deleted
+        # The loader prunes nothing for an empty batch, but it still creates
+        # the source, as the legacy pipeline does, and deletes the events that
+        # have started
+        log.info("No upcoming events in %s", feed_name)
+        load_feed_sources(
+            feed_type,
+            [{**EVENTS_SOURCES[feed_name](), "feed_type": feed_type, "items": []}],
         )
         return 0
 
