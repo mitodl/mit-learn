@@ -5,7 +5,6 @@ from urllib.parse import urljoin
 
 from django.conf import settings
 from django.db.models import Count
-from requests import RequestException
 
 from learning_resources.constants import (
     ARTICLE_RESOURCE_CATEGORY,
@@ -18,12 +17,7 @@ from learning_resources.utils import (
     resource_unpublished_actions,
     resource_upserted_actions,
 )
-from main.utils import (
-    call_fastly_purge_surrogate_keys,
-    chunks,
-    clear_views_cache,
-    path_surrogate_key,
-)
+from main.utils import chunks, clear_views_caches_and_purge_pages
 from website_content.utils import extract_text_from_content
 
 log = logging.getLogger(__name__)
@@ -37,8 +31,6 @@ FEATURED_LISTS_CACHE_PREFIX = "featured_lists"
 # its path here, so an editor's change reaches it without waiting out its
 # cache.
 FEATURED_LIST_PAGE_PATHS = ["/"]
-
-FEATURED_LIST_PURGE_TIMEOUT_SECONDS = 5
 
 
 def _update_view_counts_batch(resource_ids: list[int]) -> int:
@@ -190,17 +182,9 @@ def unpublish_website_content_learning_resource(content_id: int) -> None:
 def clear_featured_list_caches():
     """
     Clear the featured lists endpoint's Redis cache, then hard-purge from
-    Fastly the pages that show a featured list. Best-effort: a failure is
-    logged, never raised, so an editor's save still succeeds.
+    Fastly the pages that show a featured list. Best-effort, see
+    `clear_views_caches_and_purge_pages`.
     """
-    try:
-        clear_views_cache(key_prefix=FEATURED_LISTS_CACHE_PREFIX)
-    except Exception:
-        log.exception("Failed to clear the featured lists view cache")
-    keys = [path_surrogate_key(url) for url in FEATURED_LIST_PAGE_PATHS]
-    try:
-        call_fastly_purge_surrogate_keys(
-            keys, timeout=FEATURED_LIST_PURGE_TIMEOUT_SECONDS
-        )
-    except RequestException:
-        log.exception("Featured list Fastly purge failed for %s", keys)
+    clear_views_caches_and_purge_pages(
+        [FEATURED_LISTS_CACHE_PREFIX], FEATURED_LIST_PAGE_PATHS
+    )

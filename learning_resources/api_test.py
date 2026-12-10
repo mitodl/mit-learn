@@ -3,7 +3,6 @@
 import pytest
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from requests import RequestException
 
 from learning_resources.api import (
     clear_featured_list_caches,
@@ -292,34 +291,11 @@ def test_the_unique_index_does_not_catch_lookalike_ids():
 
 
 def test_clear_featured_list_caches(mocker):
-    """Clears the endpoint's Redis prefix, then purges the pages that show a list"""
-    manager = mocker.Mock()
-    manager.attach_mock(
-        mocker.patch("learning_resources.api.clear_views_cache"), "clear_views_cache"
-    )
-    manager.attach_mock(
-        mocker.patch("learning_resources.api.call_fastly_purge_surrogate_keys"),
-        "purge_keys",
+    """Clears the endpoint's Redis prefix and purges the pages that show a list"""
+    mock_clear = mocker.patch(
+        "learning_resources.api.clear_views_caches_and_purge_pages"
     )
 
     clear_featured_list_caches()
 
-    assert manager.mock_calls == [
-        mocker.call.clear_views_cache(key_prefix="featured_lists"),
-        mocker.call.purge_keys(["path:/"], timeout=5),
-    ]
-
-
-def test_clear_featured_list_caches_never_raises(mocker):
-    """A Redis or Fastly failure is logged; the purge still runs after Redis fails"""
-    mocker.patch(
-        "learning_resources.api.clear_views_cache", side_effect=Exception("redis down")
-    )
-    mock_purge = mocker.patch(
-        "learning_resources.api.call_fastly_purge_surrogate_keys",
-        side_effect=RequestException("fastly down"),
-    )
-
-    clear_featured_list_caches()
-
-    mock_purge.assert_called_once()
+    mock_clear.assert_called_once_with(["featured_lists"], ["/"])

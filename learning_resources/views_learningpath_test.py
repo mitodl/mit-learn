@@ -606,7 +606,9 @@ def test_learning_path_write_clears_featured_caches(  # noqa: PLR0913
         )
 
     assert resp.status_code == expected_status
-    mock_featured_clear.assert_called_once_with([channel.channel_url])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_resources"], [channel.channel_url, "/"]
+    )
 
 
 def test_learning_path_update_clears_caches_for_any_channel_type(
@@ -632,7 +634,9 @@ def test_learning_path_update_clears_caches_for_any_channel_type(
         )
 
     assert resp.status_code == 200
-    mock_featured_clear.assert_called_once_with([channel.channel_url])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_resources"], [channel.channel_url, "/"]
+    )
 
 
 def test_learning_path_update_not_featured_no_clear(
@@ -688,7 +692,9 @@ def test_learning_path_item_create_clears_featured_caches(
         )
 
     assert resp.status_code == 201
-    mock_featured_clear.assert_called_once_with([channel.channel_url])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_resources"], [channel.channel_url, "/"]
+    )
 
 
 def test_learning_path_item_update_clears_featured_caches(
@@ -715,7 +721,9 @@ def test_learning_path_item_update_clears_featured_caches(
         )
 
     assert resp.status_code == 200
-    mock_featured_clear.assert_called_once_with([channel.channel_url])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_resources"], [channel.channel_url, "/"]
+    )
 
 
 def test_learning_path_item_delete_clears_featured_caches(
@@ -737,7 +745,9 @@ def test_learning_path_item_delete_clears_featured_caches(
         )
 
     assert resp.status_code == 204
-    mock_featured_clear.assert_called_once_with([channel.channel_url])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_resources"], [channel.channel_url, "/"]
+    )
 
 
 def test_set_learning_path_relationships_clears_featured_caches(
@@ -767,9 +777,10 @@ def test_set_learning_path_relationships_clears_featured_caches(
 
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once()
-    (channel_urls,) = mock_featured_clear.call_args.args
-    assert sorted(channel_urls) == sorted(
-        [added_channel.channel_url, removed_channel.channel_url]
+    key_prefixes, page_urls = mock_featured_clear.call_args.args
+    assert key_prefixes == ["featured_resources"]
+    assert sorted(page_urls) == sorted(
+        [added_channel.channel_url, removed_channel.channel_url, "/"]
     )
 
 
@@ -795,4 +806,4 @@ def test_unpublished_featuring_channel_still_clears(
         )
 
     assert resp.status_code == 200
-    mock_featured_clear.assert_called_once_with([])
+    mock_featured_clear.assert_called_once_with(["featured_resources"], ["/"])

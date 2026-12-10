@@ -1685,8 +1685,8 @@ paths:
   /api/v1/featured_lists/:
     get:
       operationId: featured_lists_list
-      description: Get the featured list slots, each with its learning path and the
-        ids of the path's published items in order
+      description: Get the featured lists, each with the ids of its published resources
+        in order. A slot with no list is left out.
       summary: List
       parameters:
       - name: limit
@@ -1722,7 +1722,7 @@ paths:
   /api/v1/featured_lists/{slug}/:
     get:
       operationId: featured_lists_retrieve
-      description: Get one slot by slug
+      description: Get one featured list by slug; 404 if its slot has no list
       summary: Retrieve
       parameters:
       - in: path
@@ -11853,25 +11853,21 @@ components:
     FeaturedList:
       type: object
       description: |-
-        A featured list slot: its learning path and the ids of the path's
-        published items, in the path's order. A slot whose path is missing or
-        unpublished has no path and no items, so its section hides.
+        A featured list: the resource list behind it, and the ids of the list's
+        published resources, in the list's order.
       properties:
         slug:
           type: string
           maxLength: 50
           pattern: ^[-a-zA-Z0-9_]+$
-        learning_path_id:
+        resource_list_id:
           type: integer
-          nullable: true
           readOnly: true
         title:
           type: string
-          nullable: true
           readOnly: true
         description:
           type: string
-          nullable: true
           readOnly: true
         resource_ids:
           type: array
@@ -11880,8 +11876,8 @@ components:
           readOnly: true
       required:
       - description
-      - learning_path_id
       - resource_ids
+      - resource_list_id
       - slug
       - title
     HubspotCollectionResponseFormDefinitionBaseForwardPaging:

@@ -460,8 +460,7 @@ class LearningResourceAdmin(admin.ModelAdmin):
 
     # A featured path, or an item in one, edited here changes what the
     # featured lists serve. The checks run before a delete cascades away the
-    # path items; the clear runs after the admin's transaction commits, so it
-    # also covers the path items edited through LearningPathInline.
+    # path items; the clear runs after the admin's transaction commits.
     def save_model(self, request, obj, form, change):
         super().save_model(request, obj, form, change)
         if change and is_featured([obj.id]):

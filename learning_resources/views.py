@@ -29,13 +29,13 @@ from rest_framework.response import Response
 from rest_framework_nested.viewsets import NestedViewSetMixin
 
 from authentication.decorators import blocked_ip_exempt
-from channels.api import clear_featured_caches
+from channels.api import FEATURED_RESOURCES_CACHE_PREFIX, featured_page_urls
 from channels.constants import ChannelType
 from channels.models import Channel
 from learning_resources import permissions
 from learning_resources.api import (
+    FEATURED_LIST_PAGE_PATHS,
     FEATURED_LISTS_CACHE_PREFIX,
-    clear_featured_list_caches,
 )
 from learning_resources.constants import (
     CONTENT_FILE_LARGE_FIELDS,
@@ -136,6 +136,7 @@ from main.utils import (
     cache_page_for_all_users,
     cache_page_for_anonymous_users,
     chunks,
+    clear_views_caches_and_purge_pages,
     db_sync_to_async,
 )
 from main.views import AsyncAPIView
@@ -600,18 +601,20 @@ def _clear_featured_caches_on_commit(path_resource_ids):
     # featured list still feeds the aggregated featured row, so it still
     # triggers the clear.
     channel_urls = [channel.channel_url for channel in channels if channel.channel_url]
+    # One clear for both, so a page both show (the homepage) is purged once.
+    key_prefixes, page_urls = [], []
+    if channels:
+        key_prefixes.append(FEATURED_RESOURCES_CACHE_PREFIX)
+        page_urls.extend(featured_page_urls(channel_urls))
+    if in_slot:
+        key_prefixes.append(FEATURED_LISTS_CACHE_PREFIX)
+        page_urls.extend(FEATURED_LIST_PAGE_PATHS)
 
     def _clear():
-        if channels:
-            try:
-                clear_featured_caches(channel_urls)
-            except Exception:
-                log.exception(
-                    "Failed to clear featured caches for channels %s",
-                    channel_urls,
-                )
-        if in_slot:
-            clear_featured_list_caches()
+        try:
+            clear_views_caches_and_purge_pages(key_prefixes, page_urls)
+        except Exception:
+            log.exception("Failed to clear featured caches for %s", page_urls)
 
     transaction.on_commit(_clear)
 
@@ -1073,27 +1076,35 @@ class TopicViewSet(viewsets.ReadOnlyModelViewSet):
     list=extend_schema(
         summary="List",
         description=(
-            "Get the featured list slots, each with its learning path and the"
-            " ids of the path's published items in order"
+            "Get the featured lists, each with the ids of its published"
+            " resources in order. A slot with no list is left out."
         ),
     ),
-    retrieve=extend_schema(summary="Retrieve", description="Get one slot by slug"),
+    retrieve=extend_schema(
+        summary="Retrieve",
+        description="Get one featured list by slug; 404 if its slot has no list",
+    ),
 )
 class FeaturedListViewSet(viewsets.ReadOnlyModelViewSet):
     """
-    Featured list slots: named places on pages that show a learning path.
-    The same for every user, so cached for all; edits to a slot or its path
+    Featured lists: named places on pages that show a list of resources.
+    The same for every user, so cached for all; edits to a slot or its list
     clear the cache (see clear_featured_list_caches).
     """
 
-    queryset = FeaturedList.objects.select_related("learning_path").prefetch_related(
-        Prefetch(
-            "learning_path__children",
-            queryset=LearningResourceRelationship.objects.filter(
-                relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value,
-                child__published=True,
-            ).order_by("position"),
-            to_attr="featured_items",
+    # Empty slots are left out, so the list omits them and retrieve 404s.
+    queryset = (
+        FeaturedList.objects.filter(learning_path__isnull=False)
+        .select_related("learning_path")
+        .prefetch_related(
+            Prefetch(
+                "learning_path__children",
+                queryset=LearningResourceRelationship.objects.filter(
+                    relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value,
+                    child__published=True,
+                ).order_by("position"),
+                to_attr="featured_items",
+            )
         )
     )
     serializer_class = FeaturedListSerializer

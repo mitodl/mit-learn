@@ -4,6 +4,7 @@ import pytest
 from django.contrib.admin import site
 from django.urls import reverse
 
+from channels.factories import ChannelFactory
 from learning_resources import factories, models
 from learning_resources.admin import LearningResourceAdmin
 from learning_resources.utils import (
@@ -52,7 +53,7 @@ def test_migration_seeds_the_slots():
 
 
 def test_list_by_slug(client):
-    """Slots come back with their path and its published items, in order"""
+    """Lists come back with their published items, in order"""
     learn_path, learn_items = path_with_items(published_items=3, unpublished_items=1)
     earn_path, earn_items = path_with_items(published_items=2)
     fill_slot("learn", learn_path)
@@ -73,35 +74,45 @@ def test_list_by_slug(client):
     ]
     assert results["learn"] == {
         "slug": "learn",
-        "learning_path_id": learn_path.id,
+        "resource_list_id": learn_path.id,
         "title": learn_path.title,
-        "description": learn_path.description,
+        "description": learn_path.description or "",
         "resource_ids": by_position(learn_items),
     }
     assert len(results["learn"]["resource_ids"]) == 3
     assert results["earn"]["resource_ids"] == by_position(earn_items)
 
 
-@pytest.mark.parametrize("path_state", ["empty", "unpublished"])
-def test_slot_without_a_published_path_has_nothing(client, path_state):
-    """An empty slot, or one whose path is unpublished, has no path or items"""
-    path = None
-    if path_state == "unpublished":
-        path, _ = path_with_items()
-        path.published = False
-        path.save()
-    models.FeaturedList.objects.filter(slug="explore").update(learning_path=path)
+def test_unpublished_path_still_serves_its_published_items(client):
+    """Staff keep these paths unpublished; only their items must be published"""
+    path, items = path_with_items(published_items=2, unpublished_items=1)
+    path.published = False
+    path.save()
+    fill_slot("explore", path)
 
     resp = client.get(reverse("lr:v1:featured_lists_api-detail", args=["explore"]))
 
     assert resp.status_code == 200
-    assert resp.json() == {
-        "slug": "explore",
-        "learning_path_id": None,
-        "title": None,
-        "description": None,
-        "resource_ids": [],
-    }
+    assert resp.json()["resource_list_id"] == path.id
+    assert sorted(resp.json()["resource_ids"]) == sorted(
+        item.child_id for item in items if item.child.published
+    )
+
+
+def test_empty_slots_are_left_out(client):
+    """A slot with no list is missing from the list and a 404 on its own"""
+    path, _ = path_with_items()
+    fill_slot("learn", path)
+
+    list_resp = client.get(
+        reverse("lr:v1:featured_lists_api-list"), {"slug": ["learn", "explore"]}
+    )
+    detail_resp = client.get(
+        reverse("lr:v1:featured_lists_api-detail", args=["explore"])
+    )
+
+    assert [slot["slug"] for slot in list_resp.json()["results"]] == ["learn"]
+    assert detail_resp.status_code == 404
 
 
 def test_retrieve_unknown_slug(client):
@@ -120,14 +131,8 @@ def test_delete_featured_path_is_refused(client, user):
     resp = client.delete(reverse("lr:v1:learningpaths_api-detail", args=[path.id]))
 
     assert resp.status_code == 400
-    assert "learn" in resp.json()[0]
+    assert "(learn)" in resp.json()[0]
     assert models.LearningResource.objects.filter(id=path.id).exists()
-
-
-@pytest.fixture
-def mock_list_clear(mocker):
-    """Mock the featured list cache clear the views call"""
-    return mocker.patch("learning_resources.views.clear_featured_list_caches")
 
 
 @pytest.fixture
@@ -143,7 +148,6 @@ def slotted_path(client, user):
 def test_path_edit_clears_featured_list_caches(
     client,
     slotted_path,
-    mock_list_clear,
     mock_featured_clear,
     django_capture_on_commit_callbacks,
 ):
@@ -158,14 +162,35 @@ def test_path_edit_clears_featured_list_caches(
         )
 
     assert resp.status_code == 200
-    mock_list_clear.assert_called_once_with()
-    mock_featured_clear.assert_not_called()
+    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+
+
+def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
+    client,
+    slotted_path,
+    mock_featured_clear,
+    django_capture_on_commit_callbacks,
+):
+    """A path both a channel and a slot feature clears both caches in one call"""
+    path, _ = slotted_path
+    channel = ChannelFactory.create(is_unit=True, featured_list=path)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        resp = client.patch(
+            reverse("lr:v1:learningpaths_api-detail", args=[path.id]),
+            data={"title": "New title"},
+            format="json",
+        )
+
+    assert resp.status_code == 200
+    mock_featured_clear.assert_called_once_with(
+        ["featured_resources", "featured_lists"], [channel.channel_url, "/", "/"]
+    )
 
 
 def test_path_item_add_clears_featured_list_caches(
     client,
     slotted_path,
-    mock_list_clear,
     mock_featured_clear,
     django_capture_on_commit_callbacks,
 ):
@@ -180,11 +205,11 @@ def test_path_item_add_clears_featured_list_caches(
         )
 
     assert resp.status_code == 201
-    mock_list_clear.assert_called_once_with()
+    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
 
 
 def test_edit_of_unslotted_path_clears_nothing(
-    client, user, mock_list_clear, django_capture_on_commit_callbacks
+    client, user, mock_featured_clear, django_capture_on_commit_callbacks
 ):
     """A path in no slot leaves the featured list caches alone"""
     update_editor_group(user, True)  # noqa: FBT003
@@ -199,7 +224,7 @@ def test_edit_of_unslotted_path_clears_nothing(
         )
 
     assert resp.status_code == 200
-    mock_list_clear.assert_not_called()
+    mock_featured_clear.assert_not_called()
 
 
 @pytest.fixture
@@ -262,20 +287,22 @@ def test_item_delete_clears_featured_list_caches(
     mock_api_list_clear.assert_called_once_with()
 
 
-def test_admin_item_save_clears_featured_list_caches(
-    rf, admin_user, mock_api_list_clear, django_capture_on_commit_callbacks
+@pytest.mark.parametrize("edited", ["path", "item"])
+def test_admin_save_clears_featured_list_caches(
+    rf, admin_user, mock_api_list_clear, django_capture_on_commit_callbacks, edited
 ):
-    """Saving a slot's item in the resource admin clears the caches"""
+    """Saving a slot's path, or an item of it, in the resource admin clears
+    the caches"""
     path, items = path_with_items()
     fill_slot("learn", path)
-    item = items[0].child
-    item.published = False
+    resource = path if edited == "path" else items[0].child
+    resource.published = False
     request = rf.post("/")
     request.user = admin_user
 
     with django_capture_on_commit_callbacks(execute=True):
         LearningResourceAdmin(models.LearningResource, site).save_model(
-            request, item, form=None, change=True
+            request, resource, form=None, change=True
         )
 
     mock_api_list_clear.assert_called_once_with()

@@ -190,5 +190,5 @@ def processable_content_files(summarizer_configuration):
 
 @pytest.fixture
 def mock_featured_clear(mocker):
-    """Mock the synchronous clear of the channels' featured caches"""
-    return mocker.patch("learning_resources.views.clear_featured_caches")
+    """Mock the synchronous featured cache clear the views call"""
+    return mocker.patch("learning_resources.views.clear_views_caches_and_purge_pages")

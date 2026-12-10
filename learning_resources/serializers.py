@@ -2253,38 +2253,31 @@ class CredentialMetadataSerializer(serializers.Serializer):
 
 class FeaturedListSerializer(serializers.ModelSerializer):
     """
-    A featured list slot: its learning path and the ids of the path's
-    published items, in the path's order. A slot whose path is missing or
-    unpublished has no path and no items, so its section hides.
+    A featured list: the resource list behind it, and the ids of the list's
+    published resources, in the list's order.
     """
 
-    # Expects `learning_path` selected and the path's published items
-    # prefetched into `featured_items` (see FeaturedListViewSet).
-    learning_path_id = serializers.SerializerMethodField()
+    # Expects only slots with a learning path, the path selected and its
+    # published items prefetched into `featured_items` (see
+    # FeaturedListViewSet). The path itself may be unpublished: staff keep
+    # these paths out of the learning paths API that way.
+    resource_list_id = serializers.SerializerMethodField()
     title = serializers.SerializerMethodField()
     description = serializers.SerializerMethodField()
     resource_ids = serializers.SerializerMethodField()
 
-    def _path(self, instance) -> models.LearningResource | None:
-        path = instance.learning_path
-        return path if path is not None and path.published else None
+    def get_resource_list_id(self, instance) -> int:
+        return instance.learning_path_id
 
-    def get_learning_path_id(self, instance) -> int | None:
-        path = self._path(instance)
-        return path.id if path else None
+    def get_title(self, instance) -> str:
+        return instance.learning_path.title
 
-    def get_title(self, instance) -> str | None:
-        path = self._path(instance)
-        return path.title if path else None
-
-    def get_description(self, instance) -> str | None:
-        path = self._path(instance)
-        return path.description if path else None
+    def get_description(self, instance) -> str:
+        return instance.learning_path.description or ""
 
     def get_resource_ids(self, instance) -> list[int]:
-        path = self._path(instance)
-        return [item.child_id for item in path.featured_items] if path else []
+        return [item.child_id for item in instance.learning_path.featured_items]
 
     class Meta:
         model = models.FeaturedList
-        fields = ["slug", "learning_path_id", "title", "description", "resource_ids"]
+        fields = ["slug", "resource_list_id", "title", "description", "resource_ids"]
