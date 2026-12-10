@@ -219,8 +219,15 @@ def test_sync_feed_empty_events_feed_deletes_past_events(
     other = FeedSource.objects.create(
         feed_type=FeedType.events.name, url="https://example.com/events", title="X"
     )
-    FeedItem.objects.create(
-        source=other, guid="other", title="Other", url="https://example.com/1"
+    # Past, so only the source__url filter keeps the delete off it
+    FeedEventDetail.objects.create(
+        feed_item=FeedItem.objects.create(
+            source=other, guid="other", title="Other", url="https://example.com/1"
+        ),
+        audience=[],
+        location=[],
+        event_type=[],
+        event_datetime=now - timedelta(hours=1),
     )
     FeedEventDetail.objects.filter(feed_item__guid="a").update(
         event_datetime=now - timedelta(hours=1)
