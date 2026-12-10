@@ -2,6 +2,8 @@
 
 import logging
 
+from django.db import transaction
+
 from main.utils import now_in_utc
 from news_events.constants import FeedType
 from news_events.models import (
@@ -143,15 +145,26 @@ def load_feed_source(
     load_image(source, image_data)
 
     items = []
+    failed = 0
     for item_data in items_data:
         try:
-            items.append(load_feed_item(source, item_data))
-        except:  # noqa: E722
+            # A savepoint per item, so one that fails after its FeedItem is
+            # written (e.g. on its detail) leaves nothing behind
+            with transaction.atomic():
+                items.append(load_feed_item(source, item_data))
+        except Exception:
             log.exception("Error loading item %s for %s", item_data, source)
-            continue
-    # Delete items and images that are no longer in the feed source,
-    # if at least some items are present
-    if len(items) > 0:
+            failed += 1
+    # Delete items and images that are no longer in the feed source, if at
+    # least some items are present. A failed item is still in the feed, so
+    # pruning against what loaded would delete it: skip the prune instead.
+    if failed:
+        log.warning(
+            "Not deleting omitted items for %s: %d item(s) failed to load",
+            source,
+            failed,
+        )
+    elif len(items) > 0:
         FeedItem.objects.filter(source=source).exclude(
             pk__in=[item.pk for item in items if item]
         ).delete()

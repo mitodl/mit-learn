@@ -58,7 +58,7 @@ def test_load_feed_sources(sources_data, feed_type):
                     )
 
 
-def load_feed_sources_bad_item(mocker, sources_data):
+def test_load_feed_sources_bad_item(mocker, sources_data):
     """Error should be logged for a bad feed item"""
     mock_log = mocker.patch("news_events.etl.loaders.log.exception")
     original_data = sources_data.news
@@ -67,6 +67,32 @@ def load_feed_sources_bad_item(mocker, sources_data):
     mock_log.assert_called_once_with(
         "Error loading item %s for %s", {"bad": "item"}, ANY
     )
+
+
+def test_load_feed_sources_bad_item_skips_prune(sources_data):
+    """
+    An item that fails to load is still in the feed, so nothing the batch left
+    out is deleted, and the failed item leaves no half-written row
+    """
+    source_data = sources_data.news
+    source = FeedSourceFactory.create(
+        url=source_data[0]["url"], feed_type=FeedType.news.name
+    )
+    omitted_item = FeedItemFactory.create(is_news=True, source=source)
+    # Fails on its detail, after its FeedItem is written
+    undated = deepcopy(source_data[0]["items"][0])
+    undated["guid"] = "undated"
+    undated["detail"]["publish_date"] = None
+    source_data[0]["items"].append(undated)
+    loaded_guids = [item["guid"] for item in source_data[0]["items"][:-1]]
+
+    loaders.load_feed_sources(FeedType.news.name, source_data)
+
+    assert FeedItem.objects.filter(pk=omitted_item.pk).exists()
+    assert not FeedItem.objects.filter(guid="undated").exists()
+    assert set(
+        FeedItem.objects.filter(source=source).values_list("guid", flat=True)
+    ) == {omitted_item.guid, *loaded_guids}
 
 
 @pytest.mark.parametrize("empty_data", [True, False])
