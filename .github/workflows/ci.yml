@@ -90,7 +90,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     env:
-      # pytest.ini's addopts turn coverage on for local runs. Nothing in CI
+      # pytest's addopts in pyproject.toml turn coverage on for local runs. Nothing in CI
       # reads the report, and the instrumentation slows the suite down.
       PYTEST_ADDOPTS: "--no-cov"
 
@@ -164,7 +164,9 @@ jobs:
         run: |
           export MEDIA_ROOT="$(mktemp -d)"
           uv run pytest -n logical
-        env: *django-env-vars
+        env:
+          # Turns on warehouse_integration_test.py against the starrocks service.
+          STARROCKS_HOST: localhost
 
   javascript-tests:
     runs-on: ubuntu-24.04
