@@ -13,7 +13,8 @@ const Card = styled.div(({ theme }) => ({
   justifyContent: "center",
   gap: "16px",
   marginTop: "40px",
-  padding: "24px",
+  // 24px in the design, which draws the 1px border inside the card
+  padding: "23px",
   backgroundColor: theme.custom.colors.white,
   border: `1px solid ${theme.custom.colors.lightGray2}`,
   borderRadius: "8px",
@@ -21,7 +22,7 @@ const Card = styled.div(({ theme }) => ({
     flexDirection: "column",
     alignItems: "flex-start",
     marginTop: "32px",
-    padding: "16px",
+    padding: "15px",
   },
 }))
 
@@ -32,6 +33,9 @@ const Text = styled.p(({ theme }) => ({
   a: {
     color: "inherit",
     textDecoration: "underline",
+    textDecorationSkipInk: "none",
+    textDecorationThickness: "from-font",
+    textUnderlinePosition: "from-font",
   },
 }))
 
