@@ -243,7 +243,7 @@ const VideoPlaylistCollectionPage: React.FC<
       )}
       {!isLoading && playlistType && (
         <VideoContainer>
-          <OcwLicense resource={playlist} />
+          <OcwLicense license={playlist?.video_playlist?.license} />
         </VideoContainer>
       )}
       {!isShortsPlaylist && (

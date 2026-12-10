@@ -523,35 +523,39 @@ describe("VideoPage", () => {
   })
 
   describe("Creative Commons license", () => {
-    const LICENSE_NAME =
-      "Attribution-NonCommercial-ShareAlike 4.0 International"
+    test("shows the series license", async () => {
+      const series = makeSeriesPlaylist()
+      const playlist = {
+        ...series,
+        video_playlist: {
+          ...series.video_playlist!,
+          license: "https://creativecommons.org/licenses/by-nc/4.0/",
+        },
+      }
+      const episode = makeVideo({ title: "Episode One" })
+      setupApis({ playlistId: playlist.id, videos: [episode], playlist })
 
-    test("shows the OCW license on an OCW series", async () => {
+      renderWithProviders(<VideoPage playlistId={playlist.id} />)
+
+      const link = await screen.findByRole("link", {
+        name: "Attribution-NonCommercial 4.0 International",
+      })
+      expect(link).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-nc/4.0/",
+      )
+    })
+
+    test("shows no license on a series without one", async () => {
       const playlist = makeSeriesPlaylist()
       const episode = makeVideo({ title: "Episode One" })
       setupApis({ playlistId: playlist.id, videos: [episode], playlist })
 
       renderWithProviders(<VideoPage playlistId={playlist.id} />)
 
-      const link = await screen.findByRole("link", { name: LICENSE_NAME })
-      expect(link).toHaveAttribute(
-        "href",
-        "https://creativecommons.org/licenses/by-nc-sa/4.0/",
-      )
-    })
-
-    test("shows no license on a playlist not from OCW", async () => {
-      const playlist = makePlaylist()
-      const video = makeVideo({ title: "Featured Talk" })
-      setupApis({ playlistId: playlist.id, videos: [video], playlist })
-
-      renderWithProviders(<VideoPage playlistId={playlist.id} />)
-
       await screen.findByRole("heading", { name: playlist.title })
-      await screen.findAllByText(video.title)
-      expect(
-        screen.queryByRole("link", { name: LICENSE_NAME }),
-      ).not.toBeInTheDocument()
+      await screen.findAllByText(episode.title)
+      expect(screen.queryByText(/is licensed under/)).not.toBeInTheDocument()
     })
   })
 })

@@ -34,6 +34,7 @@ const makeOvsVideo = (overrides: Partial<VideoResource> = {}): VideoResource =>
       streaming_url: "https://cdn.odl.mit.edu/video/stream.m3u8",
       duration: "300",
       cover_image_url: null,
+      license: null,
     },
     ...overrides,
   })
@@ -162,6 +163,7 @@ describe("ShareDialog", () => {
         streaming_url: "https://cdn.odl.mit.edu/video/stream.m3u8",
         duration: "300",
         cover_image_url: null,
+        license: null,
       },
     })
 
