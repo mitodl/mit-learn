@@ -17,9 +17,9 @@ import type { LearningResourceListCardProps } from "./LearningResourceListCard"
 import { BaseLearningResourceCard } from "../BaseLearningResourceCard/BaseLearningResourceCard"
 import type { ActionButtonInfo } from "../BaseLearningResourceCard/BaseLearningResourceCard"
 
-type LearningResourceListCardCondensedProps = LearningResourceListCardProps & {
-  draggable?: boolean
-}
+/** A draggable card does not forward clicks, so it takes no `onClick`. */
+type LearningResourceListCardCondensedProps = LearningResourceListCardProps &
+  ({ draggable?: false } | { draggable: true; onClick?: never })
 
 const LearningResourceListCardCondensed: React.FC<
   LearningResourceListCardCondensedProps

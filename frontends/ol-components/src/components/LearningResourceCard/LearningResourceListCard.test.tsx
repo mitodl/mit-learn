@@ -2,6 +2,7 @@ import React from "react"
 import { screen, within, fireEvent } from "@testing-library/react"
 import { LearningResourceListCard } from "./LearningResourceListCard"
 import type { LearningResourceListCardProps } from "./LearningResourceListCard"
+import { LearningResourceListCardCondensed } from "./LearningResourceListCardCondensed"
 import { DEFAULT_RESOURCE_IMG, getReadableResourceType } from "ol-utilities"
 import { ResourceTypeEnum, PlatformEnum, AvailabilityEnum } from "api"
 import { factories } from "api/test-utils"
@@ -454,3 +455,18 @@ describe("Learning Resource List Card", () => {
     screen.getByText("From TEST-101: Test Course Title")
   })
 })
+
+/**
+ * Compile-time guard, enforced by `yarn typecheck` rather than jest: a
+ * draggable card does not forward clicks, so its `onClick` would be
+ * pointer-only.
+ */
+const typeChecks = () => (
+  // @ts-expect-error -- onClick is not accepted with draggable
+  <LearningResourceListCardCondensed
+    onClick={jest.fn()}
+    draggable
+    resource={factories.learningResources.resource()}
+  />
+)
+void typeChecks

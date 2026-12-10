@@ -245,27 +245,38 @@ export const useClickChildLink = (
   )
 }
 
+/**
+ * `onClick` is accepted only with `forwardClicksToLink`, which routes the click
+ * to the card's own anchor, the element keyboard users activate. A bare
+ * `onClick` on the container would have no keyboard equivalent.
+ */
+type CardClickProps =
+  | {
+      /**
+       * Defaults to `false`. If `true`, clicking the whole card will click the
+       * child anchor with data-card-link="true".
+       *
+       * NOTES:
+       *  - By default, Card.Title has `data-card-link="true"`.
+       *  - If using Card.Content to customize, you must ensure the content includes
+       *  an anchor with data-card-link attribute. Its value is irrelevant.
+       *  - Clicks will NOT be forwarded if it is (or is a child of):
+       *    - an anchor or button element
+       *    - OR an element with data-card-action
+       */
+      forwardClicksToLink: true
+      onClick?: React.MouseEventHandler<HTMLElement>
+    }
+  | { forwardClicksToLink?: boolean; onClick?: never }
+
 type CardProps = {
   children: ReactNode[] | ReactNode
   className?: string
   size?: Size
-  /**
-   * Defaults to `false`. If `true`, clicking the whole card will click the
-   * child anchor with data-card-link="true".
-   *
-   * NOTES:
-   *  - By default, Card.Title has `data-card-link="true"`.
-   *  - If using Card.Content to customize, you must ensure the content includes
-   *  an anchor with data-card-link attribute. Its value is irrelevant.
-   *  - Clicks will NOT be forwarded if it is (or is a child of):
-   *    - an anchor or button element
-   *    - OR an element with data-card-action
-   */
-  forwardClicksToLink?: boolean
-  onClick?: React.MouseEventHandler<HTMLElement>
   as?: React.ElementType
   role?: AriaRole
-} & AriaAttributes
+} & AriaAttributes &
+  CardClickProps
 
 export type ImageProps = NextImageProps & {
   size?: Size
@@ -359,7 +370,7 @@ const Card: Card = ({
 
   if (content) {
     return (
-      // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- sound only while callers pair onClick with forwardClicksToLink, as BaseLearningResourceCard does: the click then forwards to the card's own anchor (useClickChildLink), which keyboard users activate directly. Unenforced -- see #3874
+      // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- CardClickProps admits onClick only with forwardClicksToLink, so the click forwards to the card's own anchor (useClickChildLink), which keyboard users activate directly
       <Container
         {...others}
         className={allClassNames}
@@ -373,7 +384,7 @@ const Card: Card = ({
   }
 
   return (
-    // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- see above; sound under the same forwardClicksToLink precondition (#3874), where the anchor inside the card is the keyboard affordance
+    // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- see above; CardClickProps makes the anchor inside the card the keyboard affordance
     <Container
       {...others}
       className={allClassNames}
@@ -422,4 +433,4 @@ Card.Footer = Footer
 Card.Actions = Actions
 
 export { Card }
-export type { CardProps }
+export type { CardProps, CardClickProps }

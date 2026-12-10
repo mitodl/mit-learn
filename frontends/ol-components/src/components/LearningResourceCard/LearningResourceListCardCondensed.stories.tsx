@@ -43,7 +43,7 @@ export default meta
 
 type Story = StoryObj<StoryProps>
 
-const priceArgs: Partial<Story["args"]> = {
+const priceArgs: Pick<StoryProps, "excerpt"> = {
   excerpt: ["certification", "free", "resource_prices"],
 }
 

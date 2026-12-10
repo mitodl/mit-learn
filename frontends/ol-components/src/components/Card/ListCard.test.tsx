@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react"
 import user from "@testing-library/user-event"
 import { ListCard } from "./ListCard"
+import { ListCardCondensed } from "./ListCardCondensed"
 import React from "react"
 import invariant from "tiny-invariant"
 import { renderWithTheme } from "../../test-utils"
@@ -133,3 +134,24 @@ describe("ListCard", () => {
     screen.getByText("Subtitle")
   })
 })
+
+/**
+ * Compile-time guard, enforced by `yarn typecheck` rather than jest: an
+ * `onClick` the card does not forward to its link would be pointer-only.
+ */
+const typeChecks = () => [
+  // @ts-expect-error -- onClick requires forwardClicksToLink
+  <ListCard key="list" onClick={jest.fn()}>
+    {null}
+  </ListCard>,
+  // @ts-expect-error -- a draggable card does not forward clicks
+  <ListCardCondensed
+    key="draggable"
+    forwardClicksToLink
+    draggable
+    onClick={jest.fn()}
+  >
+    {null}
+  </ListCardCondensed>,
+]
+void typeChecks

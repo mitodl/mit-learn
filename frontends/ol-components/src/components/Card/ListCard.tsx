@@ -9,7 +9,7 @@ import type { AriaRole, AriaAttributes } from "react"
 import styled from "@emotion/styled"
 import { theme } from "../ThemeProvider/ThemeProvider"
 import { BaseContainer, ImageProps, useClickChildLink, Linkable } from "./Card"
-import type { LinkTargetProps } from "./Card"
+import type { CardClickProps, LinkTargetProps } from "./Card"
 import { TruncateText } from "../TruncateText/TruncateText"
 import { ActionButton } from "@mitodl/smoot-design"
 import type { ActionButtonProps } from "@mitodl/smoot-design"
@@ -184,22 +184,9 @@ const ListCardActionButton = styled(ActionButton)<{ isMobile?: boolean }>(
 type CardProps = {
   children: ReactNode[] | ReactNode
   className?: string
-  /**
-   * Defaults to `false`. If `true`, clicking the whole card will click the
-   * child anchor with data-card-link.
-   *
-   * NOTES:
-   *  - By default, Card.Title has `data-card-link="true"`.
-   *  - If using Card.Content to customize, you must ensure the content includes
-   *  an anchor with data-card-link attribute. Its value is irrelevant.
-   *  - Clicks will NOT be forwarded if:
-   *    - The click target is a child of Card.Actions OR an element with
-   *    - The click target is a child of any element with data-card-actions attribute
-   */
-  forwardClicksToLink?: boolean
-  onClick?: React.MouseEventHandler<HTMLElement>
   as?: React.ElementType
-} & AriaAttributes
+} & AriaAttributes &
+  CardClickProps
 
 /**
  * Row-like card component with slots for image, info, title, footer, and actions:

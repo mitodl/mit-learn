@@ -1,5 +1,6 @@
 import React from "react"
 import { render, screen } from "@testing-library/react"
+import user from "@testing-library/user-event"
 import { BaseLearningResourceCard } from "./BaseLearningResourceCard"
 import { ThemeProvider } from "../ThemeProvider/ThemeProvider"
 
@@ -96,6 +97,26 @@ describe("BaseLearningResourceCard", () => {
       expect(screen.getByText("Condensed Course")).toBeInTheDocument()
       expect(screen.getByText("Course")).toBeInTheDocument()
     })
+
+    it.each([
+      { draggable: false, calls: 1 },
+      { draggable: true, calls: 0 },
+    ])(
+      "calls onClick on a condensed list card only when it forwards clicks (draggable: $draggable)",
+      async ({ draggable, calls }) => {
+        const onClick = jest.fn()
+        renderCard({
+          list: true,
+          condensed: true,
+          title: "Condensed Course",
+          draggable,
+          onClick,
+        })
+
+        await user.click(screen.getByRole("article"))
+        expect(onClick).toHaveBeenCalledTimes(calls)
+      },
+    )
 
     it("displays certificate with type name in list mode", () => {
       renderCard({

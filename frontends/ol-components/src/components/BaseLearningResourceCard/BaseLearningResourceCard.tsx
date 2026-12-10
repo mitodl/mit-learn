@@ -430,10 +430,10 @@ const BaseLearningResourceCard: React.FC<BaseLearningResourceCardProps> = ({
       <ListCardCondensed
         as="article"
         aria-label={ariaLabel}
-        forwardClicksToLink
         className={className}
-        onClick={onClick}
-        draggable={draggable}
+        {...(draggable
+          ? { draggable }
+          : { forwardClicksToLink: true as const, onClick })}
       >
         <ListCardCondensed.Info>
           <>
