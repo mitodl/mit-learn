@@ -77,16 +77,16 @@ const Content = () => <></>
  * A draggable card does not forward clicks to its link, so it takes no
  * `onClick`: the handler would be pointer-only.
  */
-type DraggableClickProps =
-  | (CardClickProps & { draggable?: false })
-  | { draggable: true; forwardClicksToLink?: boolean; onClick?: never }
+type DraggableCardProps =
+  { draggable?: false } | { draggable: true; onClick?: never }
 
 type CardProps = {
   children: ReactNode[] | ReactNode
   className?: string
   as?: React.ElementType
 } & AriaAttributes &
-  DraggableClickProps
+  CardClickProps &
+  DraggableCardProps
 
 /**
  * Condensed row-like card component with slots for info, title, footer, and actions:
@@ -171,3 +171,4 @@ ListCardCondensed.Actions = Actions
 ListCardCondensed.Action = ListCard.Action
 
 export { ListCardCondensed }
+export type { DraggableCardProps }

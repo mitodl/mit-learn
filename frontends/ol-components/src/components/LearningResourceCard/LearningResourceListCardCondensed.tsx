@@ -16,10 +16,10 @@ import {
 import type { LearningResourceListCardProps } from "./LearningResourceListCard"
 import { BaseLearningResourceCard } from "../BaseLearningResourceCard/BaseLearningResourceCard"
 import type { ActionButtonInfo } from "../BaseLearningResourceCard/BaseLearningResourceCard"
+import type { DraggableCardProps } from "../Card/ListCardCondensed"
 
-/** A draggable card does not forward clicks, so it takes no `onClick`. */
 type LearningResourceListCardCondensedProps = LearningResourceListCardProps &
-  ({ draggable?: false } | { draggable: true; onClick?: never })
+  DraggableCardProps
 
 const LearningResourceListCardCondensed: React.FC<
   LearningResourceListCardCondensedProps
@@ -99,7 +99,7 @@ const LearningResourceListCardCondensed: React.FC<
       condensed
       href={href}
       pushUrl={pushUrl}
-      onClick={onClick}
+      {...(draggable ? { draggable } : { onClick })}
       headingLevel={headingLevel}
       title={resource.title}
       resourceType={resource.resource_category}
@@ -113,7 +113,6 @@ const LearningResourceListCardCondensed: React.FC<
       lang={getResourceLanguage(resource)}
       ariaLabel={`${resource.resource_category}: ${resource.title}`}
       footerContent={footerContent}
-      draggable={draggable}
       editMenu={editMenu}
     />
   )

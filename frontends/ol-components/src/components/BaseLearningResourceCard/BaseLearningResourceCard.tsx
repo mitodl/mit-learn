@@ -8,6 +8,7 @@ import type { Size, LinkTargetProps } from "../Card/Card"
 import type { PushUrl } from "../LinkAdapter/LinkAdapter"
 import { ListCard } from "../Card/ListCard"
 import { ListCardCondensed } from "../Card/ListCardCondensed"
+import type { DraggableCardProps } from "../Card/ListCardCondensed"
 import { ActionButton } from "@mitodl/smoot-design"
 import type { ActionButtonProps } from "@mitodl/smoot-design"
 import { imgConfigs } from "../../constants/imgConfigs"
@@ -78,7 +79,7 @@ type ActionButtonInfo = {
   icon: React.ReactNode
 }
 
-interface BaseLearningResourceCardProps {
+type BaseLearningResourceCardProps = {
   isLoading?: boolean
   className?: string
   size?: Size
@@ -126,10 +127,9 @@ interface BaseLearningResourceCardProps {
   list?: boolean
   condensed?: boolean
   footerContent?: React.ReactNode
-  draggable?: boolean
   editMenu?: React.ReactNode | null
   parentCourseName?: string | null
-}
+} & DraggableCardProps
 
 const FILLED_PROPS = { variant: "primary" } as const
 const UNFILLED_PROPS = { color: "secondary", variant: "secondary" } as const
