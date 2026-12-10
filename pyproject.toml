@@ -127,7 +127,9 @@ dependencies = [
     "pymysql>=1.1.1,<2",
     "pydantic>=2.13.5,<3",
     "azure-identity>=1.25.3,<2",
-    "ol-llm>=0.0.14",
+    # pydantic-ai is the extra ol-llm's model calls (complete, run, build_model)
+    # need, azure-decision: models included.
+    "ol-llm[pydantic-ai]>=0.0.22",
 ]
 
 [dependency-groups]
