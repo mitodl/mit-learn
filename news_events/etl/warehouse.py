@@ -51,7 +51,9 @@ EVENTS_VIEW = "integrations__learn__event_feed_items"
 MEDIUM_FEED = "medium_mit_news"
 
 # Medium's feed lists its ten newest posts, so a day with a few new ones
-# replaces that share of them. The share limit alone would refuse that.
+# replaces that share of them. The share limit alone would refuse that. The
+# floor applies to every feed, so a feed with ten or fewer stored items is never
+# refused: a partial build of ol_events with 8 stored events and 1 row deletes 7.
 DELETE_FLOOR = 10
 
 # Each events feed's FeedSource url, as its transform sets it and the view
@@ -85,8 +87,7 @@ def transform_item(row: dict, feed_type: str) -> dict:
         detail = {
             "authors": warehouse_list(row["authors"]),
             "topics": warehouse_list(row["topics"]),
-            # Null for an undated post: load_feed_item logs and skips the item,
-            # as it does for the feed transforms
+            # Null for an undated post, which sync_feed drops before loading
             "publish_date": utc_timestamp_or_none(row["publish_date"]),
         }
     else:
@@ -179,7 +180,6 @@ def sync_feed(
     if not may_write(feed_name, feed_type):
         return 0
 
-    # The loader deletes an event whose start has passed right after loading it
     # A row with no date fails in load_feed_item after its FeedItem is written,
     # and the loader then prunes against what loaded, so drop it here, where
     # the delete limit sees it as missing. The loader would also delete an
