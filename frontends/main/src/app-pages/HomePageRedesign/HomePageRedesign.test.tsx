@@ -20,7 +20,7 @@ import HomePageFlagGate from "@/app-pages/HomePage/HomePageFlagGate"
 import HomePageRedesign from "./HomePageRedesign"
 import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePage/carousels"
 import type { FeaturedList } from "api"
-import { PATHWAY_LISTS_PARAMS, pathwayResourcesParams } from "./featuredLists"
+import { PATHWAY_LISTS_PARAMS, pathwayResourceIds } from "./featuredLists"
 
 jest.mock("@/common/useFeatureFlag")
 jest.mock("@/common/analytics/posthog", () => ({
@@ -138,8 +138,8 @@ const setupAPIs = ({
     previous: null,
     results: lists,
   })
-  const resourcesParams = pathwayResourcesParams(lists)
-  if (resourcesParams) {
+  const resourceIds = pathwayResourceIds(lists)
+  if (resourceIds.length) {
     // Mixed up: the cards keep their slots' order, not the response's.
     const results = [
       pathways.earn[1],
@@ -149,12 +149,15 @@ const setupAPIs = ({
       pathways.learn[0],
       pathways.explore[1],
     ]
-    setMockResponse.get(urls.learningResources.list(resourcesParams), {
-      count: results.length,
-      next: null,
-      previous: null,
-      results,
-    })
+    setMockResponse.get(
+      urls.learningResources.list({ resource_id: resourceIds }),
+      {
+        count: results.length,
+        next: null,
+        previous: null,
+        results,
+      },
+    )
   }
   return { news, events, pathways }
 }

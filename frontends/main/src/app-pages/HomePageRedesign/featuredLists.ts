@@ -1,8 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query"
-import type {
-  FeaturedList,
-  LearningResourcesApiLearningResourcesListRequest,
-} from "api"
+import type { FeaturedList } from "api"
 import { featuredListsQueries } from "api/hooks/featuredLists"
 import { learningResourceQueries } from "api/hooks/learningResources"
 
@@ -22,18 +19,15 @@ export const PATHWAY_SLUGS = {
 export const PATHWAY_LISTS_PARAMS = { slug: Object.values(PATHWAY_SLUGS) }
 
 /**
- * One request for every card's items: the first few of each slot's items,
- * sorted so the query (and its cache key) doesn't depend on slot order.
- * Null when no slot has items, so nothing is fetched.
+ * The ids behind every card's items, for one request: the first few of each
+ * slot's items, sorted so the query (and its cache key) doesn't depend on slot
+ * order. Empty when no slot has items, so nothing is fetched. At most three
+ * cards of ITEM_COUNT, which fits the list endpoint's default page of 10.
  */
-export const pathwayResourcesParams = (
-  lists: FeaturedList[],
-): LearningResourcesApiLearningResourcesListRequest | null => {
-  const ids = [
+export const pathwayResourceIds = (lists: FeaturedList[]): number[] =>
+  [
     ...new Set(lists.flatMap((list) => list.resource_ids.slice(0, ITEM_COUNT))),
   ].sort((a, b) => a - b)
-  return ids.length ? { resource_id: ids, limit: ids.length } : null
-}
 
 /**
  * Server prefetch of the cards' two queries, so they render with their items.
@@ -44,9 +38,12 @@ export const prefetchPathwayCards = async (queryClient: QueryClient) => {
     const lists = await queryClient.fetchQuery(
       featuredListsQueries.list(PATHWAY_LISTS_PARAMS),
     )
-    const params = pathwayResourcesParams(lists.results)
-    if (params) {
-      await queryClient.prefetchQuery(learningResourceQueries.list(params))
+    const ids = pathwayResourceIds(lists.results)
+    if (ids.length) {
+      // The query useLearningResourcesBulkList(ids) runs.
+      await queryClient.prefetchQuery(
+        learningResourceQueries.list({ resource_id: ids }),
+      )
     }
   } catch {
     // The cards fetch for themselves.

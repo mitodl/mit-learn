@@ -6,7 +6,7 @@ import { RiAwardLine, RiPlayFill } from "@remixicon/react"
 import { ResourceTypeEnum, type LearningResource } from "api"
 import {
   useLearningResourceDetailSetCache,
-  useLearningResourcesList,
+  useLearningResourcesBulkList,
 } from "api/hooks/learningResources"
 import { useFeaturedLists } from "api/hooks/featuredLists"
 import {
@@ -25,7 +25,7 @@ import {
   ITEM_COUNT,
   PATHWAY_LISTS_PARAMS,
   PATHWAY_SLUGS,
-  pathwayResourcesParams,
+  pathwayResourceIds,
 } from "./featuredLists"
 
 type Pathway = {
@@ -441,16 +441,13 @@ const PathwayCard: React.FC<{
  */
 const PathwayCards: React.FC = () => {
   const lists = useFeaturedLists(PATHWAY_LISTS_PARAMS)
-  const resourcesParams = lists.data
-    ? pathwayResourcesParams(lists.data.results)
-    : null
-  const resources = useLearningResourcesList(resourcesParams ?? {}, {
-    enabled: resourcesParams !== null,
-  })
+  const resources = useLearningResourcesBulkList(
+    lists.data ? pathwayResourceIds(lists.data.results) : [],
+  )
   const isLoading = lists.isLoading || resources.isLoading
 
   const byId = new Map(
-    resources.data?.results.map((resource) => [resource.id, resource]),
+    resources.data?.map((resource) => [resource.id, resource]),
   )
   const featured = (slug: string): LearningResource[] =>
     (

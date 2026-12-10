@@ -31,7 +31,9 @@ WORKDIR /src
 COPY package.json yarn.lock .yarnrc.yml ./
 COPY .yarn .yarn
 COPY frontends/package.json frontends/
-COPY frontends/api/package.json frontends/api/
+# Plus any unreleased API client tarball a branch depends on (see the README's
+# "Using an unreleased API client"); the glob may match nothing.
+COPY frontends/api/package.json frontends/api/*.tgz frontends/api/
 COPY frontends/main/package.json frontends/main/
 COPY frontends/ol-components/package.json frontends/ol-components/
 COPY frontends/ol-test-utilities/package.json frontends/ol-test-utilities/
