@@ -7,9 +7,12 @@ import {
   RequirementTreeBuilder,
 } from "api/mitxonline-test-utils"
 import { setMockResponse } from "api/test-utils"
+import { env } from "@/env"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import { reqTreeChildQueries } from "@/app-pages/ProductPages/useReqTreeChildren"
 import Page, { generateMetadata } from "./page"
+
+const siteName = env("NEXT_PUBLIC_SITE_NAME")
 
 jest.mock("@/app/getQueryClient", () => {
   const { makeBrowserQueryClient } = jest.requireActual("@/app/getQueryClient")
@@ -119,6 +122,6 @@ test("generateMetadata uses the program page's Wagtail SEO fields", async () => 
     pageProps(program.readable_id) as Parameters<typeof generateMetadata>[0],
   )
 
-  expect(meta.title).toBe("Data Science Course Online")
+  expect(meta.title).toBe(`Data Science Course Online | ${siteName}`)
   expect(meta.description).toBe("Earn an MIT credential.")
 })

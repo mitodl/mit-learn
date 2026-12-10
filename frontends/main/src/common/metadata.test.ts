@@ -85,15 +85,15 @@ describe("standardizeMetadata", () => {
 describe("wagtailPageMetadata", () => {
   const siteName = env("NEXT_PUBLIC_SITE_NAME")
 
-  test("uses the Title tag verbatim in every title field", () => {
+  test("uses the Title tag, with the site name, in every title field", () => {
     const meta = wagtailPageMetadata({
       meta: { seo_title: "Learn Python Online", search_description: "" },
       title: "Intro to CS",
     })
 
-    expect(meta.title).toBe("Learn Python Online")
-    expect(meta.openGraph?.title).toBe("Learn Python Online")
-    expect(meta.twitter?.title).toBe("Learn Python Online")
+    expect(meta.title).toBe(`Learn Python Online | ${siteName}`)
+    expect(meta.openGraph?.title).toBe(`Learn Python Online | ${siteName}`)
+    expect(meta.twitter?.title).toBe(`Learn Python Online | ${siteName}`)
   })
 
   test("uses the Meta description in every description field", () => {

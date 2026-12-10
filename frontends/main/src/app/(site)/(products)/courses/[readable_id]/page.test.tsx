@@ -1,6 +1,9 @@
 import { factories, urls } from "api/mitxonline-test-utils"
 import { setMockResponse } from "api/test-utils"
+import { env } from "@/env"
 import { generateMetadata } from "./page"
+
+const siteName = env("NEXT_PUBLIC_SITE_NAME")
 
 jest.mock("@/app/getQueryClient", () => {
   const { makeBrowserQueryClient } = jest.requireActual("@/app/getQueryClient")
@@ -34,6 +37,6 @@ test("generateMetadata uses the course page's Wagtail SEO fields", async () => {
     }),
   } as Parameters<typeof generateMetadata>[0])
 
-  expect(meta.title).toBe("Learn Python Online")
+  expect(meta.title).toBe(`Learn Python Online | ${siteName}`)
   expect(meta.description).toBe("Start coding with MIT.")
 })

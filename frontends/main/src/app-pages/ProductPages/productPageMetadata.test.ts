@@ -48,9 +48,9 @@ describe("productPageMetadata", () => {
 
     const meta = await productPageMetadata(setup(course.readable_id))
 
-    expect(meta.title).toBe("Learn Python Online")
-    expect(meta.openGraph?.title).toBe("Learn Python Online")
-    expect(meta.twitter?.title).toBe("Learn Python Online")
+    expect(meta.title).toBe(`Learn Python Online | ${siteName}`)
+    expect(meta.openGraph?.title).toBe(`Learn Python Online | ${siteName}`)
+    expect(meta.twitter?.title).toBe(`Learn Python Online | ${siteName}`)
     expect(meta.description).toBe("Start coding with MIT.")
   })
 
