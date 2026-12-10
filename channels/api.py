@@ -6,7 +6,7 @@ FEATURED_RESOURCES_CACHE_PREFIX = "featured_resources"
 
 
 def featured_page_urls(channel_urls):
-    """The channels' pages, plus the homepage, which shows the featured rows"""
+    """Return the channels' pages, plus the homepage, which shows the featured rows"""
     return [*channel_urls, "/"]
 
 

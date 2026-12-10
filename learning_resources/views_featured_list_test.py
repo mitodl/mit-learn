@@ -292,7 +292,8 @@ def test_admin_save_clears_featured_list_caches(
     rf, admin_user, mock_api_list_clear, django_capture_on_commit_callbacks, edited
 ):
     """Saving a slot's path, or an item of it, in the resource admin clears
-    the caches"""
+    the caches
+    """
     path, items = path_with_items()
     fill_slot("learn", path)
     resource = path if edited == "path" else items[0].child
