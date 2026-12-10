@@ -102,7 +102,7 @@ describe("BaseLearningResourceCard", () => {
       { draggable: false, calls: 1 },
       { draggable: true, calls: 0 },
     ])(
-      "calls onClick on a condensed list card only when it forwards clicks (draggable: $draggable)",
+      "calls onClick on a condensed list card only when it is not draggable (draggable: $draggable)",
       async ({ draggable, calls }) => {
         const onClick = jest.fn()
         renderCard({
