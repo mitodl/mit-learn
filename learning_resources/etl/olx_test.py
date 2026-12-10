@@ -1360,6 +1360,10 @@ def test_olx_archive_keeps_one_transcript_per_video(tmp_path, languages, kept):
         ("fr", ["ar", "en", "fr"], "fr"),
         # edX's spelling of the course language matches the transcript's
         ("zh_HANS", ["en", "zh-Hant", "zh-Hans"], "zh-Hans"),
+        # but a transcript in another script isn't in the course's language
+        ("zh_HANS", ["en", "zh-Hant"], "en"),
+        # and a course that names no script takes either
+        ("zh", ["en", "zh-Hant"], "zh-Hant"),
         # a regional transcript is in the course's language too
         ("es", ["en", "es-419"], "es-419"),
         # and the course's own region comes first

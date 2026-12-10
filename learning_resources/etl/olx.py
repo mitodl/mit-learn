@@ -50,6 +50,9 @@ LEGACY_TRANSCRIPT_RE = re.compile(
 # course's language when the video has one, otherwise English (see
 # _transcript_sort_key)
 ENGLISH = "en"
+# A BCP 47 script subtag is four letters (hans in zh-hans), a region two
+# letters or three digits
+SCRIPT_SUBTAG_LENGTH = 4
 
 # edX writes any character in an asset name but a letter, digit, ., - or % as
 # _, so a run of them, or of _, compares equal to one _. A run with anything
@@ -320,12 +323,32 @@ def _has_text(transcript: _Transcript) -> bool:
         return False
 
 
+def _script(language: str) -> str | None:
+    """Return a normalized code's script subtag (hans in zh-hans), if it has one"""
+    subtag = language.partition("-")[2].partition("-")[0]
+    return subtag if len(subtag) == SCRIPT_SUBTAG_LENGTH and subtag.isalpha() else None
+
+
+def _in_course_language(language: str, course_language: str) -> bool:
+    """
+    Whether a transcript is in the course's language (both normalized): the
+    same base language, in any region, unless both name a script and the
+    scripts differ (zh-hant isn't in a zh-hans course's language)
+    """
+    if not course_language:
+        return False
+    if language.partition("-")[0] != course_language.partition("-")[0]:
+        return False
+    script, course_script = _script(language), _script(course_language)
+    return script is None or course_script is None or script == course_script
+
+
 def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple:
     """
     Sort key of a video's transcripts; the lowest is the one ingested. A file
     extraction gets text from comes before one it doesn't (see _has_text).
-    Then the course's language (see _normalize_language; "" when the course
-    doesn't say), regional or not, comes first, because a translated course's
+    Then the course's language (see _in_course_language; course_language is ""
+    when the course doesn't say) comes first, because a translated course's
     pages are in that language and its transcript should match them. Then
     English, regional or not. Then a <transcript> file comes before a legacy
     .sjson, which edX leaves behind from before edx-val. Then the course's own
@@ -336,7 +359,7 @@ def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple
     language = transcript.language.partition("-")[0]
     return (
         not _has_text(transcript),
-        not course_language or language != course_language.partition("-")[0],
+        not _in_course_language(transcript.language, course_language),
         language != ENGLISH,
         transcript.is_legacy,
         transcript.language != course_language,
