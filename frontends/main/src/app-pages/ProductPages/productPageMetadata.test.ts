@@ -52,19 +52,30 @@ describe("productPageMetadata", () => {
     expect(meta.openGraph?.title).toBe(`Learn Python Online | ${siteName}`)
     expect(meta.twitter?.title).toBe(`Learn Python Online | ${siteName}`)
     expect(meta.description).toBe("Start coding with MIT.")
+    expect(meta.openGraph?.description).toBe("Start coding with MIT.")
+    expect(meta.twitter?.description).toBe("Start coding with MIT.")
   })
 
-  test("falls back to the product title when the Title tag is blank", async () => {
-    const course = mockCourse()
-    mockWagtailMeta(course.readable_id, {
-      seo_title: "",
-      search_description: "",
-    })
+  test.each([
+    ["empty", { seo_title: "", search_description: "" }],
+    ["blank", { seo_title: "  ", search_description: "\n" }],
+  ])(
+    "falls back to the product title and description when the SEO fields are %s",
+    async (_label, seoMeta) => {
+      const course = mockCourse(
+        factories.courses.course({
+          page: { description: "<p>Learn to code with MIT.</p>" },
+        }),
+      )
+      mockWagtailMeta(course.readable_id, seoMeta)
 
-    const meta = await productPageMetadata(setup(course.readable_id))
+      const meta = await productPageMetadata(setup(course.readable_id))
 
-    expect(meta.title).toBe(`${course.title} | ${siteName}`)
-  })
+      expect(meta.title).toBe(`${course.title} | ${siteName}`)
+      expect(meta.description).toBe("Learn to code with MIT.")
+      expect(meta.openGraph?.description).toBe("Learn to code with MIT.")
+    },
+  )
 
   test("falls back to the product title when there's no Wagtail page", async () => {
     const course = mockCourse()

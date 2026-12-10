@@ -3,9 +3,7 @@ import {
   safeGenerateMetadata,
   standardizeMetadata,
   getMetadataAsync,
-  wagtailPageMetadata,
 } from "./metadata"
-import { env } from "@/env"
 import { nextNavigationMocks } from "ol-test-utilities/mocks/nextNavigation"
 import { setMockResponse, urls, factories } from "api/test-utils"
 
@@ -79,48 +77,6 @@ describe("standardizeMetadata", () => {
     expect(meta.description).toBe("Daryl Morey & Jessica Gelman")
     expect(meta.openGraph?.description).toBe("Daryl Morey & Jessica Gelman")
     expect(meta.twitter?.description).toBe("Daryl Morey & Jessica Gelman")
-  })
-})
-
-describe("wagtailPageMetadata", () => {
-  const siteName = env("NEXT_PUBLIC_SITE_NAME")
-
-  test("uses the Title tag, with the site name, in every title field", () => {
-    const meta = wagtailPageMetadata({
-      meta: { seo_title: "Learn Python Online", search_description: "" },
-      title: "Intro to CS",
-    })
-
-    expect(meta.title).toBe(`Learn Python Online | ${siteName}`)
-    expect(meta.openGraph?.title).toBe(`Learn Python Online | ${siteName}`)
-    expect(meta.twitter?.title).toBe(`Learn Python Online | ${siteName}`)
-  })
-
-  test("uses the Meta description in every description field", () => {
-    const meta = wagtailPageMetadata({
-      meta: { seo_title: "", search_description: "Start coding with MIT." },
-      title: "Intro to CS",
-      description: "Fallback",
-    })
-
-    expect(meta.description).toBe("Start coding with MIT.")
-    expect(meta.openGraph?.description).toBe("Start coding with MIT.")
-    expect(meta.twitter?.description).toBe("Start coding with MIT.")
-  })
-
-  test.each([
-    ["blank", { seo_title: "  ", search_description: "\n" }],
-    ["missing", undefined],
-  ])("falls back when the SEO fields are %s", (_label, wagtailMeta) => {
-    const meta = wagtailPageMetadata({
-      meta: wagtailMeta,
-      title: "Intro to CS",
-      description: "Fallback",
-    })
-
-    expect(meta.title).toBe(`Intro to CS | ${siteName}`)
-    expect(meta.openGraph?.title).toBe(`Intro to CS | ${siteName}`)
-    expect(meta.description).toBe("Fallback")
   })
 })
 

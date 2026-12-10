@@ -161,32 +161,3 @@ export const standardizeMetadata = ({
     ...otherMeta,
   }
 }
-
-export type WagtailPageSeo = {
-  seo_title?: string | null
-  search_description?: string | null
-}
-
-/**
- * Standardized metadata for a page backed by a Wagtail page, using the SEO
- * fields editors set on its Promote tab.
- *
- * A non-blank "Title tag" (seo_title) replaces `title`, and a non-blank "Meta
- * description" (search_description) replaces `description`. Blank or missing
- * fields fall back to `title` and `description`. Either way the site name is
- * appended to the title, as on every other page.
- */
-export const wagtailPageMetadata = ({
-  meta,
-  title,
-  description,
-  ...otherMeta
-}: MetadataProps & { meta?: WagtailPageSeo | null }): Metadata => {
-  const seoTitle = meta?.seo_title?.trim()
-  const seoDescription = meta?.search_description?.trim()
-  return standardizeMetadata({
-    ...otherMeta,
-    title: seoTitle || title,
-    description: seoDescription || description,
-  })
-}
