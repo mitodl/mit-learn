@@ -17,6 +17,7 @@ import type { VideoPlayerHandle } from "@/page-components/VideoPlayer/VideoResou
 import { addExternalLinkTargets } from "@/common/utils"
 
 import VideoShareButton from "./VideoShareButton"
+import OcwLicense from "./OcwLicense"
 
 type VideoSeriesDetailPageProps = {
   videoId: number
@@ -217,6 +218,8 @@ const VideoSeriesDetailPage: React.FC<VideoSeriesDetailPageProps> = ({
               {videoTitleLabel}. Duration: {durationLabel}.
             </Styled.ScreenReaderOnly>
           )}
+
+          {!isLoading && <OcwLicense resource={video} />}
         </VideoContainer>
       </Styled.ContentArea>
     </Styled.PageWrapper>

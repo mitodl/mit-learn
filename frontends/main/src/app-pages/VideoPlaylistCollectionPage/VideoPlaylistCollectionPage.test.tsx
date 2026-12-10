@@ -521,4 +521,37 @@ describe("VideoPage", () => {
       )
     })
   })
+
+  describe("Creative Commons license", () => {
+    const LICENSE_NAME =
+      "Attribution-NonCommercial-ShareAlike 4.0 International"
+
+    test("shows the OCW license on an OCW series", async () => {
+      const playlist = makeSeriesPlaylist()
+      const episode = makeVideo({ title: "Episode One" })
+      setupApis({ playlistId: playlist.id, videos: [episode], playlist })
+
+      renderWithProviders(<VideoPage playlistId={playlist.id} />)
+
+      const link = await screen.findByRole("link", { name: LICENSE_NAME })
+      expect(link).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      )
+    })
+
+    test("shows no license on a playlist not from OCW", async () => {
+      const playlist = makePlaylist()
+      const video = makeVideo({ title: "Featured Talk" })
+      setupApis({ playlistId: playlist.id, videos: [video], playlist })
+
+      renderWithProviders(<VideoPage playlistId={playlist.id} />)
+
+      await screen.findByRole("heading", { name: playlist.title })
+      await screen.findAllByText(video.title)
+      expect(
+        screen.queryByRole("link", { name: LICENSE_NAME }),
+      ).not.toBeInTheDocument()
+    })
+  })
 })

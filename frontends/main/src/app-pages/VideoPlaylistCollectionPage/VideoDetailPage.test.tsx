@@ -341,4 +341,32 @@ describe("VideoDetailPage", () => {
 
     await screen.findByTestId("video-js-player")
   })
+
+  describe("Creative Commons license", () => {
+    const LICENSE_NAME =
+      "Attribution-NonCommercial-ShareAlike 4.0 International"
+
+    test("shows the OCW license for a video from OCW outside a playlist", async () => {
+      const video = makeVideo({
+        offered_by: { code: "ocw", name: "OCW", channel_url: null },
+      })
+      renderPage({ video })
+
+      const link = await screen.findByRole("link", { name: LICENSE_NAME })
+      expect(link).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      )
+    })
+
+    test("shows no license for a video not from OCW", async () => {
+      const video = makeVideo()
+      renderPage({ video })
+
+      await screen.findByRole("heading", { name: video.title })
+      expect(
+        screen.queryByRole("link", { name: LICENSE_NAME }),
+      ).not.toBeInTheDocument()
+    })
+  })
 })
