@@ -3186,7 +3186,9 @@ def test_load_playlist_create_videos_false(
     channel = VideoChannelFactory.create()
 
     if all_videos_exist:
-        video_resource = VideoFactory.create().learning_resource
+        video_resource = VideoFactory.create(
+            license="https://creativecommons.org/licenses/by-nc/4.0/"
+        ).learning_resource
         parent_course = LearningResourceFactory.create(
             is_course=True,
             published=True,
@@ -3234,6 +3236,10 @@ def test_load_playlist_create_videos_false(
         assert result.resources.count() == 1
         assert result.video_playlist.channel == channel
         assert result.video_playlist.parent_learning_resource == parent_course
+        assert (
+            result.video_playlist.license
+            == "https://creativecommons.org/licenses/by-nc/4.0/"
+        )
     else:
         assert result is None
         mock_update_index.assert_not_called()
@@ -3304,6 +3310,7 @@ def test_load_video_with_content_file(mocker):
         url="https://ocw.mit.edu/lecture1",
         description="OCW lecture description",
         youtube_id="yt_abc123",
+        license="https://creativecommons.org/licenses/by-nc/4.0/",
     )
 
     youtube_video_data = {
@@ -3336,6 +3343,8 @@ def test_load_video_with_content_file(mocker):
     assert list(result.topics.values_list("name", flat=True)) == ["Physics"]
     # Video model should be created
     assert result.video.duration == "PT30M"
+    # License should come from the content file
+    assert result.video.license == "https://creativecommons.org/licenses/by-nc/4.0/"
     # Content file should be linked
     content_file.refresh_from_db()
     assert content_file.direct_learning_resource == result

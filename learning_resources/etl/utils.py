@@ -9,7 +9,7 @@ import re
 import tarfile
 import uuid
 from collections import Counter
-from collections.abc import Generator, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -36,6 +36,7 @@ from pypdf import PdfReader
 from tika import parser as tika_parser
 
 from learning_resources.constants import (
+    CC_LICENSES_URL,
     CONTENT_TYPE_FILE,
     CONTENT_TYPE_PDF,
     CONTENT_TYPE_VIDEO,
@@ -1220,6 +1221,28 @@ def enough_youtube_matches(matched: int, total: int) -> bool:
         bool: whether at least OCW_PLAYLIST_VIDEO_THRESHOLD of them matched
     """
     return matched >= total * OCW_PLAYLIST_VIDEO_THRESHOLD
+
+
+def most_restrictive_license(license_urls: Iterable[str]) -> str:
+    """
+    Return the most restrictive of the given Creative Commons licenses, the way
+    OCW picks a course's license from its resources: one with every condition
+    (by, nc, sa) that any of them has.
+
+    Args:
+        license_urls (Iterable of str): Creative Commons license URLs
+
+    Returns:
+        str: the license URL, or "" if none was given
+    """
+    conditions = set()
+    for url in filter(None, license_urls):
+        slug = url.removeprefix(CC_LICENSES_URL).split("/")[0]
+        conditions.update(slug.split("-"))
+    if not conditions:
+        return ""
+    slug = "-".join(c for c in ("by", "nc", "sa") if c in conditions)
+    return f"{CC_LICENSES_URL}{slug}/4.0/"
 
 
 def most_common_topics(
