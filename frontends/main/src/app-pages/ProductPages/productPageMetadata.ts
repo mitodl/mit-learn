@@ -48,9 +48,8 @@ type ProductPageMetadataOptions<
  * required: none means a 404. The Wagtail page only supplies the SEO fields
  * from its Promote tab: a non-blank "Title tag" (seo_title) replaces the
  * product's title, and a non-blank "Meta description" (search_description)
- * replaces the product's description. A failed or empty lookup falls back to
- * the product's own title and description rather than costing the page its
- * metadata.
+ * replaces the product's description. With no Wagtail page, or blank SEO
+ * fields, the product's own title and description are used.
  */
 export const productPageMetadata = <
   TProductList extends ProductList,
@@ -71,10 +70,7 @@ export const productPageMetadata = <
 
     const [{ results: products }, wagtailPage] = await Promise.all([
       queryClient.fetchQuery(productsQuery),
-      queryClient
-        .fetchQuery(wagtailPagesQuery)
-        .then((pages) => pages.items[0])
-        .catch(() => undefined),
+      queryClient.fetchQuery(wagtailPagesQuery).then((pages) => pages.items[0]),
     ])
 
     if (products.length === 0) {

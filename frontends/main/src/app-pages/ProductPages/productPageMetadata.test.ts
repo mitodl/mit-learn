@@ -88,17 +88,6 @@ describe("productPageMetadata", () => {
     expect(meta.title).toBe(`${course.title} | ${siteName}`)
   })
 
-  test("falls back to the product title when the pages API fails", async () => {
-    const course = mockCourse()
-    setMockResponse.get(urls.pages.coursePages(course.readable_id), "error", {
-      code: 500,
-    })
-
-    const meta = await productPageMetadata(setup(course.readable_id))
-
-    expect(meta.title).toBe(`${course.title} | ${siteName}`)
-  })
-
   test("uses the product's feature image, or the default image", async () => {
     const withImage = mockCourse(
       factories.courses.course({
