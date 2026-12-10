@@ -14,7 +14,7 @@ describe("useFeaturedLists", () => {
       results: [
         {
           slug: "learn",
-          learning_path_id: 4,
+          resource_list_id: 4,
           title: "Featured",
           description: "",
           resource_ids: [7, 3],

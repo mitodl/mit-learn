@@ -36,13 +36,22 @@ const mockedUseFeatureFlag = jest.mocked(useFeatureFlag)
 
 const featuredList = (slug: string, resourceIds: number[]): FeaturedList => ({
   slug,
-  learning_path_id: resourceIds.length ? 100 : null,
-  title: resourceIds.length ? `Featured ${slug}` : null,
-  description: null,
+  resource_list_id: 100,
+  title: `Featured ${slug}`,
+  description: "",
   resource_ids: resourceIds,
 })
 
-const setupAPIs = ({ authenticated = false, emptySlots = false } = {}) => {
+/**
+ * "unfilled": no slot has a list, so the API leaves them all out.
+ * "empty": each slot's list has no published items.
+ */
+type SlotState = "filled" | "unfilled" | "empty"
+
+const setupAPIs = ({
+  authenticated = false,
+  slots = "filled" as SlotState,
+} = {}) => {
   setMockResponse.get(urls.userMe.get(), {
     is_authenticated: authenticated,
   })
@@ -113,13 +122,16 @@ const setupAPIs = ({ authenticated = false, emptySlots = false } = {}) => {
     extra: freeCourse(),
   }
   const ids = (resources: { id: number }[]) => resources.map((r) => r.id)
-  const lists = emptySlots
-    ? ["earn", "explore", "learn"].map((slug) => featuredList(slug, []))
-    : [
-        featuredList("earn", ids(pathways.earn)),
-        featuredList("explore", ids(pathways.explore)),
-        featuredList("learn", ids([...pathways.learn, pathways.extra])),
-      ]
+  const lists =
+    slots === "unfilled"
+      ? []
+      : slots === "empty"
+        ? ["earn", "explore", "learn"].map((slug) => featuredList(slug, []))
+        : [
+            featuredList("earn", ids(pathways.earn)),
+            featuredList("explore", ids(pathways.explore)),
+            featuredList("learn", ids([...pathways.learn, pathways.extra])),
+          ]
   setMockResponse.get(urls.featuredLists.list(PATHWAY_LISTS_PARAMS), {
     count: lists.length,
     next: null,
@@ -246,23 +258,26 @@ describe("HomePageRedesign", () => {
     ).not.toBeInTheDocument()
   })
 
-  test("with empty slots, the cards feature nothing and fetch no resources", async () => {
-    setupAPIs({ emptySlots: true })
-    renderWithProviders(<HomePageRedesign />)
-    const learn = screen.getByRole("region", { name: "Free MIT courses" })
-    expect(
-      within(learn).getByRole("link", { name: "Browse free courses" }),
-    ).toBeInTheDocument()
-    // Once the slots load, the skeletons go and nothing replaces them.
-    await waitFor(() =>
-      expect(within(learn).queryAllByRole("listitem")).toHaveLength(0),
-    )
-    expect(
-      makeRequest.mock.calls.some(([args]) =>
-        args.url.includes("/api/v1/learning_resources/?"),
-      ),
-    ).toBe(false)
-  })
+  test.each(["unfilled", "empty"] as const)(
+    "with %s slots, the cards feature nothing and fetch no resources",
+    async (slots) => {
+      setupAPIs({ slots })
+      renderWithProviders(<HomePageRedesign />)
+      const learn = screen.getByRole("region", { name: "Free MIT courses" })
+      expect(
+        within(learn).getByRole("link", { name: "Browse free courses" }),
+      ).toBeInTheDocument()
+      // Once the slots load, the skeletons go and nothing replaces them.
+      await waitFor(() =>
+        expect(within(learn).queryAllByRole("listitem")).toHaveLength(0),
+      )
+      expect(
+        makeRequest.mock.calls.some(([args]) =>
+          args.url.includes("/api/v1/learning_resources/?"),
+        ),
+      ).toBe(false)
+    },
+  )
 
   test("free items show Free and their license; paid ones their certificate", async () => {
     const { pathways } = setupAPIs()
