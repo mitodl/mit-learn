@@ -350,19 +350,20 @@ def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple
     Then the course's language (see _in_course_language; course_language is ""
     when the course doesn't say) comes first, because a translated course's
     pages are in that language and its transcript should match them. Then
-    English, regional or not. Then a <transcript> file comes before a legacy
-    .sjson, which edX leaves behind from before edx-val. Then the course's own
-    code (es-419 before es-es in an es-419 course). Ties go to the lower
-    language code (en before en-gb), then filename, so every load keeps the
-    same file.
+    English, regional or not. Then the course's own code (es-419 before es-es
+    in an es-419 course). Then a <transcript> file comes before a legacy
+    .sjson, which edX leaves behind from before edx-val. A legacy file is a
+    leftover only beside a <transcript> file in its own code, so the course's
+    code outranks it. Ties go to the lower language code (en before en-gb),
+    then filename, so every load keeps the same file.
     """
     language = transcript.language.partition("-")[0]
     return (
         not _has_text(transcript),
         not _in_course_language(transcript.language, course_language),
         language != ENGLISH,
-        transcript.is_legacy,
         transcript.language != course_language,
+        transcript.is_legacy,
         transcript.language,
         transcript.path.name,
     )

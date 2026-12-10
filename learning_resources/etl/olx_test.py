@@ -1495,25 +1495,44 @@ def test_olx_archive_reads_the_course_language_from_an_inline_course(
     assert _ingested_static_files(olx) == ["vid-fr.srt"]
 
 
-def test_olx_archive_ranks_a_transcript_file_before_a_legacy_one_in_the_course_code(
-    tmp_path,
+@pytest.mark.parametrize(
+    ("course_language", "transcript", "legacy_name", "kept"),
+    [
+        # a legacy .sjson in the course's code comes before a <transcript> file
+        # in another region, because no <transcript> file replaces it
+        (
+            "es-419",
+            "es-ES",
+            "es_419_subs_AbC123.srt.sjson",
+            "es_419_subs_AbC123.srt.sjson",
+        ),
+        # and before one in another script, which isn't the course's language
+        (
+            "zh_HANS",
+            "zh-Hant",
+            "zh_HANS_subs_AbC123.srt.sjson",
+            "zh_HANS_subs_AbC123.srt.sjson",
+        ),
+        # a <transcript> file in the same code replaces the legacy one
+        ("es-419", "es-419", "es_419_subs_AbC123.srt.sjson", "vid-es-419.srt"),
+    ],
+)
+def test_olx_archive_ranks_the_course_code_before_a_transcript_file(
+    tmp_path, course_language, transcript, legacy_name, kept
 ):
-    """
-    Within the course's language, a <transcript> file in another region comes
-    before a legacy .sjson in the course's own code
-    """
+    """Within the course's language, its own code outranks a <transcript> file"""
     olx = _video_olx(
         tmp_path,
-        [("es-ES", "vid-es-ES.srt")],
+        [(transcript, f"vid-{transcript}.srt")],
         video_attrs='sub="AbC123"',
-        **{"es_419_subs_AbC123.srt.sjson": SJSON},
+        **{legacy_name: SJSON},
     )
     _write_olx(
         olx,
         "course/run.xml",
-        '<course language="es-419"><chapter url_name="ch"/></course>',
+        f'<course language="{course_language}"><chapter url_name="ch"/></course>',
     )
-    assert _ingested_static_files(olx) == ["vid-es-ES.srt"]
+    assert _ingested_static_files(olx) == [kept]
 
 
 def test_olx_archive_excludes_a_videos_other_languages(tmp_path):
