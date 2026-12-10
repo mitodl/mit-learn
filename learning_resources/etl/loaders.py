@@ -48,7 +48,11 @@ from learning_resources.etl.practice_problems import (
     ParsedDocument,
     parse_structured_problems,
 )
-from learning_resources.etl.utils import enough_youtube_matches, most_common_topics
+from learning_resources.etl.utils import (
+    enough_youtube_matches,
+    most_common_topics,
+    most_restrictive_license,
+)
 from learning_resources.etl.warehouse_guards import MAX_UNPUBLISH_SHARE
 from learning_resources.models import (
     ContentFile,
@@ -1922,7 +1926,7 @@ def load_video_with_content_file(
 
     video_data = youtube_video_data.copy()
     readable_id = video_data.pop("readable_id")
-    video_fields = video_data.pop("video", {})
+    video_fields = {**video_data.pop("video", {}), "license": content_file.license}
     image_data = video_data.pop("image", None)
     video_data["resource_category"] = LearningResourceType.video.value
     video_data.pop("youtube_id", None)
@@ -2302,6 +2306,11 @@ def load_playlist(
 
             video_playlist_data["parent_learning_resource_id"] = (
                 next(iter(parent_ids)) if len(parent_ids) == 1 else None
+            )
+            video_playlist_data["license"] = most_restrictive_license(
+                Video.objects.filter(learning_resource__in=video_resources).values_list(
+                    "license", flat=True
+                )
             )
 
             for parent in LearningResource.objects.filter(id__in=parent_ids):
