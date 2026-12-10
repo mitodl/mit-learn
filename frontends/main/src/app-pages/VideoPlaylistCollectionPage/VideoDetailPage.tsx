@@ -5,6 +5,7 @@ import { Skeleton, SkipLink } from "ol-components"
 import VideoContainer from "./VideoContainer"
 import VideoShareButton from "./VideoShareButton"
 import MoreFromPlaylist from "./MoreFromPlaylist"
+import OcwLicense from "./OcwLicense"
 import { useQuery } from "@tanstack/react-query"
 import {
   useLearningResourcesDetail,
@@ -298,6 +299,8 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
               {topicNamesLabel}.
             </Styled.ScreenReaderOnly>
           )}
+
+          {!isLoading && <OcwLicense resource={video} />}
 
           {playlistId && (
             <section id="more-from-playlist" tabIndex={-1}>
