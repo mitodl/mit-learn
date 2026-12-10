@@ -400,8 +400,8 @@ def text_from_sjson_content(content: str):
         content (str): The sjson content
 
     Returns:
-        str: The content as a string without timestamps. if parse error
-             is encountered, returns None
+        str: The content as a string without timestamps. if the content
+             isn't an sjson transcript, returns None
     """
     try:
         return sjson_text(content)

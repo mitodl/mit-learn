@@ -39,8 +39,8 @@ NON_CONTENT_OLX_FILES = (
 
 # A legacy transcript is named for its video's id rather than for anything the
 # course text contains, so the id is the only link back to the block using it.
-# Its language prefix is missing for English, and its region can be a script or
-# a number (zh_HANS, es_419).
+# Its language prefix is missing for English, and the part after the language
+# can be a script or a numeric region (zh_HANS, es_419).
 VIDEO_ID_ATTRIBUTES = ("sub", "youtube", "youtube_id_1_0")
 LEGACY_TRANSCRIPT_RE = re.compile(
     r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z0-9]{2,4})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
