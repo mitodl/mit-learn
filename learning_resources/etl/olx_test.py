@@ -1364,6 +1364,8 @@ def test_olx_archive_keeps_one_transcript_per_video(tmp_path, languages, kept):
         ("es", ["en", "es-419"], "es-419"),
         # and the course's own region comes first
         ("es-419", ["es-ES", "en", "es-419"], "es-419"),
+        # even when another region's code sorts before it
+        ("es-ES", ["es-419", "es-ES", "en"], "es-ES"),
         # without a transcript in the course's language, English is kept
         ("de", ["fr", "en", "ar"], "en"),
         # an English course chooses as before
@@ -1471,6 +1473,43 @@ def test_olx_archive_reads_the_course_language_from_its_policy(tmp_path):
     excluded = OlxArchive(olx).excluded_keys(run)
     assert get_edx_module_id("static/vid-en.srt", run) in excluded
     assert get_edx_module_id("static/vid-fr.srt", run) not in excluded
+
+
+# course.xml names a run whose course/<run>.xml isn't in the export, or no run
+@pytest.mark.parametrize("url_name", ['url_name="run"', ""])
+def test_olx_archive_reads_the_course_language_from_an_inline_course(
+    tmp_path, url_name
+):
+    """An inline export's course.xml carries the language when no run file does"""
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("fr", "vid-fr.srt")])
+    (olx / "course" / "run.xml").unlink()
+    _write_olx(
+        olx,
+        "course.xml",
+        f'<course {url_name} language="fr"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == ["vid-fr.srt"]
+
+
+def test_olx_archive_ranks_a_transcript_file_before_a_legacy_one_in_the_course_code(
+    tmp_path,
+):
+    """
+    Within the course's language, a <transcript> file in another region comes
+    before a legacy .sjson in the course's own code
+    """
+    olx = _video_olx(
+        tmp_path,
+        [("es-ES", "vid-es-ES.srt")],
+        video_attrs='sub="AbC123"',
+        **{"es_419_subs_AbC123.srt.sjson": SJSON},
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="es-419"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == ["vid-es-ES.srt"]
 
 
 def test_olx_archive_excludes_a_videos_other_languages(tmp_path):
