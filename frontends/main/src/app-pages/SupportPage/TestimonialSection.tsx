@@ -1,8 +1,8 @@
-import React from "react"
+import React, { useState } from "react"
 import Image from "next/image"
 import { Skeleton, styled } from "ol-components"
-import { ButtonLink } from "@mitodl/smoot-design"
-import { RiArrowRightLine, RiExternalLinkLine } from "@remixicon/react"
+import { ActionButton } from "@mitodl/smoot-design"
+import { RiArrowLeftLine, RiArrowRightLine } from "@remixicon/react"
 import { useQuery } from "@tanstack/react-query"
 import { testimonialsQueries } from "api/hooks/testimonials"
 import type { Attestation } from "api/v0"
@@ -11,6 +11,9 @@ import { env } from "@/env"
 import { Section, SectionInner, SectionTitle } from "./SectionLayout"
 import { FREESIA_STORY_URL } from "./links"
 import { FEATURED_TESTIMONIAL_PARAMS } from "./queryParams"
+
+/** The design's avatar row fits six beside the arrows. */
+export const MAX_TESTIMONIALS = 6
 
 type TestimonialExtras = {
   location: string
@@ -43,15 +46,10 @@ export const TESTIMONIAL_EXTRAS: Record<string, TestimonialExtras> = {
 const mediaUrl = (url: string) =>
   new URL(url, env("NEXT_PUBLIC_MITOL_API_BASE_URL")).toString()
 
-/**
- * The impact reports section below continues this gray band, so the band
- * ends in a divider, spaced like its padding, instead of its own padding.
- * With no testimonial the section and its divider go together. On phones
- * the sections are separate, with no divider.
- */
 const Band = styled(Section)(({ theme }) => ({
-  [theme.breakpoints.up("sm")]: {
-    paddingBottom: 0,
+  [theme.breakpoints.up("md")]: {
+    paddingTop: "64px",
+    paddingBottom: "64px",
   },
 }))
 
@@ -59,31 +57,12 @@ const Inner = styled(SectionInner)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   gap: "40px",
-  paddingBottom: "64px",
-  borderBottom: `1px solid ${theme.custom.colors.silverGray}`,
-  [theme.breakpoints.down("md")]: {
-    paddingBottom: "40px",
-  },
   [theme.breakpoints.down("sm")]: {
     gap: "24px",
-    paddingBottom: 0,
-    borderBottom: "none",
   },
 }))
 
 const Header = styled.div(({ theme }) => ({
-  display: "flex",
-  alignItems: "flex-start",
-  gap: "8px",
-  [theme.breakpoints.down("sm")]: {
-    flexDirection: "column",
-    alignItems: "stretch",
-    gap: "16px",
-  },
-}))
-
-const HeaderText = styled.div(({ theme }) => ({
-  flex: 1,
   display: "flex",
   flexDirection: "column",
   gap: "8px",
@@ -91,49 +70,70 @@ const HeaderText = styled.div(({ theme }) => ({
 }))
 
 const Description = styled.p(({ theme }) => ({
-  ...theme.typography.body1Loose,
+  ...theme.typography.body1,
+  fontSize: theme.typography.pxToRem(18),
+  lineHeight: theme.typography.pxToRem(26),
   margin: 0,
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.body1Loose,
+  },
 }))
 
-const Card = styled.div(({ theme }) => ({
+const Content = styled.div(({ theme }) => ({
   display: "flex",
-  gap: "40px",
-  padding: "32px",
-  backgroundColor: theme.custom.colors.white,
+  alignItems: "center",
+  gap: "56px",
   [theme.breakpoints.down("md")]: {
     flexDirection: "column",
-    gap: "24px",
-    padding: "16px",
+    alignItems: "stretch",
+    gap: "32px",
   },
 }))
 
-/** 702×439 in the design. */
-const Photo = styled.div(({ theme }) => ({
-  position: "relative",
-  flex: "702 1 0",
+/** 520×640 at the design width: the photo, with the share prompt below it. */
+const Left = styled.div(({ theme }) => ({
+  flex: "0 1 520px",
   minWidth: 0,
-  aspectRatio: "702 / 439",
-  img: {
-    objectFit: "cover",
-  },
+  display: "flex",
+  flexDirection: "column",
+  gap: "24px",
   [theme.breakpoints.down("md")]: {
     flex: "none",
   },
 }))
 
-const Details = styled.div({
-  flex: "470 1 0",
+const Photo = styled.div(({ theme }) => ({
+  position: "relative",
+  aspectRatio: "520 / 590",
+  borderRadius: "4px",
+  overflow: "hidden",
+  img: {
+    objectFit: "cover",
+  },
+  [theme.breakpoints.down("md")]: {
+    aspectRatio: "4 / 3",
+  },
+}))
+
+const Right = styled.div({
+  flex: "1 1 0",
   minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  gap: "48px",
+})
+
+const Story = styled.div({
   display: "flex",
   flexDirection: "column",
   gap: "24px",
 })
 
-const Story = styled.div({
-  flex: 1,
+const QuoteBlock = styled.figure({
   display: "flex",
   flexDirection: "column",
-  gap: "12px",
+  gap: "16px",
+  margin: 0,
 })
 
 const Quote = styled.blockquote(({ theme }) => ({
@@ -144,170 +144,270 @@ const Quote = styled.blockquote(({ theme }) => ({
     ...theme.typography.h5,
     fontSize: theme.typography.pxToRem(20),
     lineHeight: theme.typography.pxToRem(28),
-    // 16px to the attribution, against the story's 12px gap.
-    marginBottom: "4px",
   },
 }))
 
-const Attribution = styled.p(({ theme }) => ({
-  ...theme.typography.body1,
-  color: theme.custom.colors.silverGrayDark,
-  margin: 0,
-  strong: {
-    fontWeight: theme.typography.fontWeightBold,
-    color: theme.custom.colors.darkGray2,
-  },
-  [theme.breakpoints.down("sm")]: {
-    ...theme.typography.body2,
-  },
+const Attribution = styled.figcaption(({ theme }) => ({
+  ...theme.typography.subtitle1,
+  lineHeight: theme.typography.pxToRem(26),
+  color: theme.custom.colors.darkGray2,
 }))
 
 const Summary = styled.p(({ theme }) => ({
-  ...theme.typography.body1,
-  lineHeight: theme.typography.pxToRem(24),
-  color: theme.custom.colors.silverGrayDark,
+  ...theme.typography.body1Loose,
+  color: theme.custom.colors.darkGray2,
   margin: 0,
   [theme.breakpoints.down("sm")]: {
-    ...theme.typography.body2,
+    ...theme.typography.body2Loose,
   },
 }))
 
 const TextLink = styled.a(({ theme }) => ({
-  ...theme.typography.body1,
-  fontWeight: theme.typography.fontWeightBold,
+  ...theme.typography.subtitle2,
   display: "inline-flex",
   alignItems: "center",
   gap: "8px",
-  color: theme.custom.colors.red,
+  color: theme.custom.colors.mitRed,
   svg: {
-    width: "20px",
-    height: "20px",
+    width: "18px",
+    height: "18px",
   },
   "&:hover": {
     textDecoration: "underline",
   },
-  [theme.breakpoints.down("sm")]: {
-    ...theme.typography.body2,
-    fontWeight: theme.typography.fontWeightBold,
-    gap: "4px",
-  },
 }))
 
 const Prompt = styled.p(({ theme }) => ({
-  ...theme.typography.body1,
+  ...theme.typography.body1Loose,
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
-  gap: "8px",
+  columnGap: "12px",
   color: theme.custom.colors.darkGray2,
   margin: 0,
+}))
+
+const Picker = styled.div({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "16px",
+})
+
+/**
+ * 64px portraits; the selected one is ringed in red with 12px of space
+ * inside the ring, the rest have 8px, so they stay centred in the row.
+ */
+const AvatarButton = styled.button(({ theme }) => ({
+  display: "flex",
+  padding: "8px",
+  border: "none",
+  borderRadius: "50%",
+  background: "none",
+  cursor: "pointer",
+  "&[aria-pressed='true']": {
+    padding: "10px",
+    border: `2px solid ${theme.custom.colors.red}`,
+    cursor: "default",
+  },
+  "&:focus-visible": {
+    outline: `2px solid ${theme.custom.colors.darkGray2}`,
+    outlineOffset: "2px",
+  },
   [theme.breakpoints.down("sm")]: {
-    ...theme.typography.body2,
-    columnGap: "16px",
+    padding: "4px",
+    "&[aria-pressed='true']": {
+      padding: "6px",
+    },
   },
 }))
 
-/** Roughly the loaded card's height, so the page doesn't jump. */
-const CardSkeleton = styled(Skeleton)(({ theme }) => ({
-  height: "503px",
+const Avatar = styled.span(({ theme }) => ({
+  ...theme.typography.h5,
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "64px",
+  height: "64px",
+  borderRadius: "50%",
+  overflow: "hidden",
+  backgroundColor: theme.custom.colors.lightGray2,
+  color: theme.custom.colors.darkGray2,
+  img: {
+    objectFit: "cover",
+  },
   [theme.breakpoints.down("sm")]: {
-    height: "600px",
+    width: "48px",
+    height: "48px",
+  },
+}))
+
+const Arrows = styled.div({
+  display: "flex",
+  gap: "12px",
+  padding: "8px",
+})
+
+/** Roughly the loaded content's height, so the page doesn't jump. */
+const ContentSkeleton = styled(Skeleton)(({ theme }) => ({
+  height: "640px",
+  [theme.breakpoints.down("sm")]: {
+    height: "800px",
   },
 }))
 
 const newTab = { target: "_blank", rel: "noopener noreferrer" }
 
-const TestimonialCard: React.FC<{
-  attestation: Attestation
-  shareStoryUrl?: string
-}> = ({ attestation, shareStoryUrl }) => {
-  const extras = TESTIMONIAL_EXTRAS[attestation.attestant_name]
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+
+const TestimonialAvatar: React.FC<{ attestation: Attestation }> = ({
+  attestation,
+}) => {
+  const src = attestation.avatar_medium ?? attestation.avatar
   return (
-    <Card>
-      {attestation.cover ? (
-        <Photo>
-          <Image
-            src={mediaUrl(attestation.cover)}
-            alt={extras?.imageAlt ?? ""}
-            fill
-            sizes="(max-width: 900px) 100vw, 702px"
-          />
-        </Photo>
+    <Avatar>
+      {src ? (
+        <Image src={mediaUrl(src)} alt="" fill sizes="64px" />
+      ) : (
+        initials(attestation.attestant_name)
+      )}
+    </Avatar>
+  )
+}
+
+const TestimonialContent: React.FC<{
+  attestations: Attestation[]
+  shareStoryUrl?: string
+}> = ({ attestations, shareStoryUrl }) => {
+  const [selected, setSelected] = useState(0)
+  const attestation = attestations[selected]
+  const extras = TESTIMONIAL_EXTRAS[attestation.attestant_name]
+  const count = attestations.length
+  const step = (by: number) => setSelected((i) => (i + by + count) % count)
+
+  const hasLeft = Boolean(attestation.cover || shareStoryUrl)
+
+  return (
+    <Content>
+      {hasLeft ? (
+        <Left>
+          {attestation.cover ? (
+            <Photo>
+              <Image
+                src={mediaUrl(attestation.cover)}
+                alt={extras?.imageAlt ?? ""}
+                fill
+                sizes="(max-width: 900px) 100vw, 520px"
+              />
+            </Photo>
+          ) : null}
+          {shareStoryUrl ? (
+            <Prompt>
+              Has MIT helped you learn?
+              <TextLink href={shareStoryUrl} {...newTab}>
+                Share your story
+                <RiArrowRightLine aria-hidden />
+              </TextLink>
+            </Prompt>
+          ) : null}
+        </Left>
       ) : null}
-      <Details>
-        <Story>
-          <Quote>“{attestation.quote}”</Quote>
-          <Attribution>
-            <strong>{attestation.attestant_name}</strong>
-            {extras ? ` · ${extras.location}` : null}
-          </Attribution>
-          {extras ? <Summary>{extras.summary}</Summary> : null}
+      <Right>
+        <Story aria-live="polite">
+          <QuoteBlock>
+            <Quote>“{attestation.quote}”</Quote>
+            <Attribution>
+              {attestation.attestant_name}
+              {extras ? ` · ${extras.location}` : null}
+            </Attribution>
+          </QuoteBlock>
+          {extras ? (
+            <>
+              <Summary>{extras.summary}</Summary>
+              <div>
+                <TextLink href={extras.storyUrl} {...newTab}>
+                  {extras.storyLabel}
+                  <RiArrowRightLine aria-hidden />
+                </TextLink>
+              </div>
+            </>
+          ) : null}
         </Story>
-        {extras ? (
-          <div>
-            <TextLink href={extras.storyUrl} {...newTab}>
-              {extras.storyLabel}
-              <RiExternalLinkLine aria-hidden />
-            </TextLink>
-          </div>
+        {count > 1 ? (
+          <Picker role="group" aria-label="More stories">
+            {attestations.map((item, i) => (
+              <AvatarButton
+                key={item.id}
+                type="button"
+                aria-pressed={i === selected}
+                aria-label={`Show ${item.attestant_name}’s story`}
+                onClick={() => setSelected(i)}
+              >
+                <TestimonialAvatar attestation={item} />
+              </AvatarButton>
+            ))}
+            <Arrows>
+              <ActionButton
+                variant="text"
+                size="medium"
+                aria-label="Show previous story"
+                onClick={() => step(-1)}
+              >
+                <RiArrowLeftLine aria-hidden />
+              </ActionButton>
+              <ActionButton
+                variant="primary"
+                size="medium"
+                aria-label="Show next story"
+                onClick={() => step(1)}
+              >
+                <RiArrowRightLine aria-hidden />
+              </ActionButton>
+            </Arrows>
+          </Picker>
         ) : null}
-        {shareStoryUrl ? (
-          <Prompt>
-            Has MIT helped you learn?
-            <TextLink href={shareStoryUrl} {...newTab}>
-              Share your story
-              <RiArrowRightLine aria-hidden />
-            </TextLink>
-          </Prompt>
-        ) : null}
-      </Details>
-    </Card>
+      </Right>
+    </Content>
   )
 }
 
 const TestimonialSection: React.FC = () => {
   const shareStoryUrl = getSupportShareStoryUrl()
   // The route prefetches this on the server, so the page normally renders
-  // with the testimonial (or without the section) and the placeholder below
+  // with the testimonials (or without the section) and the placeholder below
   // only shows if that prefetch failed.
   const { data, isLoading } = useQuery(
     testimonialsQueries.list(FEATURED_TESTIMONIAL_PARAMS),
   )
-  const attestation = data?.results[0]
+  const attestations = data?.results.slice(0, MAX_TESTIMONIALS) ?? []
 
   // Nothing to feature: leave the section out rather than show an empty card.
-  if (!isLoading && !attestation) return null
+  if (!isLoading && attestations.length === 0) return null
 
   return (
     <Band shade="gray">
       <Inner>
         <Header>
-          <HeaderText>
-            <SectionTitle>The impact of open education</SectionTitle>
-            <Description>
-              See how access to MIT learning experiences is making a difference
-              in people's lives and careers.
-            </Description>
-          </HeaderText>
-          {shareStoryUrl ? (
-            <ButtonLink
-              variant="primary"
-              size="medium"
-              href={shareStoryUrl}
-              endIcon={<RiArrowRightLine aria-hidden />}
-              {...newTab}
-            >
-              Share your story
-            </ButtonLink>
-          ) : null}
+          <SectionTitle>The impact of open education</SectionTitle>
+          <Description>
+            See how access to MIT learning experiences is making a difference in
+            people's lives and careers.
+          </Description>
         </Header>
-        {attestation ? (
-          <TestimonialCard
-            attestation={attestation}
+        {attestations.length ? (
+          <TestimonialContent
+            attestations={attestations}
             shareStoryUrl={shareStoryUrl}
           />
         ) : (
-          <CardSkeleton
+          <ContentSkeleton
             variant="rectangular"
             aria-busy="true"
             data-testid="testimonial-skeleton"
