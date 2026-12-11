@@ -10,7 +10,10 @@ import {
   Typography,
 } from "ol-components"
 import Link from "next/link"
-import type { ImageConfig, LearningResourceCardProps } from "ol-components"
+import type {
+  ImageConfig,
+  LearningResourceListCardCondensedProps,
+} from "ol-components"
 import {
   DEFAULT_RESOURCE_IMG,
   resourceContentFilesImageSrc,
@@ -380,8 +383,8 @@ const CallToActionSection = ({
   shareUrl?: string
   inUserList?: boolean
   inLearningPath?: boolean
-  onAddToLearningPathClick?: LearningResourceCardProps["onAddToLearningPathClick"]
-  onAddToUserListClick?: LearningResourceCardProps["onAddToUserListClick"]
+  onAddToLearningPathClick?: LearningResourceListCardCondensedProps["onAddToLearningPathClick"]
+  onAddToUserListClick?: LearningResourceListCardCondensedProps["onAddToUserListClick"]
 }) => {
   const [shareExpanded, setShareExpanded] = useState(false)
   const [copyText, setCopyText] = useState("Copy Link")

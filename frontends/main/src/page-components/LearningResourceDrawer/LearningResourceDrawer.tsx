@@ -2,7 +2,7 @@ import React, { Suspense, useEffect, useId, useMemo } from "react"
 import { RoutedDrawer, imgConfigs } from "ol-components"
 import { LearningResourceExpanded } from "../LearningResourceExpanded/LearningResourceExpanded"
 import type {
-  LearningResourceCardProps,
+  LearningResourceListCardCondensedProps,
   RoutedDrawerProps,
 } from "ol-components"
 import { useLearningResourcesDetail } from "api/hooks/learningResources"
@@ -76,7 +76,7 @@ const DrawerContent: React.FC<{
   const { data: inUserList } = useIsUserListMember(resourceId)
   const carouselResultsLimit = 12
 
-  const handleAddToLearningPathClick: LearningResourceCardProps["onAddToLearningPathClick"] =
+  const handleAddToLearningPathClick: LearningResourceListCardCondensedProps["onAddToLearningPathClick"] =
     useMemo(() => {
       if (user?.is_learning_path_editor) {
         return (event, resourceId: number) => {
@@ -85,7 +85,7 @@ const DrawerContent: React.FC<{
       }
       return null
     }, [user])
-  const handleAddToUserListClick: LearningResourceCardProps["onAddToUserListClick"] =
+  const handleAddToUserListClick: LearningResourceListCardCondensedProps["onAddToUserListClick"] =
     useMemo(() => {
       return (event, resourceId: number) => {
         if (!user?.is_authenticated) {

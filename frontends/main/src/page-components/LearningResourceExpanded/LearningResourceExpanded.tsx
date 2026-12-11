@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import styled from "@emotion/styled"
-import type { ImageConfig, LearningResourceCardProps } from "ol-components"
+import type {
+  ImageConfig,
+  LearningResourceListCardCondensedProps,
+} from "ol-components"
 import { ResourceTypeEnum } from "api"
 import type { LearningResource } from "api"
 import { useToggle } from "ol-utilities"
@@ -113,8 +116,8 @@ type LearningResourceExpandedProps = {
   bottomCarousels?: React.ReactNode[]
   inLearningPath?: boolean
   inUserList?: boolean
-  onAddToLearningPathClick?: LearningResourceCardProps["onAddToLearningPathClick"]
-  onAddToUserListClick?: LearningResourceCardProps["onAddToUserListClick"]
+  onAddToLearningPathClick?: LearningResourceListCardCondensedProps["onAddToLearningPathClick"]
+  onAddToUserListClick?: LearningResourceListCardCondensedProps["onAddToUserListClick"]
   closeDrawer?: () => void
   /** Ask TIM from a product page: chat only, close exits the drawer. */
   syllabusOnlyMode?: boolean
