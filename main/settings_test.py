@@ -430,8 +430,8 @@ class TestSettings(TestCase):
             assert entry["kwargs"] == {"full_refresh": True}
 
     def test_media_warehouse_sync_beat_entries_follow_starrocks_config(self):
-        """The youtube and podcast warehouse syncs are scheduled only when
-        StarRocks is configured, as full refreshes.
+        """The warehouse syncs are scheduled only when StarRocks is
+        configured, as full refreshes.
         """
         names = {
             "warehouse-sync-podcasts-every-1-days": (
@@ -466,6 +466,18 @@ class TestSettings(TestCase):
             ),
             "warehouse-sync-canvas-content-files-every-1-days": (
                 "learning_resources.tasks.SyncCanvasContentFilesTask"
+            ),
+            "warehouse-sync-medium-mit-news-every-1-days": (
+                "news_events.tasks.SyncMediumMITNewsTask"
+            ),
+            "warehouse-sync-mitpe-news-every-1-days": (
+                "news_events.tasks.SyncMITPENewsTask"
+            ),
+            "warehouse-sync-ol-events-every-1-days": (
+                "news_events.tasks.SyncOLEventsTask"
+            ),
+            "warehouse-sync-mitpe-events-every-1-days": (
+                "news_events.tasks.SyncMITPEEventsTask"
             ),
         }
         with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
