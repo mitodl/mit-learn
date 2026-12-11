@@ -1,5 +1,5 @@
 import React from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import Chip from "@mui/material/Chip"
 import type { ChipProps } from "@mui/material/Chip"
 import Stack from "@mui/material/Stack"

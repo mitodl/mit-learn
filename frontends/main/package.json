@@ -88,7 +88,7 @@
   "devDependencies": {
     "@faker-js/faker": "^10.5.0",
     "@happy-dom/jest-environment": "^20.14.6",
-    "@storybook/nextjs": "^11.0.2",
+    "@storybook/nextjs-vite": "^11.0.2",
     "@testing-library/jest-dom": "^6.4.8",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.5.2",
@@ -110,6 +110,7 @@
     "ol-test-utilities": "0.0.0",
     "storybook": "^11.0.2",
     "ts-jest": "^29.2.4",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vite": "^8.4.1"
   }
 }

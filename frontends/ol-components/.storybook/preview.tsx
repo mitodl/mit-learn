@@ -1,5 +1,5 @@
 import React from "react"
-import { Preview } from "@storybook/nextjs"
+import { Preview } from "@storybook/nextjs-vite"
 import { ThemeProvider } from "@mitodl/smoot-design"
 import { MITLearnGlobalStyles } from "ol-components"
 

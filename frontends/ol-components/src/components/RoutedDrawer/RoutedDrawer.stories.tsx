@@ -1,5 +1,5 @@
 import React from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { RoutedDrawer } from "./RoutedDrawer"
 import styled from "@emotion/styled"
 import { theme } from "../ThemeProvider/ThemeProvider"

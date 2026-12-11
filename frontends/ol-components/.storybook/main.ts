@@ -1,15 +1,8 @@
-import { resolve } from "path"
-import * as dotenv from "dotenv"
-import type { StorybookConfig } from "@storybook/nextjs"
 import { fileURLToPath } from "node:url"
-import { dirname } from "path"
-import { createRequire } from "module"
+import { mergeConfig } from "vite"
+import type { StorybookConfig } from "@storybook/nextjs-vite"
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-const require = createRequire(import.meta.url)
-
-dotenv.config({ path: resolve(__dirname, "../../../.env") })
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url))
 
 const config: StorybookConfig = {
   stories: [
@@ -25,47 +18,23 @@ const config: StorybookConfig = {
   addons: ["@storybook/addon-links", "@storybook/addon-docs"],
 
   framework: {
-    name: "@storybook/nextjs",
+    name: "@storybook/nextjs-vite",
     options: {},
   },
 
-  docs: {},
-
-  webpackFinal: async (config: any) => {
-    const webpack = require("webpack")
-    config.plugins.push(
-      new webpack.DefinePlugin({
-        APP_SETTINGS: JSON.stringify({
-          PUBLIC_URL: process.env.PUBLIC_URL,
-        }),
-      }),
-    )
-
-    /* Fix for this error:
-       Module not found: Error: Can't resolve 'react-dom/test-utils' in './node_modules/@testing-library/react/dist/@testing-library'
-
-       Described here: https://github.com/vercel/next.js/issues/55620
-
-       react-dom/test-utils is deprecated and replaced with @testing-library/react and @storybook/nextjs introduces an incompatibility.
-       The fix is to use @storybook/test in place of @testing-library/react, which provides the same API.
-       The issue is that we are using factories from api/test-utils, which imports ol-test-utilities, which imports @testing-library/react, which itself requires react-dom/test-utils,
-       We should not use @storybook packages in ol-test-utilities or anywhere outside of ol-components as they are not related
-       so below we are aliasing @testing-library/react.
-     */
-    config.resolve = {
-      ...config.resolve,
-      alias: {
-        ...config.resolve?.alias,
-        "@testing-library/react": "@storybook/test",
+  viteFinal: (config) =>
+    mergeConfig(config, {
+      server: {
+        fs: {
+          // Vite serves files only from the nearest workspace root, which is
+          // frontends/ (it declares its own workspaces), but Yarn installs
+          // node_modules at the repo root. Without this, Storybook's module
+          // mocker runtime 404s on every story in dev.
+          allow: [repoRoot],
+        },
       },
-    }
+    }),
 
-    return config
-  },
-
-  typescript: {
-    reactDocgen: "react-docgen-typescript",
-  },
   storySorts: [
     ({ id: a }, { id: b }) => {
       if (a.slice(0, 3) === "old" && b.slice(0, 3) !== "old") {
