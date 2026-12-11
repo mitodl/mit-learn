@@ -12489,6 +12489,7 @@ __metadata:
     "@remixicon/react": "npm:^4.9.0"
     "@sentry/nextjs": "npm:10.75.2"
     "@sentry/opentelemetry": "npm:10.75.2"
+    "@storybook/addon-docs": "npm:^11.0.2"
     "@storybook/nextjs-vite": "npm:^11.0.2"
     "@tanstack/react-query": "npm:^5.66.0"
     "@testing-library/jest-dom": "npm:^6.4.8"
