@@ -55,14 +55,14 @@ def test_name_and_type_are_locked_once_the_channel_exists(admin_user):
 def mock_views_clear(mocker):
     """Mock the Redis view-cache clear, in both modules that call it"""
     mock = mocker.patch("channels.admin.clear_views_cache")
-    mocker.patch("channels.api.clear_views_cache", new=mock)
+    mocker.patch("main.utils.clear_views_cache", new=mock)
     return mock
 
 
 @pytest.fixture
 def mock_purge(mocker):
     """Mock the Fastly surrogate-key purge"""
-    return mocker.patch("channels.api.call_fastly_purge_surrogate_keys")
+    return mocker.patch("main.utils.call_fastly_purge_surrogate_keys")
 
 
 def cleared_prefixes(mock_views_clear):

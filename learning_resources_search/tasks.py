@@ -1074,7 +1074,7 @@ def start_recreate_index(job_id):
     retry_backoff=True,
     rate_limit=settings.CELERY_SEARCH_RATE_LIMIT,
 )
-def finish_update_index(results):  # noqa: ARG001
+def finish_update_index(results=None):  # noqa: ARG001
     """
     Clear cached views after update index tasks complete.
     """

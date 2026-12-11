@@ -1101,6 +1101,40 @@ class LearningPath(LearningResourceDetailModel):
         ).count()
 
 
+class FeaturedList(TimestampedModel):
+    """
+    A named slot on a page that shows a learning path's items, such as the
+    home page's Learn card. The frontend asks for slots by slug, so editors
+    choose what a slot shows by pointing it at a different path.
+    """
+
+    slug = models.SlugField(unique=True)
+    learning_path = models.ForeignKey(
+        LearningResource,
+        # No path: the slot's section hides.
+        null=True,
+        blank=True,
+        # A featured path can't be deleted from under its page; editors take
+        # it out of its slot first.
+        on_delete=models.PROTECT,
+        related_name="featured_lists",
+        limit_choices_to={
+            "resource_type": LearningResourceType.learning_path.name,
+        },
+    )
+    description = models.TextField(
+        blank=True,
+        default="",
+        help_text="For editors: where this list shows up.",
+    )
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return self.slug
+
+
 class LearningResourceRelationshipQuerySet(TimestampedModelQuerySet):
     """QuerySet for LearningResourceRelationship"""
 

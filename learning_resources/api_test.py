@@ -5,6 +5,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 
 from learning_resources.api import (
+    clear_featured_list_caches,
     sync_website_content_to_learning_resource,
     unpublish_website_content_learning_resource,
     website_content_readable_id,
@@ -287,3 +288,14 @@ def test_the_unique_index_does_not_catch_lookalike_ids():
     LearningResource.objects.create(title="two", **shared)
 
     assert LearningResource.objects.filter(readable_id="websiteXcontent:1").count() == 2
+
+
+def test_clear_featured_list_caches(mocker):
+    """Clears the endpoint's Redis prefix and purges the pages that show a list"""
+    mock_clear = mocker.patch(
+        "learning_resources.api.clear_views_caches_and_purge_pages"
+    )
+
+    clear_featured_list_caches()
+
+    mock_clear.assert_called_once_with(["featured_lists"], ["/"])
