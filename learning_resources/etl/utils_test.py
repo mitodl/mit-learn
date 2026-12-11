@@ -647,6 +647,14 @@ def test_text_from_sjson_content():
 
 
 @pytest.mark.parametrize(
+    "content", ["x", "[]", '{"text": [1]}', '{"text": null}', '{"text": "hi"}']
+)
+def test_text_from_sjson_content_not_a_transcript(content):
+    """JSON that isn't an sjson transcript returns None, like unparseable content"""
+    assert utils.text_from_sjson_content(content) is None
+
+
+@pytest.mark.parametrize(
     ("hour", "expected"), [("3", 3), (2, 2), ("", None), ("one", None)]
 )
 def test_parse_string_to_int(hour, expected):

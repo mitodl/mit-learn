@@ -54,7 +54,7 @@ dependencies = [
     "isodate>=0.7.2,<0.8",
     "jedi>=0.19.0,<0.20",
     "langchain>=1.3.9,<1.4",
-    "litellm==1.100.4",
+    "litellm==1.103.11",
     "llama-index>=0.14.0,<0.15",
     "llama-index-llms-openai>=0.7.10,<0.8",
     "lxml>=6.0.0,<7",
@@ -127,7 +127,9 @@ dependencies = [
     "pymysql>=1.1.1,<2",
     "pydantic>=2.13.5,<3",
     "azure-identity>=1.25.3,<2",
-    "ol-llm>=0.0.14",
+    # pydantic-ai is the extra ol-llm's model calls (complete, run, build_model)
+    # need, azure-decision: models included.
+    "ol-llm[pydantic-ai]>=0.0.22",
 ]
 
 [dependency-groups]
@@ -145,7 +147,7 @@ dev = [
     "pytest>=9.0.3,<10",
     "pytest-cov>=7.0.0,<8",
     "pytest-django>=4.5.2,<5",
-    "pytest-env>=1.0.0,<2",
+    "pytest-env>=1.8.6,<2",
     "pytest-mock>=3.10.0,<4",
     "pytest-repeat>=0.9.4",
     "responses>=0.25.0,<0.26",
@@ -189,6 +191,47 @@ module-root = ""
 [build-system]
 requires = ["uv_build>=0.10.0,<0.11.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+addopts = "--cov . --cov-report term --cov-report html --cov-report xml --ds=main.settings --reuse-db --color=yes"
+norecursedirs = ["node_modules", ".git", ".tox", "static", "templates", ".*", "CVS", "_darcs", "{arch}", "*.egg"]
+markers = [
+  "betamax: test requires betamax",
+  "skip_nplusone_check: test requires skipping n+1 query checks",
+]
+
+[tool.pytest_env]
+CELERY_TASK_ALWAYS_EAGER = "True"
+DEBUG = "False"
+OCW_WEBHOOK_KEY = "fake_key"
+OPENSEARCH_INDEX = "testindex"
+MITOL_COOKIE_DOMAIN = "localhost"
+MITOL_COOKIE_NAME = "cookie_monster"
+UNSUBSCRIBE_SECRET_KEY = "fake_unsubscribe_secret"
+WEBHOOK_SECRET = "fake_webhook_secret"
+MITOL_ENVIRONMENT = "pytest"
+MITOL_FEATURES_DEFAULT = "False"
+MITOL_SECURE_SSL_REDIRECT = "False"
+MITOL_USE_S3 = "False"
+SENTRY_DSN = ""
+TIKA_CLIENT_ONLY = "True"
+LITELLM_CUSTOM_PROVIDER = "openai"
+POSTHOG_PERSONAL_API_KEY = "fake_key"  # pragma: allowlist secret
+POSTHOG_PROJECT_API_KEY = "fake_key"  # pragma: allowlist secret
+POSTHOG_PROJECT_ID = "1234"
+MAILGUN_KEY = "fake_mailgun_key"
+MAILGUN_SENDER_DOMAIN = "other.fake.site"
+MITOL_APP_BASE_URL = "http://localhost:8062/"
+# The entries above override the caller's environment. skip_if_set leaves a
+# value the caller already set, so whatever runs the suite (CI, docker
+# compose, a test pod) can point these at its own services.
+DATABASE_URL = { value = "postgres://postgres:postgres@localhost:5432/postgres", skip_if_set = true }  # pragma: allowlist secret
+MITOL_DB_DISABLE_SSL = { value = "True", skip_if_set = true }
+OPENSEARCH_URL = { value = "localhost:9200", skip_if_set = true }
+REDIS_URL = { value = "redis://localhost:6379/4", skip_if_set = true }
+CELERY_BROKER_URL = { value = "redis://localhost:6379/4", skip_if_set = true }
+CELERY_RESULT_BACKEND = { value = "redis://localhost:6379/4", skip_if_set = true }
+STARROCKS_USER = { value = "root", skip_if_set = true }
 
 [tool.ruff]
 target-version = "py311"

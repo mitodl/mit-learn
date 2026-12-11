@@ -15,6 +15,8 @@ import datetime
 import logging
 import os
 import platform
+from importlib.util import find_spec
+from pathlib import Path
 from urllib.parse import urljoin
 
 import dj_database_url
@@ -36,7 +38,7 @@ from main.settings_course_etl import *  # noqa: F403
 from main.settings_pluggy import *  # noqa: F403
 from openapi.settings_spectacular import open_spectacular_settings
 
-VERSION = "0.89.3"
+VERSION = "0.89.4"
 
 log = logging.getLogger()
 
@@ -973,6 +975,12 @@ WEBDRIVER_WAIT_SECONDS = get_int(name="WEBDRIVER_WAIT_SECONDS", default=10)
 LITELLM_TOKEN_ENCODING_NAME = get_string(
     name="LITELLM_TOKEN_ENCODING_NAME", default=None
 )
+# litellm 1.103+ no longer points tiktoken at its bundled encodings on import,
+# and tiktoken downloads them on first use otherwise. Found without importing it.
+os.environ.setdefault(
+    "TIKTOKEN_CACHE_DIR",
+    str(Path(find_spec("litellm").origin).parent / "litellm_core_utils" / "tokenizers"),
+)
 LITELLM_CUSTOM_PROVIDER = get_string(name="LITELLM_CUSTOM_PROVIDER", default="openai")
 LITELLM_API_BASE = get_string(name="LITELLM_API_BASE", default=None)
 
@@ -986,6 +994,11 @@ OPENAI_API_KEY = get_string(
 # deployment name). It authenticates with an Entra ID token, never an API key.
 AZURE_OPENAI_ENDPOINT = get_string(name="AZURE_OPENAI_ENDPOINT", default="")
 AZURE_OPENAI_API_VERSION = get_string(name="AZURE_OPENAI_API_VERSION", default="")
+# The Azure Foundry account that serves ol-llm's azure-decision: models. Set by
+# ol-infrastructure; authenticates with the same Entra token provider as Azure OpenAI.
+OL_LLM_AZURE_DECISION_ENDPOINT = get_string(
+    name="OL_LLM_AZURE_DECISION_ENDPOINT", default=""
+)
 
 # Hedged embedding requests: if the first request for a search query has not
 # come back within EMBEDDING_HEDGE_DELAY_SECONDS, send backup requests and use

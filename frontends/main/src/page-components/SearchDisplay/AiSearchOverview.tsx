@@ -1,7 +1,7 @@
 import { env } from "@/env"
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import ReactMarkdown from "react-markdown"
-import { styled, keyframes, Drawer, Typography } from "ol-components"
+import { styled, keyframes, Drawer, Skeleton, Typography } from "ol-components"
 import { Button, ActionButton, VisuallyHidden } from "@mitodl/smoot-design"
 import {
   AiChatDisplay,
@@ -74,22 +74,21 @@ const getOverviewRequestOpts = (
   }
 }
 
-const Container = styled.section<{ hasShowMore?: boolean }>(
-  ({ theme, hasShowMore }) => ({
-    position: "relative",
-    backgroundColor: theme.custom.colors.lightGray1,
-    border: `1px solid ${theme.custom.colors.lightGray2}`,
-    borderRadius: "8px",
-    padding: "16px 24px",
-    marginBottom: "16px",
-    // Extra room for the "Show more" button overlapping the bottom edge.
-    paddingBottom: hasShowMore ? "24px" : "16px",
-    [theme.breakpoints.down("md")]: {
-      paddingLeft: "16px",
-      paddingRight: "16px",
-    },
-  }),
-)
+const Container = styled.section(({ theme }) => ({
+  position: "relative",
+  backgroundColor: theme.custom.colors.lightGray1,
+  border: `1px solid ${theme.custom.colors.lightGray2}`,
+  borderRadius: "8px",
+  padding: "16px 24px",
+  marginBottom: "16px",
+  // Extra room for the "Show more" button overlapping the bottom edge. The
+  // loading state keeps it too, so the box is the same height in both.
+  paddingBottom: "24px",
+  [theme.breakpoints.down("md")]: {
+    paddingLeft: "16px",
+    paddingRight: "16px",
+  },
+}))
 
 const Header = styled.div(({ theme }) => ({
   display: "flex",
@@ -137,15 +136,22 @@ const Spinner = styled.span(({ theme }) => ({
   },
 }))
 
-const Content = styled.div<{ collapsed: boolean }>(({ theme, collapsed }) => ({
-  ...theme.typography.body2,
-  color: theme.custom.colors.darkGray2,
+/**
+ * The summary's box, shared by the summary and its loading placeholder so the
+ * results below don't move when the summary arrives. A fixed height, not a
+ * max: a short summary must not shrink it either.
+ */
+const bodyBox = {
   marginTop: "8px",
+  height: `${COLLAPSED_HEIGHT}px`,
   overflow: "hidden",
-  maxHeight: collapsed ? `${COLLAPSED_HEIGHT}px` : "none",
-  maskImage: collapsed
-    ? "linear-gradient(to bottom, black 50%, transparent 100%)"
-    : "none",
+} as const
+
+const Content = styled.div(({ theme }) => ({
+  ...theme.typography.body2,
+  ...bodyBox,
+  color: theme.custom.colors.darkGray2,
+  maskImage: "linear-gradient(to bottom, black 50%, transparent 100%)",
   "p, ul, ol": {
     margin: "0 0 16px",
   },
@@ -182,6 +188,8 @@ const Content = styled.div<{ collapsed: boolean }>(({ theme, collapsed }) => ({
     },
   },
 }))
+
+const ContentPlaceholder = styled.div(bodyBox)
 
 const ShowMoreButton = styled(Button)(({ theme }) => ({
   position: "absolute",
@@ -317,6 +325,12 @@ const Overview: React.FC<{ query: string; onDismissed?: () => void }> = ({
             AI Overview:<span>Reviewing your request…</span>
           </HeaderLabel>
         </Header>
+        <ContentPlaceholder aria-hidden>
+          <Skeleton variant="text" />
+          <Skeleton variant="text" />
+          <Skeleton variant="text" />
+          <Skeleton variant="text" width="60%" />
+        </ContentPlaceholder>
       </Container>
     )
   }
@@ -329,7 +343,7 @@ const Overview: React.FC<{ query: string; onDismissed?: () => void }> = ({
         {dismissed ? "AI Overview dismissed" : ""}
       </VisuallyHidden>
       {!dismissed && (
-        <Container hasShowMore>
+        <Container>
           <Header>
             <RiSparkling2Line aria-hidden />
             <HeaderLabel component="h2">AI Overview</HeaderLabel>
@@ -345,7 +359,7 @@ const Overview: React.FC<{ query: string; onDismissed?: () => void }> = ({
           >
             <RiCloseLine />
           </DismissButton>
-          <Content collapsed>
+          <Content>
             <ReactMarkdown skipHtml>{response}</ReactMarkdown>
           </Content>
           <ShowMoreButton

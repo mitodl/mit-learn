@@ -13,6 +13,7 @@ from django.db import transaction
 from django.db.models import F, Max, Prefetch, Q
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from isodate import parse_duration
+from mitol.common.serializers import BaseSerializer
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -2249,3 +2250,36 @@ class CredentialMetadataSerializer(serializers.Serializer):
             " Absent when every configured field was generated."
         ),
     )
+
+
+class FeaturedListSerializer(BaseSerializer):
+    """
+    A featured list: the resource list behind it, and the ids of the list's
+    published resources, in the list's order.
+    """
+
+    # Expects only slots with a learning path, and the path's published items
+    # prefetched into `featured_items` (see FeaturedListViewSet). The path
+    # itself may be unpublished: staff keep these paths out of the learning
+    # paths API that way.
+    required_prefetches: list[str] = ["learning_path"]
+    resource_list_id = serializers.SerializerMethodField()
+    title = serializers.SerializerMethodField()
+    description = serializers.SerializerMethodField()
+    resource_ids = serializers.SerializerMethodField()
+
+    def get_resource_list_id(self, instance) -> int:
+        return instance.learning_path_id
+
+    def get_title(self, instance) -> str:
+        return instance.learning_path.title
+
+    def get_description(self, instance) -> str:
+        return instance.learning_path.description or ""
+
+    def get_resource_ids(self, instance) -> list[int]:
+        return [item.child_id for item in instance.learning_path.featured_items]
+
+    class Meta:
+        model = models.FeaturedList
+        fields = ["slug", "resource_list_id", "title", "description", "resource_ids"]
