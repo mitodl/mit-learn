@@ -31,12 +31,15 @@ export const BreadcrumbBar = styled.div(({ theme }) => ({
   },
 }))
 
-export const ContentArea = styled.div(({ theme }) => ({
-  padding: "56px 0 80px",
-  [theme.breakpoints.down("sm")]: {
-    padding: "32px 0 80px",
-  },
-}))
+export const ContentArea = styled.div<{ $short?: boolean }>(
+  ({ theme, $short }) => ({
+    padding: "56px 0 80px",
+    [theme.breakpoints.down("sm")]: {
+      // A short's page ends 40px below "View all".
+      padding: $short ? "32px 0 40px" : "32px 0 80px",
+    },
+  }),
+)
 
 export const CategoryLabel = styled(Link, {
   shouldForwardProp: (prop) => prop !== "$short",
@@ -58,17 +61,21 @@ export const CategoryLabel = styled(Link, {
 
 // ── Title / meta row ──
 
-export const VideoShareSection = styled("div")({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  flexWrap: "wrap",
-  gap: "8px",
-  marginBottom: "24px",
-  [theme.breakpoints.down("sm")]: {
-    marginBottom: "16px",
-  },
-})
+export const VideoShareSection = styled("div")<{ $short?: boolean }>(
+  ({ $short }) => ({
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "8px",
+    marginBottom: "24px",
+    [theme.breakpoints.down("sm")]: $short
+      ? // A short's metadata, then 24px to the full-width Share button and
+        // 24px on to the player.
+        { rowGap: "24px", marginTop: "8px", marginBottom: "24px" }
+      : { marginBottom: "16px" },
+  }),
+)
 
 export const MetaRow = styled.div({
   ...theme.typography.body2,
@@ -116,13 +123,15 @@ export const DescriptionText = styled(Typography, {
       lineHeight: "28px",
       marginBottom: "24px",
     },
-    // Beside a short's player: 16px medium, spaced by its column.
+    // Beside a short's player: 16px medium, spaced by its column. 14px on
+    // phones.
     ...($short && {
       ...theme.typography.subtitle1,
       lineHeight: "24px",
       margin: 0,
       [theme.breakpoints.down("sm")]: {
-        lineHeight: "24px",
+        ...theme.typography.body2,
+        lineHeight: "22px",
         margin: 0,
       },
     }),
@@ -189,6 +198,9 @@ export const ShortAbout = styled.div(({ theme }) => ({
   [theme.breakpoints.down("md")]: {
     padding: 0,
   },
+  [theme.breakpoints.down("sm")]: {
+    gap: "12px",
+  },
 }))
 
 /** "About this video", followed by a rule to the column's edge. */
@@ -228,17 +240,31 @@ export const MoreFromTitle = styled(Typography)<
 }))
 
 /**
- * A shorts playlist's "More from" label: 56px below the short, 24px above
- * the cards.
+ * On phones, a shorts playlist's "More from" starts 32px below the
+ * description, under a rule across the whole screen. Inside the section, so
+ * the rule only shows when there are cards under it.
+ */
+export const ShortsMoreFrom = styled.div(({ theme }) => ({
+  [theme.breakpoints.down("sm")]: {
+    marginTop: "32px",
+    marginInline: "-16px",
+    padding: "0 16px",
+    borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
+  },
+}))
+
+/**
+ * A shorts playlist's "More from" label: 56px below the short (40px below
+ * the rule on phones), 24px above the cards.
  */
 export const ShortsMoreFromTitle = styled(MoreFromTitle)(({ theme }) => ({
   padding: "56px 0 24px",
   [theme.breakpoints.down("sm")]: {
-    padding: "40px 0 16px",
+    padding: "40px 0 24px",
   },
 }))
 
-/** "View all in <playlist> →", 48px below the cards. */
+/** "View all in <playlist> →", 48px below the cards; centered on phones. */
 export const ShortsSeeAllLink = styled(Link)(({ theme }) => ({
   display: "inline-flex",
   alignItems: "center",
@@ -255,7 +281,10 @@ export const ShortsSeeAllLink = styled(Link)(({ theme }) => ({
     color: theme.custom.colors.darkRed,
   },
   [theme.breakpoints.down("sm")]: {
-    marginTop: "32px",
+    display: "flex",
+    width: "fit-content",
+    marginTop: "40px",
+    marginInline: "auto",
   },
 }))
 

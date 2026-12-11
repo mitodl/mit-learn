@@ -7,7 +7,7 @@ import VideoContainer from "./VideoContainer"
 import { RiPlayFill } from "@remixicon/react"
 import { formatDurationClockTime } from "ol-utilities"
 import type { VideoResource } from "api/v1"
-import { DurationBadge } from "./shared.styled"
+import { DurationBadge, LargePlayCircle as PlayCircle } from "./shared.styled"
 
 const PLACEHOLDER_IMG = "/images/mit-open-learning-logo.svg"
 
@@ -67,16 +67,6 @@ const PlayOverlay = styled.div({
   justifyContent: "center",
   zIndex: 1,
   pointerEvents: "none",
-})
-
-const PlayCircle = styled.div({
-  width: "92px",
-  height: "92px",
-  borderRadius: "50%",
-  backgroundColor: "rgba(255, 255, 255, 0.50)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
 })
 
 const TextSide = styled.div(({ theme }) => ({

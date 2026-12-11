@@ -114,10 +114,13 @@ const SERVER_KEYED_PARAMS = [
   "is_new_user",
   "status",
   "modules",
-  "needs_attention",
+  "show",
 ] as const
 
 type ServerSearchParam = (typeof SERVER_KEYED_PARAMS)[number]
+
+/** A route's resolved `searchParams`, narrowed to the cache-key whitelist. */
+type ServerSearchParams = Partial<Record<ServerSearchParam, string | string[]>>
 
 /**
  * Read-only view of URL query params whose named lookups (`get`/`getAll`/
@@ -144,8 +147,13 @@ type AppPageProps<Route extends AppRoutes> = Omit<
   PageProps<Route>,
   "searchParams"
 > & {
-  searchParams: Promise<Partial<Record<ServerSearchParam, string | string[]>>>
+  searchParams: Promise<ServerSearchParams>
 }
 
 export { SERVER_KEYED_PARAMS }
-export type { ServerSearchParam, RegisteredSearchParams, AppPageProps }
+export type {
+  ServerSearchParam,
+  ServerSearchParams,
+  RegisteredSearchParams,
+  AppPageProps,
+}

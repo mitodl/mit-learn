@@ -1,18 +1,18 @@
 import React from "react"
 import Link from "next/link"
-import { styled, type Theme } from "ol-components"
+import { styled } from "ol-components"
 import { ButtonLink, VisuallyHidden } from "@mitodl/smoot-design"
 import { RiPlayFill } from "@remixicon/react"
 import { formatDurationClockTime } from "ol-utilities"
 import type { VideoResource } from "api/v1"
 import { addExternalLinkTargets } from "@/common/utils"
 import VideoContainer from "./VideoContainer"
-import { ShortImage } from "./ShortsGrid"
+import { ListingShortCards, ShortDurationBadge, ShortImage } from "./ShortsGrid"
 import ShortRow from "./ShortRow"
-import { richTextDescription } from "./shared.styled"
+import { LargePlayCircle, richTextDescription } from "./shared.styled"
 
-/** The newest short, then how many more are listed beside it. */
-export const FEATURED_SHORTS_COUNT = 4
+/** The newest short and the four listed beside it. */
+export const FEATURED_SHORTS_COUNT = 5
 
 const duration = (video: VideoResource) =>
   video.video?.duration ? formatDurationClockTime(video.video.duration) : null
@@ -20,7 +20,7 @@ const duration = (video: VideoResource) =>
 /**
  * A gray panel: the pick's 9:16 thumbnail, its text, then the list. Below
  * the desktop width the list moves under the other two; on phones all three
- * stack.
+ * stack, the text first.
  */
 const Panel = styled.section(({ theme }) => ({
   display: "flex",
@@ -34,6 +34,7 @@ const Panel = styled.section(({ theme }) => ({
   [theme.breakpoints.down("sm")]: {
     flexDirection: "column",
     marginBottom: "32px",
+    paddingBottom: "24px",
   },
 }))
 
@@ -45,14 +46,38 @@ const PickThumbnail = styled(Link)(({ theme }) => ({
   overflow: "hidden",
   borderRadius: "8px",
   backgroundColor: theme.custom.colors.black,
+  // The featured video's play button: always shown, growing on hover.
+  ".pick-play": {
+    transition: "opacity 0.3s ease, transform 0.3s ease",
+  },
+  "&:hover .pick-play": {
+    opacity: 0.75,
+    transform: "scale(1.12)",
+  },
   [theme.breakpoints.down("md")]: {
     width: "240px",
   },
   [theme.breakpoints.down("sm")]: {
-    width: "100%",
-    aspectRatio: "4/5",
+    width: "calc(100% - 32px)",
+    margin: "0 16px",
   },
 }))
+
+/** On phones, the pick's thumbnail also shows its duration. */
+const PhoneOnly = styled.span(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    display: "none",
+  },
+}))
+
+const PickPlayOverlay = styled.span({
+  position: "absolute",
+  inset: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  pointerEvents: "none",
+})
 
 const PickText = styled.div(({ theme }) => ({
   flex: "1 0 0",
@@ -62,30 +87,10 @@ const PickText = styled.div(({ theme }) => ({
   gap: "24px",
   padding: "32px",
   [theme.breakpoints.down("sm")]: {
+    order: -1,
     padding: "24px 16px",
     gap: "16px",
   },
-}))
-
-const Heading = styled.div({
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-})
-
-/** The small uppercase labels: above the pick's title, and the list's. */
-const labelStyle = (theme: Theme) => ({
-  ...theme.typography.body3,
-  fontWeight: theme.typography.fontWeightBold,
-  lineHeight: "150%",
-  letterSpacing: "1.92px",
-  textTransform: "uppercase" as const,
-  margin: 0,
-})
-
-const Eyebrow = styled.p(({ theme }) => ({
-  ...labelStyle(theme),
-  color: theme.custom.colors.darkRed,
 }))
 
 const PickTitle = styled.h2(({ theme }) => ({
@@ -99,6 +104,9 @@ const PickTitle = styled.h2(({ theme }) => ({
   },
   "a:hover, a:focus-visible": {
     color: theme.custom.colors.red,
+  },
+  [theme.breakpoints.up("lg")]: {
+    ...theme.typography.h2,
   },
   [theme.breakpoints.down("sm")]: {
     ...theme.typography.h4,
@@ -133,21 +141,29 @@ const PickMeta = styled.p(({ theme }) => ({
   lineHeight: "22px",
   color: theme.custom.colors.black,
   margin: 0,
+  [theme.breakpoints.down("sm")]: {
+    color: theme.custom.colors.darkGray2,
+  },
 }))
 
-const PlayButton = styled(ButtonLink)({
+const PlayButton = styled(ButtonLink)(({ theme }) => ({
   alignSelf: "flex-start",
   minWidth: "120px",
   marginTop: "24px",
-})
+  [theme.breakpoints.down("sm")]: {
+    alignSelf: "stretch",
+    marginTop: "8px",
+  },
+}))
 
 const More = styled.div(({ theme }) => ({
   flexShrink: 0,
   width: "290px",
   display: "flex",
   flexDirection: "column",
+  justifyContent: "center",
   gap: "24px",
-  padding: "32px 16px 0",
+  padding: "16px 12px",
   borderLeft: `1px solid ${theme.custom.colors.lightGray2}`,
   // Under the pick, full width, the list's items side by side.
   [theme.breakpoints.down("lg")]: {
@@ -156,12 +172,10 @@ const More = styled.div(({ theme }) => ({
     borderLeft: "none",
     borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
-}))
-
-const MoreHeading = styled.h2(({ theme }) => ({
-  ...labelStyle(theme),
-  color: theme.custom.colors.silverGrayDark,
-  paddingLeft: "16px",
+  [theme.breakpoints.down("sm")]: {
+    padding: "32px 16px 0",
+    borderTop: "none",
+  },
 }))
 
 const MoreList = styled.ul(({ theme }) => ({
@@ -171,25 +185,40 @@ const MoreList = styled.ul(({ theme }) => ({
   "li + li": {
     borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
   },
-  // In the column: flush with the heading's gap, 8px above the panel's end.
+  // In the desktop column: rows 8px apart from their rules, the first
+  // flush with the column's top padding.
   [theme.breakpoints.up("lg")]: {
+    "li a": { padding: "8px 12px" },
     "li:first-of-type a": { paddingTop: 0 },
-    "li:last-of-type a": { paddingBottom: "8px" },
   },
   [theme.breakpoints.down("lg")]: {
     display: "grid",
-    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
     "li + li": {
       borderTop: "none",
       borderLeft: `1px solid ${theme.custom.colors.lightGray2}`,
     },
   },
-  [theme.breakpoints.down("sm")]: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    "li + li": {
-      borderLeft: "none",
+  // Two by two on small tablets.
+  [theme.breakpoints.between("sm", "md")]: {
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    "li:nth-of-type(odd)": { borderLeft: "none" },
+    "li:nth-of-type(n + 3)": {
       borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
     },
+  },
+  // Phones show the list as cards instead.
+  [theme.breakpoints.down("sm")]: {
+    display: "none",
+  },
+}))
+
+const MoreCards = styled(ListingShortCards)(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    display: "none",
+  },
+  [theme.breakpoints.down("sm")]: {
+    columnGap: "16px",
   },
 }))
 
@@ -225,14 +254,21 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
             eager
             highPriority
           />
+          {pickDuration && (
+            <PhoneOnly>
+              <ShortDurationBadge>{pickDuration}</ShortDurationBadge>
+            </PhoneOnly>
+          )}
+          <PickPlayOverlay>
+            <LargePlayCircle className="pick-play">
+              <RiPlayFill size={44} color="#fff" />
+            </LargePlayCircle>
+          </PickPlayOverlay>
         </PickThumbnail>
         <PickText>
-          <Heading>
-            <Eyebrow>Editor’s pick</Eyebrow>
-            <PickTitle id="featured-short-title">
-              <Link href={href}>{pick.title}</Link>
-            </PickTitle>
-          </Heading>
+          <PickTitle id="featured-short-title">
+            <Link href={href}>{pick.title}</Link>
+          </PickTitle>
           <PickDetails>
             {pick.description && (
               <PickDescription
@@ -254,7 +290,6 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
         </PickText>
         {others.length > 0 && (
           <More>
-            <MoreHeading>Also new this month</MoreHeading>
             <MoreList>
               {others.map((video) => (
                 <li key={video.id}>
@@ -262,6 +297,7 @@ const FeaturedShorts: React.FC<FeaturedShortsProps> = ({ videos, getHref }) => {
                 </li>
               ))}
             </MoreList>
+            <MoreCards videos={others} getHref={getHref} />
           </More>
         )}
       </Panel>

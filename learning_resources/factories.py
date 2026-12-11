@@ -1078,3 +1078,16 @@ class ETLSourceOwnershipFactory(DjangoModelFactory):
     class Meta:
         model = models.ETLSourceOwnership
         django_get_or_create = ("etl_source", "resource_type")
+
+
+class FeaturedListFactory(DjangoModelFactory):
+    """Factory for FeaturedList slots"""
+
+    slug = factory.Sequence(lambda n: f"featured-slot-{n}")
+    learning_path = factory.LazyAttribute(
+        lambda _: LearningPathFactory.create().learning_resource
+    )
+    description = factory.Faker("sentence")
+
+    class Meta:
+        model = models.FeaturedList

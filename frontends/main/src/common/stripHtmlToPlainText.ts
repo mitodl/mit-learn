@@ -1,7 +1,7 @@
 /*
  * schema.org values are plain text, so rich-text fields have to be stripped of
  * markup before they go into a JSON-LD payload. Deliberately not
- * common/htmlToPlainText: that is documented server-only because it pulls in
+ * common/htmlToPlainText: that is server-only because it pulls in
  * isomorphic-dompurify (jsdom), and the structured-data builders are imported
  * by "use client" components. The inputs are already sanitized to a small tag
  * set upstream, so a strip plus the handful of entities nh3 emits is enough.

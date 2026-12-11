@@ -1682,6 +1682,63 @@ paths:
               schema:
                 $ref: '#/components/schemas/LearningResource'
           description: ''
+  /api/v1/featured_lists/:
+    get:
+      operationId: featured_lists_list
+      description: Get the featured lists, each with the ids of its published resources
+        in order. A slot with no list is left out.
+      summary: List
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: slug
+        schema:
+          type: array
+          items:
+            type: string
+        description: Featured list slug
+        explode: true
+        style: form
+      tags:
+      - featured_lists
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFeaturedListList'
+          description: ''
+  /api/v1/featured_lists/{slug}/:
+    get:
+      operationId: featured_lists_retrieve
+      description: Get one featured list by slug; 404 if its slot has no list
+      summary: Retrieve
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        required: true
+      tags:
+      - featured_lists
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeaturedList'
+          description: ''
   /api/v1/hubspot/forms/:
     get:
       operationId: hubspot_forms_list
@@ -10219,7 +10276,7 @@ paths:
       operationId: webhooks_warehouse_views_rebuilt_create
       description: |-
         Webhook handler for the OL Data Platform's "these views were rebuilt"
-        message. It queues a full run of each catalog sync that reads one of them,
+        message. It queues a full run of each warehouse sync that reads one of them,
         so a change reaches MIT Learn without waiting for the sync's daily run.
 
         A 200 says the syncs were queued, not that anything was loaded: each sync
@@ -11793,6 +11850,36 @@ components:
             $ref: '#/components/schemas/ExtractedContentFilesCourseRequest'
       required:
       - courses
+    FeaturedList:
+      type: object
+      description: |-
+        A featured list: the resource list behind it, and the ids of the list's
+        published resources, in the list's order.
+      properties:
+        slug:
+          type: string
+          maxLength: 50
+          pattern: ^[-a-zA-Z0-9_]+$
+        resource_list_id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        resource_ids:
+          type: array
+          items:
+            type: integer
+          readOnly: true
+      required:
+      - description
+      - resource_ids
+      - resource_list_id
+      - slug
+      - title
     HubspotCollectionResponseFormDefinitionBaseForwardPaging:
       type: object
       properties:
@@ -14392,6 +14479,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CourseResource'
+    PaginatedFeaturedListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeaturedList'
     PaginatedLearningPathRelationshipList:
       type: object
       required:

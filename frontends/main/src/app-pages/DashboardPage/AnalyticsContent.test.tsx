@@ -13,7 +13,6 @@ import type { UserOrganizationPage } from "@mitodl/mitxonline-api-axios/v0"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { allowConsoleErrors } from "ol-test-utilities"
 import {
-  ALL_MODULES,
   contractAdminView,
   contractAnalyticsView,
   contractLearnersView,
@@ -110,30 +109,14 @@ const setAnalyticsResponses = ({
   )
 }
 
-/** The Needs attention card's count: the same `/learners` request its link makes. */
-const needsAttentionUrl = (contractId: number) =>
-  analyticsUrls.contracts.learners(ORG_UUID, contractId, {
-    limit: 1,
-    offset: 0,
-    needs_attention: true,
-  })
-
 /**
- * Mocks the four section endpoints and the learner counts, Needs attention's
- * included, for tests that render with the learner analytics flag on.
+ * Mocks the four section endpoints and the learner counts, for tests that
+ * render with the learner analytics flag on.
  */
 const setContractAnalyticsResponses = (
   contractId: number,
   page = { limit: 200 },
-  needsAttentionCount = 20,
 ) => {
-  setMockResponse.get(
-    needsAttentionUrl(contractId),
-    analyticsFactories.learnersEnvelope([], {
-      as_of: AS_OF,
-      total_count: needsAttentionCount,
-    }),
-  )
   setMockResponse.get(
     analyticsUrls.contracts.contractUtilization(ORG_UUID, contractId, page),
     analyticsFactories.envelope([analyticsFactories.contractUtilization()], {
@@ -164,9 +147,8 @@ const setContractAnalyticsResponses = (
   for (const [completionStatus, total] of [
     [SHARED_STATUSES, 30],
     [["not_enrolled_in_any"], 7],
-    [["not_started"], 4],
-    [["in_progress"], 12],
-    [["passed", "certified"], 18],
+    [["completed_in_all"], 18],
+    [["inactive_in_all"], 4],
   ] as const) {
     setMockResponse.get(
       analyticsUrls.contracts.learners(ORG_UUID, contractId, {
@@ -333,9 +315,8 @@ describe("AnalyticsContent", () => {
         ...[
           [...SHARED_STATUSES],
           ["not_enrolled_in_any" as const],
-          ["not_started" as const],
-          ["in_progress" as const],
-          ["passed" as const, "certified" as const],
+          ["completed_in_all" as const],
+          ["inactive_in_all" as const],
         ].map((completionStatus) =>
           analyticsUrls.contracts.learners(ORG_UUID, contract.id, {
             limit: 1,
@@ -1181,7 +1162,7 @@ describe("AnalyticsContent, contract-scoped", () => {
     ).not.toBeInTheDocument()
   })
 
-  test("renders a learner count tile per status, and a link to every learner", async () => {
+  test("renders a learner count tile per view, and a link to every learner", async () => {
     const contract = factories.contracts.contract()
     const org = orgWithUuid({ contracts: [contract] })
     setManagerOrgs([org])
@@ -1202,13 +1183,10 @@ describe("AnalyticsContent, contract-scoped", () => {
     })
     expect(within(notEnrolled).getByText("7")).toBeInTheDocument()
 
-    const notStarted = screen.getByRole("group", { name: "Not started" })
-    expect(within(notStarted).getByText("4")).toBeInTheDocument()
     const tileLabels = [
       "Not enrolled in any course",
-      "Not started",
-      "In progress",
-      "Completed",
+      "Completed all courses",
+      "Not active in any course",
     ]
     expect(
       screen
@@ -1217,19 +1195,32 @@ describe("AnalyticsContent, contract-scoped", () => {
         .filter((label) => tileLabels.includes(label)),
     ).toEqual(tileLabels)
 
-    const inProgress = screen.getByRole("group", { name: "In progress" })
-    expect(within(inProgress).getByText("12")).toBeInTheDocument()
-
-    const completed = screen.getByRole("group", { name: "Completed" })
+    const completed = screen.getByRole("group", {
+      name: "Completed all courses",
+    })
     expect(within(completed).getByText("18")).toBeInTheDocument()
+    const inactive = screen.getByRole("group", {
+      name: "Not active in any course",
+    })
+    expect(within(inactive).getByText("4")).toBeInTheDocument()
     expect(screen.queryByText(/share their progress/)).not.toBeInTheDocument()
 
     expect(
       screen.queryByRole("group", { name: "Learners enrolled" }),
     ).not.toBeInTheDocument()
+    expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual(
+      ["Completed:", "Not active:"],
+    )
     expect(
-      screen.getByText("A learner can appear in more than one status."),
-    ).toBeInTheDocument()
+      screen
+        .getAllByRole("definition")
+        .map((definition) => definition.textContent),
+    ).toEqual([
+      "Passed every course that has started",
+      "No activity for 30+ days in every course they've started but not finished",
+    ])
+    expect(screen.queryByText(/more than one/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/needs attention/i)).not.toBeInTheDocument()
     // Learner progress takes its freshness from `/learners`.
     await waitFor(() =>
       expect(screen.getAllByText(/Data as of/)).toHaveLength(5),
@@ -1240,29 +1231,24 @@ describe("AnalyticsContent, contract-scoped", () => {
       screen.getByRole("link", { name: "View all learners" }),
     ).toHaveAttribute("href", contractLearnersView(orgSlug, contract.slug))
 
-    for (const [label, linkName, status] of [
-      [
-        "Not enrolled in any course",
-        "View learners (Not enrolled in any course)",
-        "not_enrolled_in_any",
-      ],
-      ["Not started", "View learners (Not started)", "not_started"],
-      ["In progress", "View learners (In progress)", "in_progress"],
-      ["Completed", "View learners (Completed)", "passed"],
+    for (const [label, show] of [
+      ["Not enrolled in any course", "not_enrolled_in_any"],
+      ["Completed all courses", "completed_in_all"],
+      ["Not active in any course", "inactive_in_all"],
     ] as const) {
       const link = within(screen.getByRole("group", { name: label })).getByRole(
         "link",
-        { name: linkName },
+        { name: `View learners (${label})` },
       )
       expect(link).toHaveAttribute(
         "href",
-        contractLearnersView(orgSlug, contract.slug, { status }),
+        contractLearnersView(orgSlug, contract.slug, { show }),
       )
       expect(
-        new URL(link.getAttribute("href")!, "http://test").searchParams.getAll(
+        new URL(link.getAttribute("href")!, "http://test").searchParams.has(
           "modules",
         ),
-      ).toEqual([ALL_MODULES])
+      ).toBe(false)
     }
 
     expect(
@@ -1295,12 +1281,6 @@ describe("AnalyticsContent, contract-scoped", () => {
     expect(
       screen.queryByText("No learner activity recorded yet."),
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("group", { name: "Needs attention" }),
-    ).not.toBeInTheDocument()
-    expect(makeRequest).not.toHaveBeenCalledWith(
-      expect.objectContaining({ url: needsAttentionUrl(contractId) }),
-    )
   })
 
   test("counts only learners who consented, by asking for the four shared statuses", async () => {
@@ -1315,17 +1295,14 @@ describe("AnalyticsContent, contract-scoped", () => {
         contractSlug={contract.slug}
       />,
     )
-    await screen.findByRole("group", { name: "Completed" })
+    await screen.findByRole("group", { name: "Completed all courses" })
 
-    /** Needs attention sends no status, as its Learners page link does. */
+    const requests = makeRequest.mock.calls.map(
+      ([{ url }]) => new URL(url, "http://localhost"),
+    )
     const statusesSent = (resource: string) =>
-      makeRequest.mock.calls
-        .map(([{ url }]) => new URL(url, "http://localhost"))
-        .filter(
-          ({ pathname, searchParams }) =>
-            pathname.split("/").includes(resource) &&
-            !searchParams.has("needs_attention"),
-        )
+      requests
+        .filter(({ pathname }) => pathname.split("/").includes(resource))
         .map(({ searchParams }) =>
           searchParams.getAll("completion_status").sort(),
         )
@@ -1336,100 +1313,47 @@ describe("AnalyticsContent, contract-scoped", () => {
     expect(learnerCounts).toContainEqual(shared)
     expect(learnerCounts).not.toContainEqual([])
     expect(learnerCounts.flat()).not.toContain("unknown")
+    expect(
+      requests.some(({ searchParams }) => searchParams.has("needs_attention")),
+    ).toBe(false)
   })
 
-  describe("Needs attention card", () => {
-    const renderCard = async (count: number) => {
+  test.each([
+    {
+      name: "the learner count fails to load",
+      body: "Internal Server Error",
+      code: 500,
+      message: "This data could not be loaded. Please try again later.",
+    },
+    {
+      name: "no learners are counted",
+      body: analyticsFactories.learnersEnvelope([], { total_count: 0 }),
+      code: 200,
+      message: "No learner activity recorded yet.",
+    },
+  ])(
+    "shows a message instead of the tiles when $name",
+    async ({ body, code, message }) => {
       const contract = factories.contracts.contract()
       const org = orgWithUuid({ contracts: [contract] })
       setManagerOrgs([org])
-      setContractAnalyticsResponses(contract.id, undefined, count)
-      const orgSlug = org.slug.replace(/^org-/, "")
+      allowConsoleErrors()
+      const contractId = contract.id
+      setContractAnalyticsResponses(contractId)
+      setMockResponse.get(allLearnersUrl(contractId), body, { code })
+      setMockResponse.get(notEnrolledUrl(contractId), body, { code })
+
       renderWithProviders(
-        <AnalyticsContent orgSlug={orgSlug} contractSlug={contract.slug} />,
+        <AnalyticsContent
+          orgSlug={org.slug.replace(/^org-/, "")}
+          contractSlug={contract.slug}
+        />,
       )
-      const card = await waitFor(() => {
-        const group = screen.getByRole("group", { name: "Needs attention" })
-        expect(group).not.toHaveAttribute("aria-busy")
-        return group
-      })
-      return { card, orgSlug, contract }
-    }
 
-    test("counts learners and links to the directory filtered to them", async () => {
-      const { card, orgSlug, contract } = await renderCard(20)
-
-      expect(card).toHaveTextContent("20 learners")
+      await screen.findByText(message)
       expect(
-        within(card).getByText("Not started, or inactive for 30+ days."),
-      ).toBeInTheDocument()
-      expect(card).not.toHaveTextContent(/enrollment/)
-      expect(
-        within(card).getByRole("link", {
-          name: "Review learners who need attention",
-        }),
-      ).toHaveAttribute(
-        "href",
-        contractLearnersView(orgSlug, contract.slug, { needsAttention: true }),
-      )
-    })
-
-    test("uses singular wording for one learner", async () => {
-      const { card } = await renderCard(1)
-
-      expect(card).toHaveTextContent("1 learner")
-      expect(card).not.toHaveTextContent("1 learners")
-    })
-
-    test("says no one needs attention instead of offering a follow-up with zero", async () => {
-      const { card } = await renderCard(0)
-
-      expect(
-        within(card).getByText("No learners need attention right now."),
-      ).toBeInTheDocument()
-      expect(within(card).queryByRole("link")).not.toBeInTheDocument()
-    })
-
-    test.each([
-      {
-        name: "the learner count fails to load",
-        body: "Internal Server Error",
-        code: 500,
-        message: "This data could not be loaded. Please try again later.",
-      },
-      {
-        name: "no learners are counted",
-        body: analyticsFactories.learnersEnvelope([], { total_count: 0 }),
-        code: 200,
-        message: "No learner activity recorded yet.",
-      },
-    ])(
-      "is not requested or shown when $name",
-      async ({ body, code, message }) => {
-        const contract = factories.contracts.contract()
-        const org = orgWithUuid({ contracts: [contract] })
-        setManagerOrgs([org])
-        allowConsoleErrors()
-        const contractId = contract.id
-        setContractAnalyticsResponses(contractId)
-        setMockResponse.get(allLearnersUrl(contractId), body, { code })
-        setMockResponse.get(notEnrolledUrl(contractId), body, { code })
-
-        renderWithProviders(
-          <AnalyticsContent
-            orgSlug={org.slug.replace(/^org-/, "")}
-            contractSlug={contract.slug}
-          />,
-        )
-
-        await screen.findByText(message)
-        expect(
-          screen.queryByRole("group", { name: "Needs attention" }),
-        ).not.toBeInTheDocument()
-        expect(makeRequest).not.toHaveBeenCalledWith(
-          expect.objectContaining({ url: needsAttentionUrl(contractId) }),
-        )
-      },
-    )
-  })
+        screen.queryByRole("group", { name: "Completed all courses" }),
+      ).not.toBeInTheDocument()
+    },
+  )
 })

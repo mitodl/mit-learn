@@ -31,6 +31,7 @@ from learning_resources.constants import (
     PlatformType,
 )
 from learning_resources.etl.constants import ETLSource
+from learning_resources.etl.olx import get_edx_module_id
 from learning_resources.factories import (
     ContentFileFactory,
     LearningResourceFactory,
@@ -5129,3 +5130,96 @@ def test_qdrant_content_files_unpublished_course_has_none():
     )
 
     assert set(selected) == test_files
+
+
+def _edx_problem(run):
+    key = get_edx_module_id("problem/p1.xml", run)
+    return ContentFileFactory.create(run=run, key=key, edx_module_id=key)
+
+
+def _canvas_quiz(run):
+    source_path = "course/1234/assessment_qti.xml"
+    key = get_edx_module_id(source_path, run)
+    return ContentFileFactory.create(
+        run=run, key=key, edx_module_id=key, source_path=source_path
+    )
+
+
+@pytest.mark.parametrize(
+    "platform", [PlatformType.mitxonline.name, PlatformType.oll.name]
+)
+def test_qdrant_content_files_excludes_assessments(platform):
+    """
+    Qdrant gets no edX problems or Canvas quizzes, on any platform, but keeps
+    other edX blocks and OCW problem sets
+    """
+    course = LearningResourceFactory.create(
+        is_course=True,
+        create_runs=False,
+        platform=LearningResourcePlatformFactory.create(code=platform),
+    )
+    run = LearningResourceRunFactory.create(learning_resource=course)
+    _edx_problem(run)
+    _canvas_quiz(run)
+    html_key = get_edx_module_id("html/h1.xml", run)
+    kept = {
+        ContentFileFactory.create(run=run, key=html_key, edx_module_id=html_key),
+        ContentFileFactory.create(run=run, key="resources/problem-set-1.pdf"),
+    }
+
+    selected = vs_utils.qdrant_content_files(
+        LearningResource.objects.filter(id=course.id)
+    )
+
+    assert set(selected) == kept
+
+
+def test_assessment_point_groups():
+    """
+    Groups hold an assessment's point identity, batch keys, and give a
+    run-less file its resource readable_id as run_readable_id
+    """
+    run = LearningResourceRunFactory.create()
+    problems = [_edx_problem(run)]
+    for name in ("p2", "p3"):
+        key = get_edx_module_id(f"problem/{name}.xml", run)
+        problems.append(ContentFileFactory.create(run=run, key=key, edx_module_id=key))
+    ContentFileFactory.create(run=run, key="static/video-en.srt")
+    resource = run.learning_resource
+    runless = ContentFileFactory.create(
+        learning_resource=LearningResourceFactory.create(is_program=True),
+        key="course/9/assessment_qti.xml",
+    )
+    runless_resource = runless.learning_resource
+
+    groups = list(vs_utils.assessment_point_groups(key_batch_size=2))
+
+    keys = sorted(problem.key for problem in problems)
+    identity = (resource.platform.code, resource.readable_id, run.run_id)
+    assert sorted(groups) == sorted(
+        [
+            (*identity, keys[:2]),
+            (*identity, keys[2:]),
+            (
+                runless_resource.platform.code,
+                runless_resource.readable_id,
+                runless_resource.readable_id,
+                [runless.key],
+            ),
+        ]
+    )
+
+
+def test_assessment_points_filter():
+    """The filter matches one run's points by platform, readable ids and keys"""
+    point_filter = vs_utils.assessment_points_filter("mitxonline", "c1", "r1", ["k"])
+
+    assert {(c.key, str(c.match)) for c in point_filter.must} == {
+        ("platform.code", str(models.MatchValue(value="mitxonline"))),
+        ("resource_readable_id", str(models.MatchValue(value="c1"))),
+        ("run_readable_id", str(models.MatchValue(value="r1"))),
+        ("key", str(models.MatchAny(any=["k"]))),
+    }
+    for keys, run_readable_id in (([], "r1"), (["k"], None)):
+        with pytest.raises(ValueError, match="required"):
+            vs_utils.assessment_points_filter("mitxonline", "c1", run_readable_id, keys)

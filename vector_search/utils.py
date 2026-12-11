@@ -9,6 +9,7 @@ from textwrap import dedent
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.db.models import Prefetch, Q
+from django.db.models.functions import Coalesce
 from qdrant_client import AsyncQdrantClient, QdrantClient, models
 
 from learning_resources.constants import (
@@ -16,6 +17,7 @@ from learning_resources.constants import (
     PROGRAM_COURSE_CACHE_KEY_TEST_MODE,
 )
 from learning_resources.models import (
+    ASSESSMENT_Q,
     ContentFile,
     LearningResource,
     LearningResourceRun,
@@ -1383,10 +1385,15 @@ def qdrant_content_files(resources):
     to, the published or test_mode resources in the `resources` queryset.
     Unlike OpenSearch (see learning_resources_search.utils.opensearch_runs),
     Qdrant carries every run, not just the best one.
+    Assessments are left out.
     """
     eligible = resources.filter(Q(published=True) | Q(test_mode=True))
-    return ContentFile.objects.visible().filter(
-        Q(run__learning_resource__in=eligible) | Q(learning_resource__in=eligible)
+    return (
+        ContentFile.objects.visible()
+        .filter(
+            Q(run__learning_resource__in=eligible) | Q(learning_resource__in=eligible)
+        )
+        .exclude(ASSESSMENT_Q)
     )
 
 
@@ -1980,6 +1987,68 @@ def filter_existing_qdrant_points(
         existing_values.extend([point.payload[lookup_field] for point in results[0]])
         next_page_offset = results[1]
     return [value for value in values if value not in existing_values]
+
+
+def assessment_point_groups(key_batch_size=500):
+    """
+    Yield (platform, resource_readable_id, run_readable_id, keys) for every
+    assessment content file, whatever its state, with at most key_batch_size
+    keys per tuple. Reads identity columns only; the resource is picked the
+    way ContentFileSerializer.get_learning_resource picks it, and a run-less
+    file's run_readable_id is its resource's, as in its payload
+    (_with_run_readable_id_fallback).
+    """
+    resource_readable_id = Coalesce(
+        "run__learning_resource__readable_id",
+        "learning_resource__readable_id",
+        "direct_learning_resource__readable_id",
+    )
+    rows = (
+        ContentFile.objects.assessments()
+        .annotate(
+            platform_code=Coalesce(
+                "run__learning_resource__platform__code",
+                "learning_resource__platform__code",
+                "direct_learning_resource__platform__code",
+            ),
+            resource_readable_id=resource_readable_id,
+            run_readable_id=Coalesce("run__run_id", resource_readable_id),
+        )
+        .order_by("platform_code", "resource_readable_id", "run_readable_id", "key")
+        .values_list("platform_code", "resource_readable_id", "run_readable_id", "key")
+        .iterator(chunk_size=5000)
+    )
+    group, keys = None, []
+    for platform, resource_readable_id, run_readable_id, key in rows:
+        current = (platform, resource_readable_id, run_readable_id)
+        if keys and (current != group or len(keys) >= key_batch_size):
+            yield (*group, keys)
+            keys = []
+        group = current
+        keys.append(key)
+    if keys:
+        yield (*group, keys)
+
+
+def assessment_points_filter(platform, resource_readable_id, run_readable_id, keys):
+    """
+    Return the Qdrant filter for the points of these files of one run, matched
+    on the fields a content file point's identity is built from (vector_point_key).
+    Both counting and deleting use it, so they match the same points.
+    """
+    if not keys or not run_readable_id:
+        # Without either the filter would reach other files or other runs
+        msg = "keys and run_readable_id are required"
+        raise ValueError(msg)
+    params = {
+        "platform": platform,
+        "resource_readable_id": resource_readable_id,
+        "run_readable_id": run_readable_id,
+        "key": list(keys),
+    }
+    return qdrant_query_conditions(
+        params, collection_name=CONTENT_FILES_COLLECTION_NAME
+    )
 
 
 def remove_qdrant_records(ids, resource_type):

@@ -1101,6 +1101,40 @@ class LearningPath(LearningResourceDetailModel):
         ).count()
 
 
+class FeaturedList(TimestampedModel):
+    """
+    A named slot on a page that shows a learning path's items, such as the
+    home page's Learn card. The frontend asks for slots by slug, so editors
+    choose what a slot shows by pointing it at a different path.
+    """
+
+    slug = models.SlugField(unique=True)
+    learning_path = models.ForeignKey(
+        LearningResource,
+        # No path: the slot's section hides.
+        null=True,
+        blank=True,
+        # A featured path can't be deleted from under its page; editors take
+        # it out of its slot first.
+        on_delete=models.PROTECT,
+        related_name="featured_lists",
+        limit_choices_to={
+            "resource_type": LearningResourceType.learning_path.name,
+        },
+    )
+    description = models.TextField(
+        blank=True,
+        default="",
+        help_text="For editors: where this list shows up.",
+    )
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return self.slug
+
+
 class LearningResourceRelationshipQuerySet(TimestampedModelQuerySet):
     """QuerySet for LearningResourceRelationship"""
 
@@ -1142,8 +1176,32 @@ class LearningResourceRelationship(TimestampedModel):
         ordering = list(constants.RELATIONSHIP_ORDERING)
 
 
+# Course assessments, kept out of content-file search and summaries
+ASSESSMENT_Q = Q(is_assessment=True)
+
+
+def is_assessment_content_file(edx_module_id, key, source_path):
+    """
+    Whether a content file with these identifying fields is a course assessment.
+    ContentFile.save sets is_assessment from it; migration 0146 backfilled the
+    flag with the same test in SQL.
+    """
+    edx_module_id = (edx_module_id or "").lower()
+    key = (key or "").lower()
+    source_path = (source_path or "").lower()
+    return (
+        constants.EDX_PROBLEM_MARKER in edx_module_id
+        or key.endswith(constants.QTI_SUFFIXES)
+        or source_path.endswith(constants.QTI_SUFFIXES[1])
+    )
+
+
 class ContentFileQuerySet(TimestampedModelQuerySet):
     """QuerySet for ContentFile"""
+
+    def assessments(self):
+        """Content files that are course assessments, whatever their state"""
+        return self.filter(ASSESSMENT_Q)
 
     def visible(self, now=None):
         """Content files a learner can see: published, and undated or released"""
@@ -1331,9 +1389,21 @@ class ContentFile(TimestampedModel):
     flashcards = models.JSONField(blank=True, default=list)
     duration = models.CharField(max_length=11, null=True, blank=True)  # noqa: DJ001
     youtube_id = models.CharField(max_length=32, null=True, blank=True)  # noqa: DJ001
+    is_assessment = models.BooleanField(
+        default=False,
+        help_text="edX problem or Canvas quiz, kept out of search and summaries",
+    )
 
     def save(self, **kwargs):
         self.checksum = checksum_for_content(self.content)
+        self.is_assessment = is_assessment_content_file(
+            self.edx_module_id, self.key, self.source_path
+        )
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            # update_or_create saves an existing row with update_fields set to
+            # its defaults, which would drop the recomputed flag
+            kwargs["update_fields"] = {*update_fields, "is_assessment"}
         super().save(**kwargs)
 
     class Meta:

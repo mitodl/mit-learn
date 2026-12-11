@@ -407,6 +407,28 @@ def test_get_contentfiles_detail_endpoint(client, user_role, django_user_model):
         assert resp.data == data
 
 
+def test_get_contentfiles_transcript_summary_anonymous(client):
+    """
+    The Open edX AI drawer fetches a video's summary and flashcards anonymously
+    by its transcript's edx_module_id
+    """
+    content_file = ContentFileFactory.create(
+        edx_module_id="asset-v1:MITx+1.00x+2T2025+type@asset+block@video-en.srt",
+        summary="A video summary",
+        flashcards=[{"question": "q", "answer": "a"}],
+    )
+
+    resp = client.get(
+        reverse("lr:v1:contentfiles_api-list"),
+        {"edx_module_id": content_file.edx_module_id},
+    )
+
+    assert [
+        (result["summary"], result["flashcards"]) for result in resp.data["results"]
+    ] == [("A video summary", [{"question": "q", "answer": "a"}])]
+    assert "content" not in resp.data["results"][0]
+
+
 @pytest.mark.parametrize(
     ("url", "params"),
     [

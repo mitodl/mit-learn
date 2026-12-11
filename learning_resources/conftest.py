@@ -163,7 +163,11 @@ def summarizer_configuration(mocker):
     mocker.patch(
         "learning_resources.content_summarizer.truncate_to_tokens", autospec=True
     )
-    mocker.patch("learning_resources.content_summarizer.get_max_tokens", autospec=True)
+    mocker.patch(
+        "learning_resources.content_summarizer.get_max_tokens",
+        autospec=True,
+        return_value=16384,
+    )
     return ContentSummarizerConfigurationFactory.create()
 
 
@@ -182,3 +186,9 @@ def processable_content_files(summarizer_configuration):
         file_extension=summarizer_configuration.allowed_extensions[0],
         content_type=summarizer_configuration.allowed_content_types[0],
     )
+
+
+@pytest.fixture
+def mock_featured_clear(mocker):
+    """Mock the synchronous featured cache clear the views call"""
+    return mocker.patch("learning_resources.views.clear_views_caches_and_purge_pages")

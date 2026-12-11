@@ -312,6 +312,13 @@ if (
                 "schedule": crontab(minute=30, hour=14),
                 "kwargs": {"full_refresh": True},
             },
+            # Writes Canvas courses with their files. The platform reads the
+            # day's exports at 05:05 UTC and builds the views after 06:00.
+            "warehouse-sync-canvas-content-files-every-1-days": {
+                "task": "learning_resources.tasks.SyncCanvasContentFilesTask",
+                "schedule": crontab(minute=0, hour=15),
+                "kwargs": {"full_refresh": True},
+            },
         }
     )
 

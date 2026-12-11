@@ -56,6 +56,7 @@ def _write_html(root, name, body):
 
 
 SRT = "1\n00:00:00,000 --> 00:00:01,000\nhi\n"
+SJSON = '{"start": [0], "end": [1000], "text": ["hi"]}'
 
 
 def test_olx_archive_skips_staff_only_subtrees(tmp_path):
@@ -1352,6 +1353,188 @@ def test_olx_archive_keeps_one_transcript_per_video(tmp_path, languages, kept):
     assert _ingested_static_files(olx) == [f"vid-{kept}.srt"]
 
 
+@pytest.mark.parametrize(
+    ("course_language", "languages", "kept"),
+    [
+        # a translated course keeps its own language's transcript over English
+        ("fr", ["ar", "en", "fr"], "fr"),
+        # edX's spelling of the course language matches the transcript's
+        ("zh_HANS", ["en", "zh-Hant", "zh-Hans"], "zh-Hans"),
+        # but a transcript in another script isn't in the course's language
+        ("zh_HANS", ["en", "zh-Hant"], "en"),
+        # and a course that names no script takes either
+        ("zh", ["en", "zh-Hant"], "zh-Hant"),
+        # a regional transcript is in the course's language too
+        ("es", ["en", "es-419"], "es-419"),
+        # and the course's own region comes first
+        ("es-419", ["es-ES", "en", "es-419"], "es-419"),
+        # even when another region's code sorts before it
+        ("es-ES", ["es-419", "es-ES", "en"], "es-ES"),
+        # without a transcript in the course's language, English is kept
+        ("de", ["fr", "en", "ar"], "en"),
+        # an English course chooses as before
+        ("en", ["es", "en_US", "en-GB"], "en-GB"),
+        # an empty language attribute says nothing
+        ("", ["fr", "en"], "en"),
+    ],
+)
+def test_olx_archive_keeps_the_course_languages_transcript(
+    tmp_path, course_language, languages, kept
+):
+    """A video keeps the transcript in the language its course is taught in"""
+    olx = _video_olx(
+        tmp_path, [(language, f"vid-{language}.srt") for language in languages]
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        f'<course language="{course_language}"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == [f"vid-{kept}.srt"]
+
+
+@pytest.mark.parametrize(
+    ("course_language", "kept"),
+    [
+        ("zh_HANS", "zh_HANS_subs_AbC123.srt.sjson"),
+        ("es_419", "es_419_subs_AbC123.srt.sjson"),
+        ("pt_BR", "pt_BR_subs_AbC123.srt.sjson"),
+    ],
+)
+def test_olx_archive_keeps_the_course_languages_legacy_transcript(
+    tmp_path, course_language, kept
+):
+    """A legacy transcript's language can carry a script or a numeric region"""
+    names = [
+        "subs_AbC123.srt.sjson",
+        "zh_HANS_subs_AbC123.srt.sjson",
+        "es_419_subs_AbC123.srt.sjson",
+        "pt_BR_subs_AbC123.srt.sjson",
+    ]
+    olx = _video_olx(
+        tmp_path, [], video_attrs='sub="AbC123"', **dict.fromkeys(names, SJSON)
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        f'<course language="{course_language}"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == [kept]
+
+
+@pytest.mark.parametrize("sjson", ["{}", '{"text": []}', '{"text": [" "]}', "[]", "x"])
+def test_olx_archive_skips_a_legacy_transcript_with_no_text(tmp_path, sjson):
+    """A course-language .sjson extraction gets no text from doesn't displace English"""
+    olx = _video_olx(
+        tmp_path,
+        [("en", "vid-en.srt")],
+        video_attrs='sub="AbC123"',
+        **{"fr_subs_AbC123.srt.sjson": sjson},
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="fr"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == ["vid-en.srt"]
+
+
+@pytest.mark.parametrize("policy_language", [None, "", " ", 1, ["fr"]])
+def test_olx_archive_reads_the_course_block_when_the_policy_has_no_language(
+    tmp_path, policy_language
+):
+    """A policy language that isn't a code falls back to the course block's"""
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("fr", "vid-fr.srt")])
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="fr"><chapter url_name="ch"/></course>',
+    )
+    _write_olx(
+        olx,
+        "policies/run/policy.json",
+        json.dumps({"course/run": {"language": policy_language}}),
+    )
+    assert _ingested_static_files(olx) == ["vid-fr.srt"]
+
+
+def test_olx_archive_reads_the_course_language_from_its_policy(tmp_path):
+    """The policy.json language wins over the course block's"""
+    run = LearningResourceRun(run_id="course-v1:test_run")
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("fr", "vid-fr.srt")])
+    _write_olx(
+        olx,
+        "course/run.xml",
+        '<course language="de"><chapter url_name="ch"/></course>',
+    )
+    _write_olx(
+        olx,
+        "policies/run/policy.json",
+        json.dumps({"course/run": {"language": "fr"}}),
+    )
+    assert _ingested_static_files(olx) == ["vid-fr.srt"]
+    # so the backfill unpublishes the English one (policy.json is excluded too)
+    excluded = OlxArchive(olx).excluded_keys(run)
+    assert get_edx_module_id("static/vid-en.srt", run) in excluded
+    assert get_edx_module_id("static/vid-fr.srt", run) not in excluded
+
+
+# course.xml names a run whose course/<run>.xml isn't in the export, or no run
+@pytest.mark.parametrize("url_name", ['url_name="run"', ""])
+def test_olx_archive_reads_the_course_language_from_an_inline_course(
+    tmp_path, url_name
+):
+    """An inline export's course.xml carries the language when no run file does"""
+    olx = _video_olx(tmp_path, [("en", "vid-en.srt"), ("fr", "vid-fr.srt")])
+    (olx / "course" / "run.xml").unlink()
+    _write_olx(
+        olx,
+        "course.xml",
+        f'<course {url_name} language="fr"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == ["vid-fr.srt"]
+
+
+@pytest.mark.parametrize(
+    ("course_language", "transcript", "legacy_name", "kept"),
+    [
+        # a legacy .sjson in the course's code comes before a <transcript> file
+        # in another region, because no <transcript> file replaces it
+        (
+            "es-419",
+            "es-ES",
+            "es_419_subs_AbC123.srt.sjson",
+            "es_419_subs_AbC123.srt.sjson",
+        ),
+        # and before one in another script, which isn't the course's language
+        (
+            "zh_HANS",
+            "zh-Hant",
+            "zh_HANS_subs_AbC123.srt.sjson",
+            "zh_HANS_subs_AbC123.srt.sjson",
+        ),
+        # a <transcript> file in the same code replaces the legacy one
+        ("es-419", "es-419", "es_419_subs_AbC123.srt.sjson", "vid-es-419.srt"),
+    ],
+)
+def test_olx_archive_ranks_the_course_code_before_a_transcript_file(
+    tmp_path, course_language, transcript, legacy_name, kept
+):
+    """Within the course's language, its own code outranks a <transcript> file"""
+    olx = _video_olx(
+        tmp_path,
+        [(transcript, f"vid-{transcript}.srt")],
+        video_attrs='sub="AbC123"',
+        **{legacy_name: SJSON},
+    )
+    _write_olx(
+        olx,
+        "course/run.xml",
+        f'<course language="{course_language}"><chapter url_name="ch"/></course>',
+    )
+    assert _ingested_static_files(olx) == [kept]
+
+
 def test_olx_archive_excludes_a_videos_other_languages(tmp_path):
     """The other languages are excluded, so a load or the backfill unpublishes them"""
     run = LearningResourceRun(run_id="course-v1:test_run")
@@ -1412,7 +1595,7 @@ def test_olx_archive_ranks_legacy_transcripts(
         tmp_path,
         transcripts,
         video_attrs='sub="AbC123"',
-        **dict.fromkeys(legacy_names, "{}"),
+        **dict.fromkeys(legacy_names, SJSON),
     )
     assert _ingested_static_files(olx) == [kept]
 

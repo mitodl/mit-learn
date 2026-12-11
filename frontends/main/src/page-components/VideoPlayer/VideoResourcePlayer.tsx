@@ -96,14 +96,19 @@ const Wrapper = styled("div", {
   "& .video-js.vjs-layout-x-small .vjs-custom-control-spacer": {
     display: "none",
   },
-  "& .vjs-big-play-button": {
+  // The playlist page's featured play button's animation. Scoped under
+  // `.video-js` to outrank video.js's own rules, which would otherwise make
+  // the transition `all 0.4s`, and drop it to `0s` on hover so the button
+  // jumps instead of growing.
+  "& .video-js .vjs-big-play-button": {
     opacity: 1,
     transform: "scale(1)",
     transition: "opacity 0.3s ease, transform 0.3s ease",
   },
-  "&:hover .vjs-big-play-button": {
+  "&:hover .video-js .vjs-big-play-button": {
     opacity: 0.75,
     transform: "scale(1.12)",
+    transition: "opacity 0.3s ease, transform 0.3s ease",
   },
 }))
 

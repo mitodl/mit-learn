@@ -25,6 +25,7 @@ import { LearningResourcesSearchApiLearningResourcesSearchRetrieveRequest as LRS
 import { getQueryClient } from "@/app/getQueryClient"
 import { isHybridSearchEnabled } from "@/common/hybridSearch"
 import { getServerFlags } from "@/common/serverFeatureFlags"
+import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 
 export async function generateMetadata({
   searchParams,
@@ -70,28 +71,29 @@ const Page: React.FC<AppPageProps<"/search">> = async ({ searchParams }) => {
   )
   const hasSearchTerm = typeof params.q === "string" && params.q.trim() !== ""
 
-  if (isHybridSearch) {
+  const prefetchSearch = () => {
+    if (!isHybridSearch) {
+      return queryClient.prefetchQuery(
+        learningResourceQueries.search(params as LRSearchRequest),
+      )
+    }
     // The admin score tuning params are part of the request, so the prefetch
     // must include them or the client would refetch on hydration.
     const scoreTuning = getVectorScoreTuning(urlParams)
-    await Promise.all([
-      queryClient.prefetchQuery(offerorQueries.list({})),
-      queryClient.prefetchQuery(
-        learningResourceQueries.vectorSearch(
-          hasSearchTerm
-            ? toUnfacetedVectorSearchParams(params, {}, scoreTuning)
-            : toVectorSearchParams(params, scoreTuning),
-        ),
+    return queryClient.prefetchQuery(
+      learningResourceQueries.vectorSearch(
+        hasSearchTerm
+          ? toUnfacetedVectorSearchParams(params, {}, scoreTuning)
+          : toVectorSearchParams(params, scoreTuning),
       ),
-    ])
-  } else {
-    await Promise.all([
-      queryClient.prefetchQuery(offerorQueries.list({})),
-      queryClient.prefetchQuery(
-        learningResourceQueries.search(params as LRSearchRequest),
-      ),
-    ])
+    )
   }
+
+  await Promise.all([
+    queryClient.prefetchQuery(offerorQueries.list({})),
+    prefetchDrawerResource(queryClient, searchParams),
+    prefetchSearch(),
+  ])
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>

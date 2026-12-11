@@ -12,6 +12,7 @@ from learning_resources.etl.constants import (
     RESOURCE_FILE_ETL_SOURCES,
     ETLSource,
 )
+from learning_resources.etl.olx import get_edx_module_id
 from learning_resources.factories import (
     ContentFileFactory,
     ContentSummarizerConfigurationFactory,
@@ -49,6 +50,7 @@ from vector_search.tasks import (
     embeddings_healthcheck_resource_embeddings,
     finalize_embeddings,
     generate_embeddings,
+    remove_assessment_points,
     remove_deleted_run_content_files,
     remove_embeddings,
     remove_run_content_files,
@@ -56,7 +58,11 @@ from vector_search.tasks import (
     start_embed_resources,
     summaries_healthcheck,
 )
-from vector_search.utils import vector_point_id, vector_point_key
+from vector_search.utils import (
+    assessment_points_filter,
+    vector_point_id,
+    vector_point_key,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -1814,3 +1820,70 @@ def test_embed_new_content_files_includes_unpublished_runs(mocker, mocked_celery
         for cf_id in call.args[0]
     }
     assert content_file.id in embedded_ids
+
+
+def _assessments(run):
+    """Create an edX problem and a Canvas quiz, keyed the way the ETL keys them"""
+    problem_key = get_edx_module_id("problem/p1.xml", run)
+    quiz_path = "course/1234/assessment_qti.xml"
+    quiz_key = get_edx_module_id(quiz_path, run)
+    return [
+        ContentFileFactory.create(
+            run=run, key=problem_key, edx_module_id=problem_key, content="aaa"
+        ),
+        ContentFileFactory.create(
+            run=run,
+            key=quiz_key,
+            edx_module_id=quiz_key,
+            source_path=quiz_path,
+            content="bbb",
+        ),
+    ]
+
+
+def test_embed_run_content_files_skips_assessments(mocker, mocked_celery, settings):
+    """EdX problems and Canvas quizzes are never embedded"""
+    settings.QDRANT_CHUNK_SIZE = 50
+    run = LearningResourceRunFactory.create()
+    _assessments(run)
+    video = ContentFileFactory.create(run=run, key="static/video-en.srt", content="c")
+    generate_embeddings_mock = mocker.patch(
+        "vector_search.tasks.generate_embeddings", autospec=True
+    )
+
+    with pytest.raises(mocked_celery.replace_exception_class):
+        embed_run_content_files.delay(run.id)
+
+    assert _embedded_content_file_ids(generate_embeddings_mock) == {video.id}
+
+
+def test_generate_embeddings_drops_assessments(mocker):
+    """Asked by id, generate_embeddings still never embeds an assessment"""
+    run = LearningResourceRunFactory.create()
+    assessments = _assessments(run)
+    video = ContentFileFactory.create(run=run, key="static/video-en.srt")
+    embed_mock = mocker.patch("vector_search.tasks.embed_learning_resources")
+
+    generate_embeddings(
+        [assessments[0].id, video.id, assessments[1].id],
+        CONTENT_FILE_TYPE,
+        overwrite=True,
+    )
+
+    embed_mock.assert_called_once_with([video.id], CONTENT_FILE_TYPE, True)  # noqa: FBT003
+
+
+def test_remove_assessment_points(mocker):
+    """One filter delete per group, each scoped to its platform and run"""
+    client = mocker.patch("vector_search.tasks.qdrant_client").return_value
+    groups = [
+        ("mitxonline", "c1", "r1", ["k1", "k2"]),
+        ("xpro", "c1", "r1", ["k1"]),
+    ]
+
+    remove_assessment_points(groups)
+
+    assert client.delete.call_count == 2
+    assert [
+        call.kwargs["points_selector"].filter for call in client.delete.call_args_list
+    ] == [assessment_points_filter(*group) for group in groups]

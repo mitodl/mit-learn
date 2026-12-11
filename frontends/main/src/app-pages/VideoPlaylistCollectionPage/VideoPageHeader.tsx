@@ -96,10 +96,13 @@ const PageDescription = styled(Typography, {
       : theme.custom.colors.darkGray1,
     ...theme.typography.body1,
     lineHeight: "26px",
-    [theme.breakpoints.down("sm")]: {
-      ...theme.typography.body2,
-      lineHeight: "22px",
-    },
+    [theme.breakpoints.down("sm")]: $shorts
+      ? // Shorts keep the 16px text on phones.
+        { color: theme.custom.colors.darkGray1 }
+      : {
+          ...theme.typography.body2,
+          lineHeight: "22px",
+        },
   }),
 )
 
@@ -114,8 +117,20 @@ const CollectionTitle = styled(Typography, {
     ...theme.typography.body2,
     fontWeight: theme.typography.fontWeightBold,
     lineHeight: "22px",
-    marginBottom: "8px",
   }),
+}))
+
+/**
+ * A shorts playlist's count and description, 8px apart: the description
+ * first, except on phones.
+ */
+const ShortsMeta = styled.div(({ theme }) => ({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+  [theme.breakpoints.up("sm")]: {
+    "& > :first-of-type": { order: 1 },
+  },
 }))
 
 type VideoPageHeaderProps = {
@@ -135,6 +150,27 @@ const VideoPageHeader: React.FC<VideoPageHeaderProps> = ({
   const collectionLabel = playlist
     ? playlist.resource_category?.trim() || "Video Collection"
     : null
+
+  const count = (
+    <CollectionHeader>
+      <CollectionTitle $shorts={isShorts}>{totalVideos} Videos</CollectionTitle>
+    </CollectionHeader>
+  )
+  const description =
+    playlist === undefined ? (
+      <Skeleton width={520} height={28} />
+    ) : (
+      <PageDescription
+        component="div"
+        $shorts={isShorts}
+        /* Rich text, sanitized during ETL. Rendered as markup rather than
+           interpolated, or an author's formatting would appear to the
+           learner as visible tags. */
+        dangerouslySetInnerHTML={{
+          __html: addExternalLinkTargets(playlist.description ?? ""),
+        }}
+      />
+    )
 
   return (
     <>
@@ -161,26 +197,16 @@ const VideoPageHeader: React.FC<VideoPageHeaderProps> = ({
           <PageTitle isSeries={isSeries}>
             {playlist?.title ?? <Skeleton width={380} />}
           </PageTitle>
-          {!isSeries && (
-            <CollectionHeader>
-              <CollectionTitle $shorts={isShorts}>
-                {totalVideos} Videos
-              </CollectionTitle>
-            </CollectionHeader>
-          )}
-          {playlist === undefined ? (
-            <Skeleton width={520} height={28} />
+          {isShorts ? (
+            <ShortsMeta>
+              {count}
+              {description}
+            </ShortsMeta>
           ) : (
-            <PageDescription
-              component="div"
-              $shorts={isShorts}
-              /* Rich text, sanitized during ETL. Rendered as markup rather
-                 than interpolated, or an author's formatting would appear to
-                 the learner as visible tags. */
-              dangerouslySetInnerHTML={{
-                __html: addExternalLinkTargets(playlist.description ?? ""),
-              }}
-            />
+            <>
+              {!isSeries && count}
+              {description}
+            </>
           )}
         </VideoContainer>
       </HeaderSection>

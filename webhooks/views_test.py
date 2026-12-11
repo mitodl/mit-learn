@@ -1048,6 +1048,30 @@ def test_extracted_content_files_webhook_skips_a_source_with_no_pull(
     mock_log.assert_called_once()
 
 
+def test_extracted_content_files_webhook_queues_a_canvas_run(settings, client, mocker):
+    """Canvas has a pull, keyed by its run's run_id"""
+    mock_load = mocker.patch("webhooks.views.load_warehouse_content_files")
+
+    response = _post_extracted(
+        client,
+        settings,
+        {
+            "courses": [
+                {
+                    "source": ETLSource.canvas.name,
+                    "readable_id": "155-15.010_FA25+canvas",
+                    "content_file_count": 40,
+                }
+            ]
+        },
+    )
+
+    assert response.json()["message"] == "Queued 1 run(s), skipped 0"
+    mock_load.delay.assert_called_once_with(
+        ETLSource.canvas.name, "155-15.010_FA25+canvas", 40
+    )
+
+
 @pytest.mark.parametrize(
     "payload",
     [

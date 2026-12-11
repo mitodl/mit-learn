@@ -34,6 +34,9 @@ const Page = styled.div<{ $shorts?: boolean }>(({ theme, $shorts }) => ({
     // It ends with its grid (and "Load more"), not related playlists, so it
     // needs its own space above the footer.
     paddingBottom: "80px",
+    [theme.breakpoints.down("sm")]: {
+      paddingBottom: "40px",
+    },
   }),
 }))
 
@@ -52,11 +55,16 @@ const EpisodeListUl = styled.ul({
   padding: 0,
 })
 
-const ShowMoreContainer = styled("div")({
+const ShowMoreContainer = styled("div")(({ theme }) => ({
   width: "100%",
   display: "flex",
   justifyContent: "center",
-})
+  // The page's 16px gutter, which the full-width phone button would lack.
+  [theme.breakpoints.down("sm")]: {
+    boxSizing: "border-box",
+    padding: "0 16px",
+  },
+}))
 
 const ShowMoreButton = styled(Button, {
   shouldForwardProp: (prop) => prop !== "$shorts",
@@ -65,6 +73,8 @@ const ShowMoreButton = styled(Button, {
   margin: "40px 0 0px 0",
   // Shorts playlists: the "bordered" button, 48px tall with dark red text.
   ...($shorts && {
+    // 64px below the grid.
+    marginTop: "64px",
     height: "48px",
     padding: "0 32px",
     borderWidth: "1px",
@@ -75,6 +85,7 @@ const ShowMoreButton = styled(Button, {
   }),
   [theme.breakpoints.down("sm")]: {
     width: "100%",
+    ...($shorts && { marginTop: "40px" }),
   },
 }))
 
