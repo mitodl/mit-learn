@@ -1266,8 +1266,7 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         Render the whole resource metadata document as markdown
 
         Args:
-            document (dict): an already rendered document to use in place of
-                render_document(), for callers that filter or rewrite sections
+            document (dict): a pre-rendered document, used instead of render_document()
         """
         if document is None:
             document = self.render_document()

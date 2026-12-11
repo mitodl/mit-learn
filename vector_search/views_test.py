@@ -44,11 +44,9 @@ from vector_search.views import (
 
 @pytest.fixture(autouse=True)
 def _no_content_rescore(settings):
-    """
-    Hybrid search here is the two-arm metadata query; the content rescore arm
-    is tested on its own (vector_search/utils_test.py).
-    """
+    """Turn off the content arms; they are tested in utils_test.py"""
     settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0
+    settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = 0
 
 
 @pytest.fixture

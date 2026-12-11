@@ -46,6 +46,7 @@ from vector_search.utils import (
     dense_encoder,
     order_by_query,
     qdrant_query_conditions,
+    resource_content_sparse_vector_name,
     resource_content_vector_name,
     resources_payload_selector,
     score_formula_overrides,
@@ -187,6 +188,7 @@ class QdrantView(AsyncAPIView):
         score_cutoff: float | None,
         score_overrides: dict | None = None,
         content_weight: float | None = None,
+        content_keyword_weight: float | None = None,
     ):
         search_params = {
             "collection_name": search_collection,
@@ -271,7 +273,30 @@ class QdrantView(AsyncAPIView):
                     ],
                 ),
             ]
-            fusion_query = models.FusionQuery(fusion=models.Fusion.RRF)
+            fusion_weights = [1.0, 1.0]
+            if content_keyword_weight is None:
+                content_keyword_weight = settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT
+            if (
+                content_keyword_weight > 0
+                and search_collection == RESOURCES_COLLECTION_NAME
+            ):
+                # Keyword search over full content text; can find resources
+                # the metadata arms missed.
+                prefetch_params.append(
+                    models.Prefetch(
+                        query=sparse_formula_query,
+                        limit=prefetch_limit,
+                        prefetch=[
+                            models.Prefetch(
+                                filter=search_filter,
+                                query=sparse_query,
+                                using=resource_content_sparse_vector_name(),
+                                limit=prefetch_limit,
+                            )
+                        ],
+                    )
+                )
+                fusion_weights.append(content_keyword_weight)
             if content_weight is None:
                 content_weight = settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT
             if (
@@ -279,23 +304,14 @@ class QdrantView(AsyncAPIView):
                 and search_collection == RESOURCES_COLLECTION_NAME
                 and settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS > 0
             ):
-                # Third arm: the candidates both metadata arms found, reordered
-                # by their best-matching content chunk (MaxSim over the content
-                # multivector). It has no HNSW graph -- it only rescores -- so
-                # content can lift a resource the metadata found, not surface
-                # one it missed. Resources without content files, or whose best
-                # chunk is off topic, drop out of this arm and keep the ranks
-                # the other two gave them.
+                # Rescore every other arm's candidates by their best content
+                # chunk (MaxSim). It only reorders; it can't add candidates.
                 prefetch_params.append(
                     models.Prefetch(
                         prefetch=list(prefetch_params),
                         query=[content_vector(dense_query)],
                         using=resource_content_vector_name(),
-                        # Both arms' candidates, so every one gets a content rank
-                        limit=2 * prefetch_limit,
-                        # ...if its best chunk is on topic at all: RRF fuses
-                        # ranks, so without a floor any attachment would earn
-                        # one.
+                        limit=len(prefetch_params) * prefetch_limit,
                         score_threshold=settings.VECTOR_SEARCH_CONTENT_MIN_SCORE,
                         # Score the stored vectors, not the binary-quantized copy
                         params=models.SearchParams(
@@ -303,9 +319,12 @@ class QdrantView(AsyncAPIView):
                         ),
                     )
                 )
-                fusion_query = models.RrfQuery(
-                    rrf=models.Rrf(weights=[1.0, 1.0, content_weight])
-                )
+                fusion_weights.append(content_weight)
+            fusion_query = (
+                models.FusionQuery(fusion=models.Fusion.RRF)
+                if len(fusion_weights) == 2  # noqa: PLR2004
+                else models.RrfQuery(rrf=models.Rrf(weights=fusion_weights))
+            )
             if order_by and "score_threshold" not in search_params:
                 # Nest: vector prefetches → fusion prefetch → order_by query
                 search_params["prefetch"] = models.Prefetch(
@@ -521,6 +540,7 @@ class QdrantView(AsyncAPIView):
                 score_cutoff,
                 score_formula_overrides(params),
                 content_weight=params.get("content_rescore_weight"),
+                content_keyword_weight=params.get("content_keyword_weight"),
             )
 
             if grouped:

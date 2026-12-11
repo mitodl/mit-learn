@@ -936,45 +936,31 @@ VECTOR_SEARCH_MIN_CANDIDATES = get_int(name="VECTOR_SEARCH_MIN_CANDIDATES", defa
 # hard limit for special cases where we need to return all results without pagination
 VECTOR_SEARCH_PAGE_MAX_LIMIT = get_int("VECTOR_SEARCH_PAGE_MAX_LIMIT", 200)
 
-# Weight of the content chunk rescore in hybrid search's weighted RRF, next to
-# 1.0 for each of the dense and sparse metadata searches. The content arm only
-# reorders the candidates those two found: each one scores by its best-matching
-# content chunk (MaxSim). 0 disables it. Resources without content files get no
-# rank from it, so a high weight favours resources that have attachments.
-#
-# Off by default: the content multivector only exists once the embedding
-# pipeline has run (ensure_resource_content_vector adds it), and querying it
-# before then fails the whole search. Turn it on per environment after the
-# resources have been re-embedded -- 0.5 is the suggested starting point.
-# PROVISIONAL: sweep it with the `content_rescore_weight` request param.
+# RRF weight of the content chunk rescore in hybrid search (0 = off). Enable only
+# after resources are re-embedded, or the search fails; try 0.5.
 VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = get_float(
     name="VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", default=0
 )
 
-# Smallest best-chunk similarity (MaxSim, cosine) that earns a resource a rank
-# from the content arm. RRF fuses ranks, not scores, so without a floor a
-# resource whose content barely relates to the query would still get a content
-# rank -- and outrank one without content files -- just for having attachments.
-# PROVISIONAL: calibrated by eye for text-embedding-3-large, where an on-topic
-# chunk scores ~0.4-0.6 and an unrelated one ~0.1-0.2.
+# RRF weight of the keyword search over full content text in hybrid search
+# (0 = off). Enable only after resources are re-embedded; try 0.3.
+VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = get_float(
+    name="VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", default=0
+)
+
+# Minimum best-chunk similarity for a content rank; without it RRF would rank
+# any resource that has attachments.
 VECTOR_SEARCH_CONTENT_MIN_SCORE = get_float(
     name="VECTOR_SEARCH_CONTENT_MIN_SCORE", default=0.3
 )
 
-# Most content chunks a resource's content multivector keeps, taken evenly
-# across its whole content. Bounds both embedding cost and storage per point
-# (a textbook PDF is ~350 chunks). 0 turns content vectors off.
+# Max content chunks embedded per resource, sampled evenly (0 = off).
 QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = get_int(
     name="QDRANT_RESOURCE_CONTENT_MAX_CHUNKS", default=64
 )
 
-# Dimensions the content chunk vectors are shortened to, for storage. Only valid
-# for Matryoshka-trained encoders (text-embedding-3-*, nomic-embed-text), whose
-# vectors keep their meaning when truncated and renormalized. An encoder with
-# fewer dimensions, or 0, keeps the encoder's full size. 512 keeps a 64-chunk
-# resource near 64 KB on disk instead of ~390 KB at 3072. Changing it needs the
-# content vector deleted from the resources collection (delete_vector_name) so
-# it is recreated at the new size.
+# Content chunk vectors are truncated to this size (Matryoshka encoders only;
+# 0 = full). Changing it requires deleting the content vector (delete_vector_name).
 QDRANT_RESOURCE_CONTENT_VECTOR_DIM = get_int(
     name="QDRANT_RESOURCE_CONTENT_VECTOR_DIM", default=512
 )
