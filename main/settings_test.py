@@ -467,6 +467,9 @@ class TestSettings(TestCase):
             "warehouse-sync-canvas-content-files-every-1-days": (
                 "learning_resources.tasks.SyncCanvasContentFilesTask"
             ),
+            "warehouse-sync-view-counts-every-3-hours": (
+                "learning_resources.tasks.SyncViewCountsTask"
+            ),
         }
         with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
             settings_vars = self.reload_settings(module="main.settings_celery")
@@ -722,5 +725,23 @@ def test_opik_reporting_disabled(name):
     with mock.patch.dict("os.environ", {**REQUIRED_SETTINGS, name: "true"}, clear=True):
         importlib.reload(sys.modules["main.settings"])
         assert os.environ[name] == "true"
+
+    importlib.reload(sys.modules["main.settings"])
+
+
+@pytest.mark.parametrize("name", ["o200k_base", "cl100k_base"])
+def test_tiktoken_encodings_load_without_download(name):
+    """Settings point tiktoken at encodings litellm bundles, so none download"""
+    import tiktoken
+    import tiktoken.load
+    import tiktoken.registry
+
+    with (
+        mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True),
+        mock.patch.dict(tiktoken.registry.ENCODINGS, clear=True),
+        mock.patch.object(tiktoken.load, "read_file", side_effect=AssertionError),
+    ):
+        importlib.reload(sys.modules["main.settings"])
+        assert tiktoken.get_encoding(name).encode("hello world")
 
     importlib.reload(sys.modules["main.settings"])

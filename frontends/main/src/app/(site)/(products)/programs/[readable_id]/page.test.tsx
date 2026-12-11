@@ -7,8 +7,11 @@ import {
   RequirementTreeBuilder,
 } from "api/mitxonline-test-utils"
 import { setMockResponse } from "api/test-utils"
+import { env } from "@/env"
 import { reqTreeChildQueries } from "@/app-pages/ProductPages/useReqTreeChildren"
-import Page from "./page"
+import Page, { generateMetadata } from "./page"
+
+const siteName = env("NEXT_PUBLIC_SITE_NAME")
 
 jest.mock("@/app/getQueryClient", () => {
   const { makeBrowserQueryClient } = jest.requireActual("@/app/getQueryClient")
@@ -88,4 +91,36 @@ test("Prefetches the requirement tree's child courses and programs", async () =>
       children.programs.queryKey,
     ]),
   )
+})
+
+test("generateMetadata uses the Wagtail Title tag and Meta description", async () => {
+  const program = factories.programs.program()
+  setMockResponse.get(
+    urls.programs.programsList({
+      readable_id: program.readable_id,
+      live: true,
+    }),
+    { results: [program] },
+  )
+  setMockResponse.get(urls.pages.programPages(program.readable_id), {
+    items: [
+      factories.pages.programPageItem({
+        program_details: program,
+        meta: {
+          seo_title: "Data Science Certificate Online",
+          search_description: "Earn an MIT credential.",
+        },
+      }),
+    ],
+  })
+
+  const meta = await generateMetadata(
+    pageProps(program.readable_id) as Parameters<typeof generateMetadata>[0],
+  )
+
+  expect(meta.title).toBe(`Data Science Certificate Online | ${siteName}`)
+  expect(meta.openGraph?.title).toBe(
+    `Data Science Certificate Online | ${siteName}`,
+  )
+  expect(meta.description).toBe("Earn an MIT credential.")
 })

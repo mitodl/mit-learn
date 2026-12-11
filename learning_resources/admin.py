@@ -11,12 +11,15 @@ from django.contrib.auth import get_permission_codename
 from django.contrib.postgres.fields import ArrayField
 from django.contrib.postgres.forms import SimpleArrayField
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.urls import path, reverse
 from django.utils.html import format_html
 
 from learning_resources import constants, models
+from learning_resources.api import clear_featured_list_caches
 from learning_resources.profiles import admin as profiles_admin  # noqa: F401
+from learning_resources.utils import clear_featured_list_caches_on_commit, is_featured
 
 
 class LineSeparatedArrayField(SimpleArrayField):
@@ -455,6 +458,26 @@ class LearningResourceAdmin(admin.ModelAdmin):
         qs = super().get_queryset(request)
         return qs.for_serialization()
 
+    # A featured path, or an item in one, edited here changes what the
+    # featured lists serve. The checks run before a delete cascades away the
+    # path items; the clear runs after the admin's transaction commits.
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if change and is_featured([obj.id]):
+            clear_featured_list_caches_on_commit()
+
+    def delete_model(self, request, obj):
+        featured = is_featured([obj.id])
+        super().delete_model(request, obj)
+        if featured:
+            clear_featured_list_caches_on_commit()
+
+    def delete_queryset(self, request, queryset):
+        featured = is_featured(list(queryset.values_list("id", flat=True)))
+        super().delete_queryset(request, queryset)
+        if featured:
+            clear_featured_list_caches_on_commit()
+
     def get_urls(self):
         """Add the context document endpoint to the resource admin's URLs."""
         info = self.opts.app_label, self.opts.model_name
@@ -751,5 +774,35 @@ admin.site.register(
 admin.site.register(models.CredentialMetadata, CredentialMetadataAdmin)
 
 
+class FeaturedListAdmin(admin.ModelAdmin):
+    """
+    Choose which learning path each featured list slot shows. The frontend
+    asks for slots by slug, so a slug can't change once created.
+    """
+
+    model = models.FeaturedList
+    list_display = ("slug", "learning_path", "description", "updated_on")
+    list_select_related = ("learning_path",)
+    search_fields = ("slug", "learning_path__title")
+    autocomplete_fields = ("learning_path",)
+    fields = ("slug", "learning_path", "description")
+
+    def get_readonly_fields(self, request, obj=None):  # noqa: ARG002
+        return ("slug",) if obj else ()
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        transaction.on_commit(clear_featured_list_caches)
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        transaction.on_commit(clear_featured_list_caches)
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, queryset)
+        transaction.on_commit(clear_featured_list_caches)
+
+
+admin.site.register(models.FeaturedList, FeaturedListAdmin)
 admin.site.register(models.ETLSourceOwnership, ETLSourceOwnershipAdmin)
 admin.site.register(models.ETLShadowRun, ETLShadowRunAdmin)

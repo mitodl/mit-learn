@@ -22,6 +22,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_litellm import ChatLiteLLM
 from pydantic import BaseModel, ValidationError
 
+import learning_resources.litellm_models  # noqa: F401 registers gpt-6-luna
 from learning_resources.models import (
     ClaimExtraction,
     LearningResourceRun,

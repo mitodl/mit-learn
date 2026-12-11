@@ -22,10 +22,7 @@ _BREAK = re.compile(
 
 @functools.cache
 def _load_encoding(name: str) -> tiktoken.Encoding:
-    # importing litellm points tiktoken at the encodings litellm bundles, so
-    # loading one doesn't download it
-    import litellm  # noqa: F401
-
+    # settings.py points tiktoken at the encodings litellm bundles
     return tiktoken.get_encoding(name)
 
 

@@ -319,6 +319,14 @@ if (
                 "schedule": crontab(minute=0, hour=15),
                 "kwargs": {"full_refresh": True},
             },
+            # The platform rebuilds the view counts every 4 hours, so this
+            # keeps the legacy task's 3-hour freshness. One small view, one
+            # row per resource.
+            "warehouse-sync-view-counts-every-3-hours": {
+                "task": "learning_resources.tasks.SyncViewCountsTask",
+                "schedule": crontab(minute=40, hour="*/3"),
+                "kwargs": {"full_refresh": True},
+            },
         }
     )
 
