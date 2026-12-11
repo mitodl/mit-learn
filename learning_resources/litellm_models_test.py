@@ -19,3 +19,4 @@ def test_gpt_6_luna_without_remote_model_list(mocker, model):
 
     assert litellm.get_max_tokens(model) == 128000
     assert litellm.model_cost[model]["input_cost_per_token"] > 0
+    assert litellm.model_cost[model]["supports_tool_choice"] is True

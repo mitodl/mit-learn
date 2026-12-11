@@ -16,6 +16,8 @@ GPT_6_LUNA = {
     "input_cost_per_token": 1e-07,
     "output_cost_per_token": 5e-07,
     "cache_read_input_token_cost": 1e-08,
+    # without it, drop_params drops tool_choice from claim extraction's calls
+    "supports_tool_choice": True,
 }
 
 litellm.register_model(
