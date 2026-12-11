@@ -11,7 +11,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("learning_resources", "0146_contentfile_is_assessment"),
+        ("learning_resources", "0147_featured_list"),
     ]
 
     operations = [
