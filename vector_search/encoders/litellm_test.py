@@ -12,6 +12,7 @@ import ol_llm
 import pytest
 from django.conf import settings
 from litellm import EmbeddingResponse, Usage
+from litellm.caching.caching import Cache
 
 from main.azure_openai import azure_openai_litellm_params
 from vector_search.encoders.litellm import (
@@ -72,6 +73,28 @@ def _timed_responses(*delays):
         return _embedding_response([float(idx), 0.2, 0.3])
 
     return side_effect
+
+
+def test_litellm_embedding_cache_hit(mocker):
+    """
+    A real litellm cache hit works with the installed dependencies.
+
+    litellm 1.103 to 1.111 import fastapi, which isn't installed, on every sync
+    cache hit. The tests that patch ``embedding`` never reach that code.
+    """
+    mocker.patch.object(
+        litellm, "cache", Cache(type="local", supported_call_types=["embedding"])
+    )
+    kwargs = {
+        "model": "text-embedding-3-small",
+        "input": ["test"],
+        "api_key": "test",
+        "mock_response": [0.1, 0.2],
+        "cache": {"caching": True, "ttl": 60},
+    }
+    litellm.embedding(**kwargs)
+
+    assert litellm.embedding(**kwargs)._hidden_params["cache_hit"] is True  # noqa: SLF001
 
 
 @patch("vector_search.encoders.litellm.embedding")
