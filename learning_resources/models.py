@@ -633,6 +633,12 @@ class LearningResource(TimestampedModel):
         if not published_runs:
             return None
 
+        # A run in another language (languages set, none of them English) is
+        # picked only when the resource has no other run
+        published_runs = [
+            run for run in published_runs if not run.languages or "en" in run.languages
+        ] or published_runs
+
         now = now_in_utc()
 
         # Find the most recent run with a currently active enrollment period

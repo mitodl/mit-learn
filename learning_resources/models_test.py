@@ -111,6 +111,62 @@ def test_best_run_and_published_runs_ignore_variant_runs():
     assert b2b_run not in serialized_resource.published_runs
 
 
+def _enrollable_run(resource, *, languages, starts_in_days):
+    """Create a published run, open for enrollment, in the given languages"""
+    now = now_in_utc()
+    return LearningResourceRunFactory.create(
+        learning_resource=resource,
+        published=True,
+        is_variant=False,
+        languages=languages,
+        start_date=now + timedelta(days=starts_in_days),
+        end_date=now + timedelta(days=starts_in_days + 90),
+        enrollment_start=now - timedelta(days=1),
+        enrollment_end=now + timedelta(days=30),
+    )
+
+
+@pytest.mark.parametrize("prefetched", [True, False])
+@pytest.mark.parametrize("english_languages", [None, [], ["en"], ["en", "es"]])
+def test_best_run_prefers_english_runs(prefetched, english_languages):
+    """A run in another language loses to an English run that would otherwise lose"""
+    resource = LearningResourceFactory.create(
+        resource_type=LearningResourceType.course.name
+    )
+    resource.runs.all().delete()
+    _enrollable_run(resource, languages=["el"], starts_in_days=1)
+    english_run = _enrollable_run(
+        resource, languages=english_languages, starts_in_days=10
+    )
+
+    loaded = (
+        LearningResource.objects.for_serialization()
+        if prefetched
+        else LearningResource.objects
+    ).get(id=resource.id)
+
+    assert loaded.best_run == english_run
+
+
+@pytest.mark.parametrize("prefetched", [True, False])
+def test_best_run_picks_another_language_when_there_is_no_other_run(prefetched):
+    """With only runs in other languages, the best run is picked from them"""
+    resource = LearningResourceFactory.create(
+        resource_type=LearningResourceType.course.name
+    )
+    resource.runs.all().delete()
+    first_run = _enrollable_run(resource, languages=["el"], starts_in_days=1)
+    _enrollable_run(resource, languages=["zh_HANS"], starts_in_days=10)
+
+    loaded = (
+        LearningResource.objects.for_serialization()
+        if prefetched
+        else LearningResource.objects
+    ).get(id=resource.id)
+
+    assert loaded.best_run == first_run
+
+
 def test_learning_resources_views_count():
     """Test that views count is correct"""
     course = CourseFactory.create()

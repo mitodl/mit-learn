@@ -1508,6 +1508,37 @@ def test_transform_run_with_non_default_variant_is_unpublished(mocker):
 
 
 @pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("en", None),
+        ("el", ["el"]),
+        ("zh_HANS", ["zh_HANS"]),
+    ],
+)
+def test_transform_run_languages(language, expected):
+    """A run's languages are its MITx Online language, left blank for English"""
+    course = {
+        "page": {"page_url": "/courses/test/", "live": True, "instructors": []},
+    }
+    run = {
+        "title": "Run",
+        "courseware_id": "course-v1:MITxT+TEST+1T2026",
+        "start_date": "2024-01-01T00:00:00Z",
+        "end_date": None,
+        "enrollment_start": None,
+        "enrollment_end": None,
+        "enrollment_modes": [],
+        "page": {},
+    }
+    if language is not None:
+        run["language"] = language
+
+    assert _transform_run(run, course)["languages"] == expected
+
+
+@pytest.mark.parametrize(
     ("cert_type", "expected_cert_type", "error"),
     [
         ("Certificate of Completion", CertificationType.completion.name, False),
