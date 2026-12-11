@@ -26,12 +26,16 @@ const SANITIZE_CONFIG: Config = {
   ALLOWED_URI_REGEXP: /^(?:(?:https|mailto):)|^(?:data:image\/)/i,
 }
 
+/** Ends the accessible name of a link that opens in a new tab. */
+const NEW_TAB_HINT = " (opens in a new tab)"
+
 /**
- * Sanitizes the HTML and sets target="_blank" on links to other origins. The
- * target is set on the sanitized DOM, which is then serialized once. Editing
- * the serialized string instead is unsafe: some serializers (older browsers,
- * jest's jsdom) leave "<" and ">" raw inside attribute values, so a string
- * edit can turn attribute text into markup.
+ * Sanitizes the HTML. Links to other origins get target="_blank" and visually
+ * hidden text that tells screen readers they open in a new tab. Both are added
+ * to the sanitized DOM, which is then serialized once. Editing the serialized
+ * string instead is unsafe: some serializers (older browsers, jest's jsdom)
+ * leave "<" and ">" raw inside attribute values, so a string edit can turn
+ * attribute text into markup.
  */
 const sanitizeHtml = (html: string): string => {
   const fragment = DOMPurify.sanitize(html, {
@@ -40,18 +44,28 @@ const sanitizeHtml = (html: string): string => {
   })
   // Null when sanitizing removes the whole document, as htmlToPlainText notes.
   if (!fragment) return ""
+  const doc = fragment.ownerDocument
   fragment.querySelectorAll("a[href]").forEach((anchor) => {
     const { target } = externalLinkProps(anchor.getAttribute("href") ?? "")
-    if (target) anchor.setAttribute("target", target)
+    if (!target) return
+    anchor.setAttribute("target", target)
+    // A span inside the link, not an aria-label: an aria-label would replace
+    // the link's content, so an image link would lose its alt text.
+    const hint = doc.createElement("span")
+    // MITLearnGlobalStyles hides .raw-html .visually-hidden on screen.
+    hint.className = "visually-hidden"
+    hint.textContent = NEW_TAB_HINT
+    anchor.append(hint)
   })
-  const container = fragment.ownerDocument.createElement("div")
+  const container = doc.createElement("div")
   container.append(fragment)
   return container.innerHTML
 }
 
 /**
  * Sanitizes an HTML string and renders it. Render HTML from the mitxonline CMS
- * through this component; external links in it open in a new tab.
+ * through this component; external links in it open in a new tab, and screen
+ * readers announce that.
  */
 const UnstyledRawHTML: React.FC<UnstyledRawHTMLProps> = memo(
   ({ html, className, Component = "div" }) => {
