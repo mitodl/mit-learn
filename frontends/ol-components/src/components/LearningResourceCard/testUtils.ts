@@ -1,5 +1,5 @@
 import { DeliveryEnum, ResourceTypeEnum } from "api"
-import { factories } from "api/test-utils"
+import * as factories from "api/test-utils/factories"
 
 const _makeResource = factories.learningResources.resource
 

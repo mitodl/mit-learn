@@ -1,5 +1,5 @@
 import React, { useState } from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { faker } from "@faker-js/faker/locale/en"
 import { CheckboxChoiceBoxField } from "./ChoiceBoxField"
 import type { CheckboxChoiceBoxFieldProps } from "./ChoiceBoxField"
@@ -52,7 +52,7 @@ const StateWrapper = (props: CheckboxChoiceBoxFieldProps) => {
 }
 
 const meta: Meta<typeof CheckboxChoiceBoxField> = {
-  title: "smoot-design/ChoiceBoxField",
+  title: "smoot-design/ChoiceBoxField/Checkbox",
   component: StateWrapper,
 }
 

@@ -1,5 +1,5 @@
 import React from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { Link } from "./Link"
 import styled from "@emotion/styled"
 
@@ -28,7 +28,7 @@ const COLORS = [
 ] as const
 
 type Story = StoryObj<typeof Link>
-export const story: Story = {
+export const Default: Story = {
   render: () => {
     return (
       <Container>
