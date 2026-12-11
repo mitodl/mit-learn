@@ -1,7 +1,31 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>mitodl/.github:renovate-config"],
+  "npm": {
+    "enabled": false
+  },
   "packageRules": [
+    {
+      "description": "The frontend moved to mitodl/learn-frontend, which updates its own dependencies. The frontend-moved CI job fails any branch that changes these files, including Renovate's.",
+      "matchFileNames": [
+        "frontends/**",
+        "e2e/**",
+        ".yarn/**",
+        "scripts/memcheck/**",
+        "playwright.config.ts",
+        "package.json",
+        "yarn.lock",
+        ".yarnrc.yml",
+        "Dockerfile.watch",
+        "scripts/check-api-client-versions.sh",
+        "scripts/install_yarn.js",
+        "scripts/test/jest-repeat.sh",
+        "env/frontend.env",
+        "env/frontend.local.example.env",
+        ".github/workflows/publish-pages.yml"
+      ],
+      "enabled": false
+    },
     {
       "allowedVersions": "<6",
       "matchPackageNames": ["django", "Django"]
