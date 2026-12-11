@@ -17,8 +17,8 @@ from learning_resources.constants import GROUP_CONTENT_FILE_CONTENT_VIEWERS
 from main.utils import cache_page_for_anonymous_users, db_sync_to_async
 from main.views import AsyncAPIView
 from vector_search.constants import (
-    CONTENT_FILES_COLLECTION_NAME,
     CONTENT_FILES_RETRIEVE_PAYLOAD,
+    CONTENT_FILES_SEARCH_COLLECTION_NAME,
     DEFAULT_EMPTY_QUERY_ORDER_BY,
     NULLABLE_ORDER_BY_KEYS,
     ORDER_BY_MISSING_TAIL_DEFAULT,
@@ -838,9 +838,9 @@ class ContentFilesVectorSearchView(QdrantView):
             limit = request_data.data.get("limit", 10)
             offset = request_data.data.get("offset", 0)
             collection_name_override = request_data.data.get("collection_name")
-            collection_name = CONTENT_FILES_COLLECTION_NAME
+            collection_name = CONTENT_FILES_SEARCH_COLLECTION_NAME
             # Syllabus chat names "content_files" explicitly: that means the
-            # configured content-file collection, wherever it is
+            # configured content-file search collection, wherever it is
             if collection_name_override and collection_name_override != "content_files":
                 collection_name = (
                     f"{settings.QDRANT_BASE_COLLECTION_NAME}.{collection_name_override}"
