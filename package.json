@@ -32,7 +32,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "video.js": "^8.23.7",
-    "@mitodl/mit-learn-api-axios": "file:./frontends/api/mit-learn-api-axios-87fda9336f91.tgz"
+    "@mitodl/mit-learn-api-axios": "file:./frontends/api/mit-learn-api-axios-e34ad11114e6.tgz"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.1",

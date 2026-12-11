@@ -2997,13 +2997,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mitodl/mit-learn-api-axios@file:./frontends/api/mit-learn-api-axios-87fda9336f91.tgz::locator=mit-learn%40workspace%3A.":
-  version: 0.0.0-branch.g87fda9336f91
-  resolution: "@mitodl/mit-learn-api-axios@file:./frontends/api/mit-learn-api-axios-87fda9336f91.tgz#./frontends/api/mit-learn-api-axios-87fda9336f91.tgz::hash=effeee&locator=mit-learn%40workspace%3A."
+"@mitodl/mit-learn-api-axios@file:./frontends/api/mit-learn-api-axios-e34ad11114e6.tgz::locator=mit-learn%40workspace%3A.":
+  version: 0.0.0-branch.ge34ad11114e6
+  resolution: "@mitodl/mit-learn-api-axios@file:./frontends/api/mit-learn-api-axios-e34ad11114e6.tgz#./frontends/api/mit-learn-api-axios-e34ad11114e6.tgz::hash=7fd3cd&locator=mit-learn%40workspace%3A."
   dependencies:
     "@types/node": "npm:^22.0.0"
     axios: "npm:^1.6.5"
-  checksum: 10/79b22849d16d440f439e3cd1fc7ba21e5855d8dfe8c00a5ecb1558fd87308f70932bcfc19e51ab217b3233805c6bebeebe7241699adcd42c87790d8c51589ad1
+  checksum: 10/ac1010b9de1d93b260a9b8b092573ea6e6ced677755661bf82de0816899c1d34522e8a4f66ffd157d16e2f5931b747da16923e7027517dcde2992874f8c22d49
   languageName: node
   linkType: hard
 
