@@ -544,6 +544,9 @@ describe("VideoPage", () => {
         "href",
         "https://creativecommons.org/licenses/by-nc/4.0/",
       )
+      screen.getByText(
+        /^The content of this course is licensed under the Creative Commons/,
+      )
     })
 
     test("shows no license on a series without one", async () => {

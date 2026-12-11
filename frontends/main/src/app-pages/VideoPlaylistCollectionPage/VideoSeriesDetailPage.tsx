@@ -219,7 +219,9 @@ const VideoSeriesDetailPage: React.FC<VideoSeriesDetailPageProps> = ({
             </Styled.ScreenReaderOnly>
           )}
 
-          {!isLoading && <OcwLicense license={video?.video?.license} />}
+          {!isLoading && (
+            <OcwLicense scope="video" license={video?.video?.license} />
+          )}
         </VideoContainer>
       </Styled.ContentArea>
     </Styled.PageWrapper>

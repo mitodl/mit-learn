@@ -300,7 +300,9 @@ const VideoDetailPage: React.FC<VideoDetailPageProps> = ({
             </Styled.ScreenReaderOnly>
           )}
 
-          {!isLoading && <OcwLicense license={video?.video?.license} />}
+          {!isLoading && (
+            <OcwLicense scope="video" license={video?.video?.license} />
+          )}
 
           {playlistId && (
             <section id="more-from-playlist" tabIndex={-1}>

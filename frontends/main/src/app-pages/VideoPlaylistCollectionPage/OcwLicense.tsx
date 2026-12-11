@@ -62,21 +62,31 @@ const LICENSES: Record<
   },
 }
 
+const SUBJECTS = {
+  video: "This video is",
+  course: "The content of this course is",
+}
+
 type OcwLicenseProps = {
   license?: string | null
+  /**
+   * What the license covers: a video page shows the video's own license, a
+   * series page the most restrictive license among the course's videos
+   */
+  scope: keyof typeof SUBJECTS
 }
 
 /**
  * The Creative Commons license of an OCW video or playlist. Renders nothing
  * without a license, or for one OCW videos are not published under.
  */
-const OcwLicense: React.FC<OcwLicenseProps> = ({ license }) => {
+const OcwLicense: React.FC<OcwLicenseProps> = ({ license, scope }) => {
   const details = license ? LICENSES[license] : undefined
   if (!license || !details) return null
   return (
     <Card>
       <Text>
-        The content of this course is licensed under the Creative Commons{" "}
+        {SUBJECTS[scope]} licensed under the Creative Commons{" "}
         <a href={license} {...externalLinkProps(license)}>
           {details.name}
         </a>
