@@ -2677,6 +2677,28 @@ def test_search_collection_is_not_managed(mocker, settings):
     assert RESOURCES_COLLECTION_NAME in touched
 
 
+@pytest.mark.django_db
+@pytest.mark.usefixtures("platform_search_collection")
+def test_content_file_chunks_for_resource_read_the_search_collection(mocker):
+    """The credential lookup's content-file chunks come from the search collection"""
+    qdrant = mocker.AsyncMock()
+    qdrant.query_points.return_value = MagicMock(points=[])
+    client_for = mocker.patch(
+        "vector_search.utils.async_qdrant_client", return_value=qdrant
+    )
+    resource = LearningResourceFactory.create()
+
+    chunks = async_to_sync(vs_utils.async_content_file_chunks_for_resource)(
+        resource, "what will I learn"
+    )
+
+    assert chunks == []
+    client_for.assert_called_once_with(PLATFORM_COLLECTION)
+    assert qdrant.query_points.call_args.kwargs["collection_name"] == (
+        PLATFORM_COLLECTION
+    )
+
+
 def test_query_conditions_on_an_unmapped_collection_use_the_content_file_map():
     """A collection named through the content-file endpoint keeps its filters"""
     conditions = qdrant_query_conditions(
@@ -2718,6 +2740,8 @@ def test_embed_resources_retry_writes_course_metadata(mocker):
 @pytest.mark.usefixtures("platform_search_collection")
 def test_embed_content_files_writes_to_learns_collection(mocker):
     """Content-file embeddings go to Learn's collection, whatever search reads"""
+    # the text splitter tests leave a mocked splitter in this cache
+    _get_text_splitter.cache_clear()
     clients = {}
 
     def client_for(collection_name=None):

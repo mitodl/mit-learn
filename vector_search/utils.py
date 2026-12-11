@@ -116,9 +116,8 @@ def _cluster(collection_name):
     (QDRANT_CONTENT_FILES_SEARCH_HOST).
     """
     if (
-        collection_name
-        == CONTENT_FILES_SEARCH_COLLECTION_NAME
-        != (CONTENT_FILES_COLLECTION_NAME)
+        collection_name == CONTENT_FILES_SEARCH_COLLECTION_NAME
+        and collection_name != CONTENT_FILES_COLLECTION_NAME
     ):
         return (
             settings.QDRANT_CONTENT_FILES_SEARCH_HOST or settings.QDRANT_HOST,
