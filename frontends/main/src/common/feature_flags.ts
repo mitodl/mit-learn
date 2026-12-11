@@ -16,7 +16,6 @@ export enum FeatureFlags {
   B2BLearnerAnalytics = "b2b-learner-analytics",
   SelfServiceRefunds = "self-service-refunds",
   DisableHybridSearch = "disable-hybrid-search",
-  DepartmentPageRedesign = "department-page-redesign",
   ContactUs = "contact-us",
   EducatorPage = "educator-page",
   SupportPage = "support-page",

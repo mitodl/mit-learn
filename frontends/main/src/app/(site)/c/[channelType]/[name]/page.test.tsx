@@ -160,44 +160,22 @@ const prefetchedGroups = () =>
       ),
     )
 
-test("a bare topic URL also prefetches the redesign's courses and programs", async () => {
-  // Which page the client draws is a PostHog flag the server cannot read, so
-  // both searches are prefetched and either one hydrates.
-  const channel = setupChannel()
+test.each([ChannelTypeEnum.Topic, ChannelTypeEnum.Department])(
+  "a bare %s URL prefetches only the courses and programs it opens on",
+  async (channelType) => {
+    const channel = setupChannel(channelType)
 
-  await Page({
-    params: Promise.resolve({
-      channelType: channel.channel_type,
-      name: channel.name,
-    }),
-    searchParams: Promise.resolve({}),
-  })
+    await Page({
+      params: Promise.resolve({
+        channelType: channel.channel_type,
+        name: channel.name,
+      }),
+      searchParams: Promise.resolve({}),
+    })
 
-  expect(prefetchedGroups()).toEqual(
-    expect.arrayContaining([[], ["course", "program"]]),
-  )
-  expect(prefetchedGroups()).toHaveLength(2)
-})
-
-test("a bare department URL prefetches the same two searches", async () => {
-  // The redesigned department page draws the same tabs as a topic, so it
-  // opens on the same groups -- and a type left out of the server's guard is
-  // a page that discards what was prefetched for it and asks again.
-  const channel = setupChannel(ChannelTypeEnum.Department)
-
-  await Page({
-    params: Promise.resolve({
-      channelType: channel.channel_type,
-      name: channel.name,
-    }),
-    searchParams: Promise.resolve({}),
-  })
-
-  expect(prefetchedGroups()).toEqual(
-    expect.arrayContaining([[], ["course", "program"]]),
-  )
-  expect(prefetchedGroups()).toHaveLength(2)
-})
+    expect(prefetchedGroups()).toEqual([["course", "program"]])
+  },
+)
 
 test("a topic URL naming its groups prefetches only those", async () => {
   const channel = setupChannel()

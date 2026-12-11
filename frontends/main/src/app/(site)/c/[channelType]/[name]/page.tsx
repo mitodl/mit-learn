@@ -103,11 +103,6 @@ const Page: React.FC<AppPageProps<"/c/[channelType]/[name]">> = async ({
      * so the answer has to be in hand for the first paint: without it the hero
      * renders as though there were a row, then reframes when the row turns out
      * not to exist.
-     *
-     * Not conditional on the redesign flag, which a server component cannot
-     * read. The row is the redesign's, so a department still drawing the page
-     * it had before the redesign has no use for this request. A topic channel
-     * has no other page left to draw, so for topics it is always wanted.
      */
     redesignedChannelType &&
       queryClient.prefetchQuery(
@@ -150,9 +145,20 @@ const Page: React.FC<AppPageProps<"/c/[channelType]/[name]">> = async ({
 
   const requestParams: Parameters<typeof getSearchParams>[0]["requestParams"] =
     validateRequestParams(search)
+  /**
+   * A redesigned page opens on courses and programs, so a bare URL to one
+   * searches for those where every other page searches everything. This has
+   * to be the request the default tab makes, or the client discards what was
+   * prefetched and asks again.
+   */
+  const resourceTypeGroups =
+    redesignedChannelType && !search.resource_type_group
+      ? findActiveTab(TOPIC_TABS, []).resource_type_groups
+      : undefined
   const searchRequest = getSearchParams({
     requestParams,
     constantSearchParams,
+    resourceTypeGroups,
     facetNames,
     page: Number(search.page ?? 1),
   })
@@ -189,36 +195,7 @@ const Page: React.FC<AppPageProps<"/c/[channelType]/[name]">> = async ({
     )
   }
 
-  /**
-   * A redesigned page opens on courses and programs, so a bare URL to one
-   * searches for those where every other page searches everything. Which page
-   * the client draws is a PostHog flag the server cannot read, so both are
-   * prefetched until the flag is gone -- either way the first render is the
-   * server's rather than a second request.
-   *
-   * Every channel type the redesign covers, not the topic alone: they draw
-   * the same tabs, so a bare URL to any of them opens on the same groups, and
-   * a type left out here is a page that discards what was prefetched for it
-   * and asks again.
-   */
-  const redesignDefaultGroups =
-    redesignedChannelType && !search.resource_type_group
-      ? findActiveTab(TOPIC_TABS, []).resource_type_groups
-      : []
-
-  await Promise.all([
-    prefetchSearch(searchRequest),
-    redesignDefaultGroups.length > 0 &&
-      prefetchSearch(
-        getSearchParams({
-          requestParams,
-          constantSearchParams,
-          resourceTypeGroups: redesignDefaultGroups,
-          facetNames,
-          page: Number(search.page ?? 1),
-        }),
-      ),
-  ])
+  await prefetchSearch(searchRequest)
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>

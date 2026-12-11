@@ -16,7 +16,6 @@ import type { Channel } from "api/v0"
 import { ChannelTypeEnum } from "api/v0"
 import ChannelPage from "./ChannelPage"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
-import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
 import { FeatureFlags } from "@/common/feature_flags"
 import { PostHogEvents } from "@/common/constants"
 import { capturePostHog } from "@/common/analytics/posthog"
@@ -34,7 +33,6 @@ jest.mock("@/common/analytics/posthog", () => ({
   capturePostHog: jest.fn(),
   initPostHog: jest.fn(),
 }))
-jest.mock("@/common/useFeatureFlagsSettled")
 
 const mockedUseFeatureFlag = jest.mocked(useFeatureFlag)
 
@@ -52,9 +50,6 @@ const mockFeatureFlags = (flags: Partial<Record<FeatureFlags, boolean>>) => {
 // one; the cases that need a flag set it for themselves.
 beforeEach(() => {
   mockFeatureFlags({})
-  /* The page holds a spinner until the flags are in rather than render on a
-     fallback value, so without this every case here waits on one. */
-  jest.mocked(useFeatureFlagsSettled).mockReturnValue(true)
 })
 
 const setMockApiResponses = ({
@@ -97,7 +92,8 @@ const setMockApiResponses = ({
     channel,
   )
 
-  // A topic hero carries a Featured row, which reads the channel's own list.
+  // A redesigned hero (topic or department) carries a Featured row, which
+  // reads the channel's own list.
   setMockResponse.get(
     expect.stringContaining(
       urls.channels.featured(channel.channel_type, channel.name),
@@ -319,7 +315,9 @@ describe("ChannelSearch", () => {
     offerors.results[1]!.display_facet = false
     offerors.results[2]!.display_facet = false
 
-    const resources = factories.learningResources.resources({
+    /* Courses: hybrid search counts the facets from the results the open tab
+       keeps, and the page opens on Courses & Programs. */
+    const resources = factories.learningResources.courses({
       count: 3,
     }).results
     resources.forEach((resource, i) => {
@@ -332,9 +330,8 @@ describe("ChannelSearch", () => {
     })
 
     const { channel } = setMockApiResponses({
-      /* Department, not Topic: "Offered By" is a sidebar facet, and the topic
-         design has no sidebar -- its bar offers Format, Certificate and Free
-         only. Department still renders the facet this asserts. */
+      /* Department, not Topic: the topic drawer stops short of "Offered By",
+         and the department drawer carries it. */
       channelPatch: { channel_type: ChannelTypeEnum.Department },
       offerors,
       search: {
@@ -356,7 +353,10 @@ describe("ChannelSearch", () => {
       url: `/c/${channel.channel_type}/${channel.name}?q=python&professional=true`,
     })
 
-    const showFacetButton = await screen.findByRole("button", {
+    await user.click(await screen.findByRole("button", { name: "Filter" }))
+    const showFacetButton = await within(
+      await screen.findByRole("presentation"),
+    ).findByRole("button", {
       name: /Offered By/i,
     })
     await user.click(showFacetButton)
@@ -431,11 +431,8 @@ describe("ChannelSearch", () => {
     },
   )
 
+  /* Topic and department omitted: their design has no facet sidebar. */
   test.each([
-    {
-      channelType: ChannelTypeEnum.Department,
-      displayedFacets: ["Certificate", "Offered By", "Topic", "Format"],
-    },
     {
       channelType: ChannelTypeEnum.Unit,
       displayedFacets: ["Certificate", "Department", "Topic", "Format"],
@@ -593,11 +590,9 @@ describe("ChannelSearch", () => {
     expect(location.current.searchParams.get("q")).toBe("woof")
   })
 
-  /* Topic omitted: its design has no facet sidebar for this to appear in. */
-  test.each([
-    { channelType: ChannelTypeEnum.Department },
-    { channelType: ChannelTypeEnum.Unit },
-  ])(
+  /* A unit channel: topic and department pages have no facet sidebar for
+     this to appear in. */
+  test.each([{ channelType: ChannelTypeEnum.Unit }])(
     "Shows Resource Category facet only when resource_type_group=learning_material ($channelType)",
     async ({ channelType }) => {
       const { channel } = setMockApiResponses({
@@ -744,7 +739,7 @@ describe("ChannelSearch", () => {
 
   test("other channels keep separate Courses and Programs tabs", async () => {
     const { channel } = setMockApiResponses({
-      channelPatch: { channel_type: ChannelTypeEnum.Department },
+      channelPatch: { channel_type: ChannelTypeEnum.Unit },
     })
 
     renderWithProviders(<ChannelPage />, {
@@ -800,7 +795,7 @@ describe("ChannelSearch", () => {
 
   test("other channels keep the narrow screen's filter drawer", async () => {
     const { channel } = setMockApiResponses({
-      channelPatch: { channel_type: ChannelTypeEnum.Department },
+      channelPatch: { channel_type: ChannelTypeEnum.Unit },
     })
 
     renderWithProviders(<ChannelPage />, {
