@@ -1388,6 +1388,96 @@ def test_extract_content_blank_ocr_falls_back_to_tika(
     assert result["content"] == "tika text"
 
 
+SPANISH_TEXT = "Comenzaremos nuestra configuración de evaluación"
+
+
+VTT_DOCUMENT = f"WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n{SPANISH_TEXT}"
+
+
+@pytest.mark.parametrize(
+    ("file_extension", "document", "expected"),
+    [
+        (".srt", f"1\n00:00:00,000 --> 00:00:02,000\n{SPANISH_TEXT}\n", SPANISH_TEXT),
+        (
+            ".srt",
+            f"﻿1\n00:00:00,000 --> 00:00:02,000\n{SPANISH_TEXT}\n",
+            SPANISH_TEXT,
+        ),
+        (
+            ".sjson",
+            f'{{"start": [0], "end": [2000], "text": ["{SPANISH_TEXT}"]}}',
+            SPANISH_TEXT,
+        ),
+        # a .vtt has no transform, so its text is kept whole, as tika returns it
+        (".vtt", f"{VTT_DOCUMENT}\n", VTT_DOCUMENT),
+    ],
+)
+def test_extract_content_decodes_utf8_transcripts(  # noqa: PLR0913
+    mocker, settings, tmp_path, file_extension, document, expected
+):
+    """A UTF-8 transcript is decoded as UTF-8 rather than by tika's charset guess"""
+    settings.SKIP_TIKA = False
+    mock_tika = mocker.patch("learning_resources.etl.utils.extract_text_metadata")
+    result = utils._extract_content(  # noqa: SLF001
+        document.encode("utf-8"),
+        {
+            "source_path": f"static/video-es-419{file_extension}",
+            "file_extension": file_extension,
+            "mime_type": "text/plain",
+            "title": "Video",
+        },
+        str(tmp_path),
+        "test-key",
+    )
+    assert result == {"content": expected, "content_title": "Video"}
+    mock_tika.assert_not_called()
+
+
+def test_extract_content_sends_a_non_utf8_transcript_to_tika(
+    mocker, settings, tmp_path
+):
+    """A transcript that isn't UTF-8 is left to tika's charset detection"""
+    settings.SKIP_TIKA = False
+    document = f"1\n00:00:00,000 --> 00:00:02,000\n{SPANISH_TEXT}\n".encode("latin-1")
+    mock_tika = mocker.patch(
+        "learning_resources.etl.utils.extract_text_metadata",
+        return_value={"content": SPANISH_TEXT, "metadata": {}},
+    )
+    result = utils._extract_content(  # noqa: SLF001
+        document,
+        {
+            "source_path": "static/video-es.srt",
+            "file_extension": ".srt",
+            "mime_type": "text/plain",
+        },
+        str(tmp_path),
+        "test-key",
+    )
+    assert result == {"content": SPANISH_TEXT, "content_title": ""}
+    mock_tika.assert_called_once_with(
+        document, other_headers={"Content-Type": "text/plain"}
+    )
+
+
+@pytest.mark.parametrize("document", [b"", b"\n\n", b'{"text": [""]}'])
+def test_extract_content_empty_transcript(mocker, settings, tmp_path, document):
+    """A UTF-8 transcript with no text yields no content, without calling tika"""
+    settings.SKIP_TIKA = False
+    mock_tika = mocker.patch("learning_resources.etl.utils.extract_text_metadata")
+    file_extension = ".sjson" if document.startswith(b"{") else ".srt"
+    result = utils._extract_content(  # noqa: SLF001
+        document,
+        {
+            "source_path": f"static/video-en{file_extension}",
+            "file_extension": file_extension,
+        },
+        str(tmp_path),
+        "test-key",
+    )
+    assert result is None
+    mock_tika.assert_not_called()
+
+
 def _extract_failing_for(name, failure):
     """Return a fake _extract_content giving failure() for a file ending in name"""
 

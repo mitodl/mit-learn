@@ -57,6 +57,7 @@ from learning_resources.etl.constants import (
     ETLSource,
 )
 from learning_resources.etl.olx import (
+    TRANSCRIPT_EXTENSIONS,
     OlxArchive,
     get_edx_module_id,
     get_jump_to_url,
@@ -409,6 +410,12 @@ def text_from_sjson_content(content: str):
         log.exception("Error parsing sjson content")
 
 
+TRANSCRIPT_TRANSFORMERS = {
+    ".srt": text_from_srt_content,
+    ".sjson": text_from_sjson_content,
+}
+
+
 def is_valid_uuid(uuid_string: str) -> bool:
     """
     Check if a string is a valid UUID
@@ -583,27 +590,34 @@ def _extract_content_with_tika(
         log.info("No tika response for %s", key)
         return None
 
-    content = (tika_output.get("content") or "").strip()
-    content = _transform_content_by_type(content, file_extension)
+    tika_metadata = tika_output.get("metadata") or {}
+    return _content_dict(
+        tika_output.get("content") or "",
+        file_extension,
+        tika_metadata.get("title", ""),
+    )
 
+
+def _content_dict(content: str, file_extension: str, title: str = "") -> dict | None:
+    """Transform extracted text for its file type, or None if none is left."""
+    content = _transform_content_by_type(content.strip(), file_extension)
     if not content:
         return None
-
-    tika_metadata = tika_output.get("metadata") or {}
-    return {
-        "content": content,
-        "content_title": tika_metadata.get("title", ""),
-    }
+    return {"content": content, "content_title": title}
 
 
 def _transform_content_by_type(content: str, file_extension: str) -> str:
     """Apply file-type-specific content transformations."""
-    transformers = {
-        ".srt": text_from_srt_content,
-        ".sjson": text_from_sjson_content,
-    }
-    transformer = transformers.get(file_extension)
+    transformer = TRANSCRIPT_TRANSFORMERS.get(file_extension)
     return transformer(content) if transformer else content
+
+
+def _utf8_text(document: bytes) -> str | None:
+    """Decode document as UTF-8, dropping a BOM, or None if it isn't UTF-8."""
+    try:
+        return document.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
 
 
 def _extract_content(  # noqa: PLR0913
@@ -653,9 +667,17 @@ def _extract_content(  # noqa: PLR0913
                 _delete_unlinked_figure_versions(figure_folder)
             return content_dict
 
-    content_dict = _extract_content_with_tika(
-        document, metadata.get("mime_type"), file_extension, key
+    # Tika guesses a transcript's charset (.srt is sent as text/plain with no
+    # charset) and has read UTF-8 Spanish ones as GB18030
+    transcript = (
+        _utf8_text(document) if file_extension in TRANSCRIPT_EXTENSIONS else None
     )
+    if transcript is None:
+        content_dict = _extract_content_with_tika(
+            document, metadata.get("mime_type"), file_extension, key
+        )
+    else:
+        content_dict = _content_dict(transcript, file_extension)
     if content_dict:
         content_dict["content_title"] = (
             metadata.get("title") or content_dict["content_title"] or ""
