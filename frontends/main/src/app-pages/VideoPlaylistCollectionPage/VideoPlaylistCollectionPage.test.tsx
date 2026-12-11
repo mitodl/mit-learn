@@ -521,4 +521,44 @@ describe("VideoPage", () => {
       )
     })
   })
+
+  describe("Creative Commons license", () => {
+    test("shows the series license", async () => {
+      const series = makeSeriesPlaylist()
+      const playlist = {
+        ...series,
+        video_playlist: {
+          ...series.video_playlist!,
+          license: "https://creativecommons.org/licenses/by-nc/4.0/",
+        },
+      }
+      const episode = makeVideo({ title: "Episode One" })
+      setupApis({ playlistId: playlist.id, videos: [episode], playlist })
+
+      renderWithProviders(<VideoPage playlistId={playlist.id} />)
+
+      const link = await screen.findByRole("link", {
+        name: "Attribution-NonCommercial 4.0 International",
+      })
+      expect(link).toHaveAttribute(
+        "href",
+        "https://creativecommons.org/licenses/by-nc/4.0/",
+      )
+      screen.getByText(
+        /^The content of this course is licensed under the Creative Commons/,
+      )
+    })
+
+    test("shows no license on a series without one", async () => {
+      const playlist = makeSeriesPlaylist()
+      const episode = makeVideo({ title: "Episode One" })
+      setupApis({ playlistId: playlist.id, videos: [episode], playlist })
+
+      renderWithProviders(<VideoPage playlistId={playlist.id} />)
+
+      await screen.findByRole("heading", { name: playlist.title })
+      await screen.findAllByText(episode.title)
+      expect(screen.queryByText(/is licensed under/)).not.toBeInTheDocument()
+    })
+  })
 })

@@ -21,6 +21,7 @@ import FeaturedVideo from "./FeaturedVideo"
 import VideoCollection from "./VideoCollection"
 import RelatedPlaylist from "./RelatedPlaylist"
 import VideoContainer from "./VideoContainer"
+import OcwLicense from "./OcwLicense"
 import ShortsGrid, { isShortsList } from "./ShortsGrid"
 import FeaturedShorts, { FEATURED_SHORTS_COUNT } from "./FeaturedShorts"
 import { VIDEO_PLAYLIST_PAGE_SIZE } from "@/common/constants"
@@ -239,6 +240,14 @@ const VideoPlaylistCollectionPage: React.FC<
         <Typography variant="body1" color="text.secondary">
           No videos found.
         </Typography>
+      )}
+      {!isLoading && playlistType && (
+        <VideoContainer>
+          <OcwLicense
+            scope="course"
+            license={playlist?.video_playlist?.license}
+          />
+        </VideoContainer>
       )}
       {!isShortsPlaylist && (
         <RelatedPlaylist

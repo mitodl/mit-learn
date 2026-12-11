@@ -56,6 +56,7 @@ const makeStreamingVideo = (overrides: Partial<VideoResource> = {}) =>
       streaming_url: "https://cdn.example.com/video/index.m3u8",
       duration: "120",
       cover_image_url: null,
+      license: null,
     },
   })
 
@@ -90,6 +91,7 @@ describe("VideoResourcePlayer", () => {
         streaming_url: "https://cdn.example.com/video/index.m3u8",
         duration: "120",
         cover_image_url: null,
+        license: null,
       },
     })
     renderPlayer(video)
@@ -107,6 +109,7 @@ describe("VideoResourcePlayer", () => {
         streaming_url: null,
         duration: "120",
         cover_image_url: null,
+        license: null,
       },
       url: null,
       content_files: [
@@ -135,6 +138,7 @@ describe("VideoResourcePlayer", () => {
         streaming_url: null,
         duration: "",
         cover_image_url: null,
+        license: null,
       },
       url: null,
       content_files: [
@@ -157,6 +161,7 @@ describe("VideoResourcePlayer", () => {
         streaming_url: null,
         duration: "",
         cover_image_url: null,
+        license: null,
       },
       url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
       content_files: [],
@@ -180,6 +185,7 @@ describe("VideoResourcePlayer", () => {
         streaming_url: null,
         duration: "",
         cover_image_url: null,
+        license: null,
       },
       url: "https://example.com/not-a-video",
       image: null,
@@ -314,6 +320,7 @@ describe("VideoResourcePlayer", () => {
             streaming_url: null,
             duration: "120",
             cover_image_url: null,
+            license: null,
           },
           url: null,
           content_files: [
