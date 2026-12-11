@@ -715,9 +715,7 @@ describe("VideoSeriesDetailPage", () => {
       expect(link).toHaveAttribute("href", license)
       const card = link.closest("p")!.parentElement!
       expect(within(card).getAllByRole("presentation")).toHaveLength(icons)
-      expect(
-        screen.getByText(/The content of this course is licensed under/),
-      ).toBeInTheDocument()
+      screen.getByText(/^This video is licensed under the Creative Commons/)
     })
 
     test("shows no license for a video without one", async () => {

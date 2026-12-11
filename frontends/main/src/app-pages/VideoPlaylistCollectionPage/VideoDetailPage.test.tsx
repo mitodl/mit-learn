@@ -363,6 +363,7 @@ describe("VideoDetailPage", () => {
         "href",
         "https://creativecommons.org/licenses/by-nc/4.0/",
       )
+      screen.getByText(/^This video is licensed under the Creative Commons/)
     })
 
     test("shows no license for a video without one", async () => {
