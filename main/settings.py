@@ -977,8 +977,6 @@ LITELLM_TOKEN_ENCODING_NAME = get_string(
 )
 # litellm 1.103+ no longer points tiktoken at its bundled encodings on import,
 # and tiktoken downloads them on first use otherwise. Found without importing it.
-# The pinned 1.100.4 still sets this itself on import, so it's redundant until
-# the next bump.
 os.environ.setdefault(
     "TIKTOKEN_CACHE_DIR",
     str(Path(find_spec("litellm").origin).parent / "litellm_core_utils" / "tokenizers"),

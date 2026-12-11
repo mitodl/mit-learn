@@ -76,15 +76,8 @@ def _timed_responses(*delays):
 
 
 def test_litellm_embedding_cache_hit(mocker):
-    """
-    A real litellm cache hit works with the installed dependencies.
-
-    litellm 1.103 to 1.111 import fastapi, which isn't installed, on every sync
-    cache hit. The tests that patch ``embedding`` never reach that code.
-    """
-    mocker.patch.object(
-        litellm, "cache", Cache(type="local", supported_call_types=["embedding"])
-    )
+    """A real litellm cache hit works (1.103 to 1.111 need fastapi here)"""
+    mocker.patch.object(litellm, "cache", Cache(type="local"))
     kwargs = {
         "model": "text-embedding-3-small",
         "input": ["test"],

@@ -1,16 +1,7 @@
 """
-Workaround: model entries missing from the pinned litellm's bundled model list.
-
-litellm 1.100.4 predates gpt-6-luna, so its output limit (get_max_tokens) and
-prices (litellm.model_cost) are only known if litellm's fetch of its remote
-model list succeeds when a process starts. The values are from litellm
-1.103.11's bundled list. Import this module wherever litellm's model info is read.
-
-Delete this module, its test and its two imports (content_summarizer.py,
-converters/utils.py) once litellm is bumped to 1.112+, which has gpt-6-luna
-built in. That bump waits on opik (through ol-llm), which caps litellm below
-1.106; 1.103 to 1.111 import fastapi on every cache hit. See the litellm pin in
-pyproject.toml.
+Workaround for the litellm pin in pyproject.toml: 1.100.4 doesn't know
+gpt-6-luna unless its model list download succeeds. Values are from 1.103.11.
+Delete this module, its test and its two imports when the pin moves to 1.112+.
 """
 
 import litellm
