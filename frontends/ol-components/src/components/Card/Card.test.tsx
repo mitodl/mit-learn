@@ -260,13 +260,3 @@ describe("Card", () => {
     },
   )
 })
-
-/**
- * Compile-time guard, enforced by `yarn typecheck` rather than jest: an
- * `onClick` the card does not forward to its link would be pointer-only.
- */
-const typeChecks = () => {
-  // @ts-expect-error -- onClick requires forwardClicksToLink
-  return <Card onClick={jest.fn()}>{null}</Card>
-}
-void typeChecks

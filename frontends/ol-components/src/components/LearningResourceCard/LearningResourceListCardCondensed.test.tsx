@@ -1,12 +1,10 @@
 import React from "react"
-import { screen, within, fireEvent } from "@testing-library/react"
-import { LearningResourceListCard } from "./LearningResourceListCard"
-import type { LearningResourceListCardProps } from "./LearningResourceListCard"
+import { screen, within } from "@testing-library/react"
 import { LearningResourceListCardCondensed } from "./LearningResourceListCardCondensed"
-import { DEFAULT_RESOURCE_IMG, getReadableResourceType } from "ol-utilities"
+import type { LearningResourceListCardCondensedProps } from "./LearningResourceListCardCondensed"
+import { getReadableResourceType } from "ol-utilities"
 import { ResourceTypeEnum, PlatformEnum, AvailabilityEnum } from "api"
 import { factories } from "api/test-utils"
-import { getByImageSrc, queryByImageSrc } from "ol-test-utilities"
 import { renderWithTheme } from "../../test-utils"
 
 // Helper function to create a date N days from today
@@ -27,11 +25,11 @@ const formatTestDate = (isoDate: string): string => {
   return date.toLocaleDateString("en-US", options)
 }
 
-const setup = (props: LearningResourceListCardProps) => {
-  return renderWithTheme(<LearningResourceListCard {...props} />)
+const setup = (props: LearningResourceListCardCondensedProps) => {
+  return renderWithTheme(<LearningResourceListCardCondensed {...props} />)
 }
 
-describe("Learning Resource List Card", () => {
+describe("Learning Resource List Card Condensed", () => {
   test.each([
     { resourceType: ResourceTypeEnum.Course, expectedLabel: "Course" },
     { resourceType: ResourceTypeEnum.Program, expectedLabel: "Program" },
@@ -212,7 +210,7 @@ describe("Learning Resource List Card", () => {
     const onAddToUserListClick = jest.fn()
 
     renderWithTheme(
-      <LearningResourceListCard
+      <LearningResourceListCardCondensed
         resource={resource}
         onAddToLearningPathClick={onAddToLearningPathClick}
         onAddToUserListClick={onAddToUserListClick}
@@ -280,37 +278,6 @@ describe("Learning Resource List Card", () => {
     const badge = screen.queryByText("Certificate")
 
     expect(badge).not.toBeInTheDocument()
-  })
-
-  test.each([
-    {
-      image: null,
-      expected: { src: DEFAULT_RESOURCE_IMG, alt: "", role: "presentation" },
-    },
-    {
-      image: { url: "https://example.com/image.jpg", alt: "An image" },
-      expected: {
-        src: "https://example.com/image.jpg",
-        alt: "An image",
-        role: "img",
-      },
-    },
-    {
-      image: { url: "https://example.com/image.jpg", alt: null },
-      expected: {
-        src: "https://example.com/image.jpg",
-        alt: "",
-        role: "presentation",
-      },
-    },
-  ])("Image is displayed if present", ({ expected, image }) => {
-    const resource = factories.learningResources.resource({ image })
-
-    const view = setup({ resource })
-
-    const imageEl = getByImageSrc(view.container, expected.src)
-
-    expect(imageEl).toHaveAttribute("alt", expected.alt)
   })
 
   describe("Price display", () => {
@@ -404,69 +371,4 @@ describe("Learning Resource List Card", () => {
       screen.getByText("Paid")
     })
   })
-
-  test("Shows content_files image when resource.image is null for Document/Video", () => {
-    const contentFileImageSrc = "https://example.com/content-file.jpg"
-    const resource = factories.learningResources.resource({
-      resource_type: ResourceTypeEnum.Document,
-      image: null,
-      content_files: [
-        factories.learningResources.contentFile({
-          image_src: contentFileImageSrc,
-        }),
-      ],
-    })
-
-    const view = setup({ resource })
-
-    getByImageSrc(view.container, contentFileImageSrc)
-  })
-
-  test("Falls back to the original image, then DEFAULT_RESOURCE_IMG, when image.url fails", () => {
-    const primaryUrl = "https://example.com/primary.jpg"
-    const resource = factories.learningResources.resource({
-      resource_type: ResourceTypeEnum.Document,
-      image: { url: primaryUrl, alt: "primary" },
-    })
-
-    const view = setup({ resource })
-    const raw = { nextJsOriginalSrc: false }
-    expect(queryByImageSrc(view.container, primaryUrl, raw)).toBeNull()
-    // Optimized image fails: retry the original, loaded directly
-    fireEvent.error(getByImageSrc(view.container, primaryUrl))
-    const original = getByImageSrc(view.container, primaryUrl, raw)
-    // Original fails too: use the default
-    fireEvent.error(original)
-    getByImageSrc(view.container, DEFAULT_RESOURCE_IMG)
-  })
-
-  test("Renders parent course name", () => {
-    const resource = factories.learningResources.resource({
-      resource_type: ResourceTypeEnum.Document,
-      content_files: [
-        factories.learningResources.contentFile({
-          run_title: "Test Course Title",
-          course_number: ["TEST-101"],
-        }),
-      ],
-    })
-
-    setup({ resource })
-    screen.getByText("From TEST-101: Test Course Title")
-  })
 })
-
-/**
- * Compile-time guard, enforced by `yarn typecheck` rather than jest: a
- * draggable card does not forward clicks, so its `onClick` would be
- * pointer-only.
- */
-const typeChecks = () => (
-  // @ts-expect-error -- onClick is not accepted with draggable
-  <LearningResourceListCardCondensed
-    onClick={jest.fn()}
-    draggable
-    resource={factories.learningResources.resource()}
-  />
-)
-void typeChecks

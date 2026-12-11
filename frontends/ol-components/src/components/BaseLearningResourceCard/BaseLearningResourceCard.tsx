@@ -1,76 +1,12 @@
 import React from "react"
-import type { AriaAttributes } from "react"
 import styled from "@emotion/styled"
 import Skeleton from "@mui/material/Skeleton"
 import { RiAwardFill } from "@remixicon/react"
-import { Card } from "../Card/Card"
-import type { Size, LinkTargetProps } from "../Card/Card"
+import type { LinkTargetProps } from "../Card/Card"
 import type { PushUrl } from "../LinkAdapter/LinkAdapter"
-import { ListCard } from "../Card/ListCard"
 import { ListCardCondensed } from "../Card/ListCardCondensed"
-import type { DraggableCardProps } from "../Card/ListCardCondensed"
 import { ActionButton } from "@mitodl/smoot-design"
-import type { ActionButtonProps } from "@mitodl/smoot-design"
-import { imgConfigs } from "../../constants/imgConfigs"
 import { theme } from "../ThemeProvider/ThemeProvider"
-import Tooltip from "@mui/material/Tooltip"
-
-const SkeletonImage = styled(Skeleton)<{ aspect: number }>`
-  padding-bottom: ${({ aspect }) => 100 / aspect}%;
-`
-
-const Label = styled.span(({ theme }) => ({
-  color: theme.custom.colors.silverGrayDark,
-}))
-
-const Value = styled.span<{ size?: Size }>(({ theme, size }) => [
-  {
-    color: theme.custom.colors.darkGray2,
-  },
-  size === "small" && {
-    color: theme.custom.colors.silverGrayDark,
-    ".MitCard-root:hover &": {
-      color: theme.custom.colors.darkGray2,
-    },
-  },
-])
-
-const IMAGE_DIMENSIONS: Record<Size, { width: number; height: number }> = {
-  small: { width: 190, height: 120 },
-  medium: { width: 298, height: 170 },
-}
-
-const PriceContainer = styled.div<{ size: Size }>(({ size }) => ({
-  display: "flex",
-  alignItems: "center",
-  gap: size === "small" ? "4px" : "8px",
-}))
-
-const Certificate = styled.div<{ size: Size }>`
-  padding: ${({ size }) => (size === "small" ? "2px" : "2px 4px")};
-  border-radius: 4px;
-  color: ${theme.custom.colors.silverGrayDark};
-  background-color: ${theme.custom.colors.lightGray1};
-
-  ${{ ...theme.typography.subtitle4 }}
-  svg {
-    width: 12px;
-    height: 12px;
-  }
-
-  display: flex;
-  align-items: center;
-  gap: 4px;
-`
-
-const CertificatePrice = styled.div`
-  ${{ ...theme.typography.body4 }}
-`
-
-export const Price = styled.div`
-  ${{ ...theme.typography.subtitle3 }}
-  color: ${theme.custom.colors.darkGray2};
-`
 
 type ActionButtonInfo = {
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
@@ -79,28 +15,23 @@ type ActionButtonInfo = {
   icon: React.ReactNode
 }
 
-type BaseLearningResourceCardProps = {
+interface BaseLearningResourceCardProps {
   isLoading?: boolean
   className?: string
-  size?: Size
   href?: string
   /**
    * If set, a plain click on the card's title link pushes this URL instead of
    * navigating to `href`. A click on the card body reaches it too, via the
    * forwarding in `useClickChildLink`.
-   *
-   * Distinct from `onClick`, which is on the card container and fires for
-   * every click inside the card, buttons included.
    */
   pushUrl?: PushUrl
-  onClick?: React.MouseEventHandler<HTMLElement>
+  /**
+   * Called when the title link is clicked, including clicks the card body
+   * forwards to it. Not called for clicks on the card's action buttons.
+   */
+  onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>
   headingLevel?: number
   // Display data
-  imageSrc?: string
-  imageAlt?: string
-  onImageError?: React.ReactEventHandler<HTMLImageElement>
-  /** Load `imageSrc` directly instead of through the Next.js image optimizer. */
-  imageUnoptimized?: boolean
   title?: string
   resourceType?: string
   /**
@@ -124,73 +55,10 @@ type BaseLearningResourceCardProps = {
   actions?: ActionButtonInfo[]
   lang?: string
   ariaLabel?: string
-  list?: boolean
-  condensed?: boolean
   footerContent?: React.ReactNode
+  draggable?: boolean
   editMenu?: React.ReactNode | null
-  parentCourseName?: string | null
-} & DraggableCardProps
-
-const FILLED_PROPS = { variant: "primary" } as const
-const UNFILLED_PROPS = { color: "secondary", variant: "secondary" } as const
-const CardActionButton: React.FC<
-  Pick<ActionButtonProps, "aria-label" | "onClick" | "children"> & {
-    filled?: boolean
-  }
-> = ({ filled, ...props }) => {
-  return (
-    <ActionButton
-      edge="circular"
-      size={"small"}
-      {...(filled ? FILLED_PROPS : UNFILLED_PROPS)}
-      {...props}
-    />
-  )
 }
-
-const StyledCard = styled(Card)<{ size: Size } & AriaAttributes>(({ size }) => [
-  size === "medium" && {
-    ".MitCard-info": {
-      height: "18px",
-    },
-  },
-])
-
-const IMAGE_SIZES = {
-  mobile: { width: 116, height: 106 },
-  desktop: { width: 236, height: 122 },
-}
-
-const ListLoading = styled.div`
-  display: flex;
-  padding: 24px;
-  justify-content: space-between;
-
-  > div {
-    width: calc(100% - 236px);
-  }
-
-  > span {
-    flex-grow: 0;
-    margin-left: auto;
-  }
-`
-
-const MobileListLoading = styled(ListLoading)(({ theme }) => ({
-  [theme.breakpoints.up("md")]: {
-    display: "none",
-  },
-  padding: "0px",
-  "> div": {
-    padding: "12px",
-  },
-}))
-
-const DesktopListLoading = styled(ListLoading)(({ theme }) => ({
-  [theme.breakpoints.down("md")]: {
-    display: "none",
-  },
-}))
 
 const CondensedLoading = styled.div`
   padding: 16px;
@@ -253,12 +121,6 @@ const CertificateGenericLabel = styled.span(({ theme }) => ({
   },
 }))
 
-const CertificatePriceText = styled.span(({ theme }) => ({
-  [theme.breakpoints.down("sm")]: {
-    display: "none",
-  },
-}))
-
 const ListPrice = styled.div`
   ${{ ...theme.typography.subtitle2 }}
   color: ${theme.custom.colors.darkGray2};
@@ -294,15 +156,10 @@ const ListCardActionButton = styled(ActionButton)(({ theme }) => ({
 const BaseLearningResourceCard: React.FC<BaseLearningResourceCardProps> = ({
   isLoading,
   className,
-  size = "medium",
   href,
   pushUrl,
-  onClick,
+  onLinkClick,
   headingLevel = 6,
-  imageSrc,
-  imageAlt = "",
-  onImageError,
-  imageUnoptimized,
   title,
   resourceType,
   resourcePrice,
@@ -314,357 +171,103 @@ const BaseLearningResourceCard: React.FC<BaseLearningResourceCardProps> = ({
   actions = [],
   lang,
   ariaLabel,
-  list = false,
-  condensed = false,
   footerContent,
   draggable = false,
   editMenu = null,
-  parentCourseName = null,
 }) => {
-  // Re-pairs href and pushUrl, which arrive here as independent optionals but
-  // are a discriminated pair on the Title components.
-  const linkTarget: LinkTargetProps = href ? { href, pushUrl } : {}
+  /**
+   * Re-pairs href with pushUrl and onLinkClick, which arrive here as
+   * independent optionals but are a discriminated set on the Title components.
+   */
+  const linkTarget: LinkTargetProps = href
+    ? { href, pushUrl, onClick: onLinkClick }
+    : {}
 
   if (isLoading) {
-    if (list && condensed) {
-      return (
-        <ListCardCondensed className={className}>
-          <ListCardCondensed.Content>
-            <CondensedLoading>
-              <Skeleton variant="text" width="6%" />
-              <Skeleton
-                variant="text"
-                width="60%"
-                style={{ marginBottom: 8 }}
-              />
-              <Skeleton variant="text" width="20%" />
-            </CondensedLoading>
-          </ListCardCondensed.Content>
-        </ListCardCondensed>
-      )
-    }
-    if (list) {
-      return (
-        <ListCard className={className}>
-          <ListCard.Content>
-            <>
-              <MobileListLoading>
-                <div>
-                  <Skeleton
-                    variant="text"
-                    width="15%"
-                    style={{ marginBottom: 4 }}
-                  />
-                  <Skeleton
-                    variant="text"
-                    width="75%"
-                    style={{ marginBottom: 16 }}
-                  />
-                  <Skeleton variant="text" width="20%" />
-                </div>
-                <Skeleton
-                  variant="rectangular"
-                  width={IMAGE_SIZES.mobile.width}
-                  height={IMAGE_SIZES.mobile.height}
-                  style={{ borderRadius: 0 }}
-                />
-              </MobileListLoading>
-              <DesktopListLoading>
-                <div>
-                  <Skeleton
-                    variant="text"
-                    width="15%"
-                    style={{ marginBottom: 10 }}
-                  />
-                  <Skeleton
-                    variant="text"
-                    width="75%"
-                    style={{ marginBottom: 51 }}
-                  />
-                  <Skeleton variant="text" width="20%" />
-                </div>
-                <Skeleton
-                  variant="rectangular"
-                  width={IMAGE_SIZES.desktop.width}
-                  height={IMAGE_SIZES.desktop.height}
-                  style={{ borderRadius: 4 }}
-                />
-              </DesktopListLoading>
-            </>
-          </ListCard.Content>
-        </ListCard>
-      )
-    }
-    const { width, height } = imgConfigs["column"]
-    const aspect = width / height
     return (
-      <StyledCard className={className} size={size}>
-        <Card.Content>
-          <SkeletonImage variant="rectangular" aspect={aspect} />
-          <Skeleton height={25} width="65%" sx={{ margin: "23px 16px 0" }} />
-          <Skeleton height={25} width="80%" sx={{ margin: "0 16px 35px" }} />
-          <Skeleton height={25} width="30%" sx={{ margin: "0 16px 16px" }} />
-        </Card.Content>
-      </StyledCard>
-    )
-  }
-
-  const getCertPriceAndLabel = () => {
-    if (size === "small") {
-      const label = ""
-      const hasRange = resourcePrice?.includes("–")
-      const certPrice = hasRange ? "" : certificatePrice
-      return { certificatePrice: certPrice, label }
-    }
-    const certPrice = certificatePrice
-    const label = certPrice ? "Certificate" : "Certificate"
-    return { certificatePrice: certPrice, label }
-  }
-
-  const { certificatePrice: certPriceDisplay, label: certLabel } =
-    getCertPriceAndLabel()
-
-  // Render list card variant
-  if (list && condensed) {
-    return (
-      <ListCardCondensed
-        as="article"
-        aria-label={ariaLabel}
-        className={className}
-        {...(draggable
-          ? { draggable }
-          : { forwardClicksToLink: true as const, onClick })}
-      >
-        <ListCardCondensed.Info>
-          <>
-            {resourceType && <span>{resourceType}</span>}
-            {hasCertificate && (
-              <ListCertificate>
-                <RiAwardFill />
-                <CertificateGenericLabel>
-                  Certificate{certificatePrice ? ":" : ""}
-                </CertificateGenericLabel>
-                <CertificateTypeName>
-                  {certificateTypeName || "Certificate"}
-                  {certificatePrice ? ":" : ""}
-                </CertificateTypeName>
-                {certificatePrice ? " " : ""}
-                {certificatePrice}
-              </ListCertificate>
-            )}
-            {resourcePrice && <ListPrice>{resourcePrice}</ListPrice>}
-          </>
-        </ListCardCondensed.Info>
-        {title && (
-          <ListCardCondensed.Title
-            {...linkTarget}
-            lang={lang}
-            role="heading"
-            aria-level={headingLevel}
-          >
-            {title}
-          </ListCardCondensed.Title>
-        )}
-        <ListCardCondensed.Actions>
-          {actions.map((action, index) => (
-            <ListCardActionButton
-              key={index}
-              edge="circular"
-              size="small"
-              {...(action.filled
-                ? { variant: "primary" as const }
-                : {
-                    color: "secondary" as const,
-                    variant: "secondary" as const,
-                  })}
-              aria-label={action["aria-label"]}
-              onClick={action.onClick}
-            >
-              {action.icon}
-            </ListCardActionButton>
-          ))}
-          {editMenu}
-        </ListCardCondensed.Actions>
-        <ListCardCondensed.Footer>
-          {footerContent ? (
-            footerContent
-          ) : startDate ? (
-            <BorderSeparator>
-              <div>
-                {startLabel && <CardLabel>{startLabel}</CardLabel>}{" "}
-                <CardValue>{startDate}</CardValue>
-              </div>
-            </BorderSeparator>
-          ) : null}
-        </ListCardCondensed.Footer>
+      <ListCardCondensed className={className}>
+        <ListCardCondensed.Content>
+          <CondensedLoading>
+            <Skeleton variant="text" width="6%" />
+            <Skeleton variant="text" width="60%" style={{ marginBottom: 8 }} />
+            <Skeleton variant="text" width="20%" />
+          </CondensedLoading>
+        </ListCardCondensed.Content>
       </ListCardCondensed>
     )
   }
 
-  if (list) {
-    return (
-      <ListCard
-        as="article"
-        aria-label={ariaLabel}
-        forwardClicksToLink
-        className={className}
-        onClick={onClick}
-      >
-        {imageSrc && (
-          <ListCard.Image
-            src={imageSrc}
-            alt={imageAlt}
-            onError={onImageError}
-            unoptimized={imageUnoptimized}
-            {...IMAGE_SIZES["desktop"]}
-          />
-        )}
-        <ListCard.Info>
-          <>
-            {resourceType && <span>{resourceType}</span>}
-            {hasCertificate && (
-              <ListCertificate>
-                <RiAwardFill />
-                <CertificateGenericLabel>
-                  Certificate{certificatePrice ? ":" : ""}
-                </CertificateGenericLabel>
-                <CertificateTypeName>
-                  {certificateTypeName || "Certificate"}
-                  {certificatePrice ? ":" : ""}
-                </CertificateTypeName>
-                <CertificatePriceText>
-                  {certificatePrice ? " " : ""}
-                  {certificatePrice}
-                </CertificatePriceText>
-              </ListCertificate>
-            )}
-            {resourcePrice && <ListPrice>{resourcePrice}</ListPrice>}
-          </>
-        </ListCard.Info>
-        {title && (
-          <ListCard.Title
-            {...linkTarget}
-            lang={lang}
-            role="heading"
-            aria-level={headingLevel}
-          >
-            {title}
-          </ListCard.Title>
-        )}
-        {parentCourseName && (
-          <ListCard.Subtitle>From {parentCourseName}</ListCard.Subtitle>
-        )}
-        <ListCard.Actions>
-          {actions.map((action, index) => (
-            <ListCard.Action
-              key={index}
-              edge="circular"
-              size="small"
-              {...(action.filled
-                ? { variant: "primary" as const }
-                : {
-                    color: "secondary" as const,
-                    variant: "secondary" as const,
-                  })}
-              aria-label={action["aria-label"]}
-              onClick={action.onClick}
-            >
-              {action.icon}
-            </ListCard.Action>
-          ))}
-          {editMenu}
-        </ListCard.Actions>
-        <ListCard.Footer>
-          {footerContent ? (
-            footerContent
-          ) : startDate ? (
-            <BorderSeparator>
-              <div>
-                {startLabel && <CardLabel>{startLabel}</CardLabel>}{" "}
-                <CardValue>{startDate}</CardValue>
-              </div>
-            </BorderSeparator>
-          ) : null}
-        </ListCard.Footer>
-      </ListCard>
-    )
-  }
-
-  // Render standard card variant
   return (
-    <StyledCard
+    <ListCardCondensed
       as="article"
       aria-label={ariaLabel}
       forwardClicksToLink
       className={className}
-      size={size}
-      onClick={onClick}
+      draggable={draggable}
     >
-      {imageSrc && (
-        <Card.Image
-          src={imageSrc}
-          alt={imageAlt}
-          onError={onImageError}
-          unoptimized={imageUnoptimized}
-          {...IMAGE_DIMENSIONS[size]}
-        />
-      )}
-      <Card.Info>
+      <ListCardCondensed.Info>
         <>
           {resourceType && <span>{resourceType}</span>}
-          <PriceContainer size={size}>
-            {hasCertificate && (
-              <Certificate size={size}>
-                {size === "small" ? (
-                  <Tooltip title="Certificate">
-                    <RiAwardFill />
-                  </Tooltip>
-                ) : (
-                  <>
-                    <RiAwardFill />
-                    {certLabel}
-                    {certPriceDisplay ? (
-                      <CertificatePrice>: {certPriceDisplay}</CertificatePrice>
-                    ) : null}
-                  </>
-                )}
-              </Certificate>
-            )}
-            {resourcePrice && <Price>{resourcePrice}</Price>}
-          </PriceContainer>
+          {hasCertificate && (
+            <ListCertificate>
+              <RiAwardFill />
+              <CertificateGenericLabel>
+                Certificate{certificatePrice ? ":" : ""}
+              </CertificateGenericLabel>
+              <CertificateTypeName>
+                {certificateTypeName || "Certificate"}
+                {certificatePrice ? ":" : ""}
+              </CertificateTypeName>
+              {certificatePrice ? " " : ""}
+              {certificatePrice}
+            </ListCertificate>
+          )}
+          {resourcePrice && <ListPrice>{resourcePrice}</ListPrice>}
         </>
-      </Card.Info>
+      </ListCardCondensed.Info>
       {title && (
-        <Card.Title
+        <ListCardCondensed.Title
           {...linkTarget}
           lang={lang}
           role="heading"
           aria-level={headingLevel}
         >
           {title}
-        </Card.Title>
+        </ListCardCondensed.Title>
       )}
-      <Card.Actions>
+      <ListCardCondensed.Actions>
         {actions.map((action, index) => (
-          <CardActionButton
+          <ListCardActionButton
             key={index}
-            filled={action.filled}
+            edge="circular"
+            size="small"
+            {...(action.filled
+              ? { variant: "primary" as const }
+              : {
+                  color: "secondary" as const,
+                  variant: "secondary" as const,
+                })}
             aria-label={action["aria-label"]}
             onClick={action.onClick}
           >
             {action.icon}
-          </CardActionButton>
+          </ListCardActionButton>
         ))}
-      </Card.Actions>
-      <Card.Footer>
-        {startDate ? (
-          <>
-            {startLabel && <Label>{startLabel}</Label>}
-            <Value size={size}>{startDate}</Value>
-          </>
+        {editMenu}
+      </ListCardCondensed.Actions>
+      <ListCardCondensed.Footer>
+        {footerContent ? (
+          footerContent
+        ) : startDate ? (
+          <BorderSeparator>
+            <div>
+              {startLabel && <CardLabel>{startLabel}</CardLabel>}{" "}
+              <CardValue>{startDate}</CardValue>
+            </div>
+          </BorderSeparator>
         ) : null}
-      </Card.Footer>
-    </StyledCard>
+      </ListCardCondensed.Footer>
+    </ListCardCondensed>
   )
 }
 

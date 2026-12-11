@@ -1,25 +1,110 @@
 import React from "react"
+import styled from "@emotion/styled"
 import { RiMenuAddLine, RiBookmarkLine, RiBookmarkFill } from "@remixicon/react"
+import { ResourceTypeEnum, LearningResource } from "api"
 import {
   getLearningResourcePrices,
   getResourceLanguage,
   getBestResourceStartDate,
   showStartAnytime,
   LocalDate,
+  pluralize,
 } from "ol-utilities"
-import {
-  BorderSeparator,
-  Count,
-  StartDate,
-  Format,
-} from "./LearningResourceListCard"
-import type { LearningResourceListCardProps } from "./LearningResourceListCard"
+import { theme } from "../ThemeProvider/ThemeProvider"
+import type { PushUrl } from "../LinkAdapter/LinkAdapter"
 import { BaseLearningResourceCard } from "../BaseLearningResourceCard/BaseLearningResourceCard"
 import type { ActionButtonInfo } from "../BaseLearningResourceCard/BaseLearningResourceCard"
-import type { DraggableCardProps } from "../Card/ListCardCondensed"
 
-type LearningResourceListCardCondensedProps = LearningResourceListCardProps &
-  DraggableCardProps
+const CardLabel = styled.span`
+  color: ${theme.custom.colors.silverGrayDark};
+  ${theme.breakpoints.down("sm")} {
+    display: none;
+  }
+`
+const CardValue = styled.span(({ theme }) => ({
+  color: theme.custom.colors.darkGray2,
+}))
+
+const BorderSeparator = styled.div`
+  div {
+    display: inline;
+  }
+
+  div + div {
+    margin-left: 8px;
+    padding-left: 8px;
+    border-left: 1px solid ${theme.custom.colors.lightGray2};
+  }
+`
+
+type ResourceIdCallback = (
+  event: React.MouseEvent<HTMLButtonElement>,
+  resourceId: number,
+) => void
+
+const Count = ({ resource }: { resource: LearningResource }) => {
+  if (resource.resource_type !== ResourceTypeEnum.LearningPath) {
+    return null
+  }
+  const count = resource.learning_path?.item_count
+  if (count === undefined) {
+    return null
+  }
+  return (
+    <div>
+      <span>{count}</span> {pluralize("item", count)}
+    </div>
+  )
+}
+
+const StartDate: React.FC<{ resource: LearningResource }> = ({ resource }) => {
+  const anytime = showStartAnytime(resource)
+  const startDate = getBestResourceStartDate(resource)
+  const formatted = anytime
+    ? "Anytime"
+    : startDate && <LocalDate date={startDate} format="MMMM DD, YYYY" />
+  if (!formatted) return null
+
+  return (
+    <div>
+      <CardLabel>Starts:</CardLabel> <CardValue>{formatted}</CardValue>
+    </div>
+  )
+}
+
+const Format = ({ resource }: { resource: LearningResource }) => {
+  const format = resource.delivery?.[0]?.name
+  if (!format) return null
+  return (
+    <div>
+      <CardLabel>Format:</CardLabel> <CardValue>{format}</CardValue>
+    </div>
+  )
+}
+
+type LearningResourceListCardCondensedProps = {
+  isLoading?: boolean
+  resource?: LearningResource | null
+  className?: string
+  href?: string
+  /**
+   * If set, a plain click pushes this URL with window.history.pushState
+   * rather than navigating to href. See LinkAdapter for the full rules.
+   */
+  pushUrl?: PushUrl
+  /**
+   * Called when the title link is clicked, including clicks the card body
+   * forwards to it. Not called for clicks on the card's action buttons.
+   */
+  onLinkClick?: React.MouseEventHandler<HTMLAnchorElement>
+  onAddToLearningPathClick?: ResourceIdCallback | null
+  onAddToUserListClick?: ResourceIdCallback | null
+  editMenu?: React.ReactNode | null
+  inUserList?: boolean
+  inLearningPath?: boolean
+  headingLevel?: number
+  draggable?: boolean
+}
 
 const LearningResourceListCardCondensed: React.FC<
   LearningResourceListCardCondensedProps
@@ -29,24 +114,17 @@ const LearningResourceListCardCondensed: React.FC<
   className,
   href,
   pushUrl,
+  onLinkClick,
   onAddToLearningPathClick,
   onAddToUserListClick,
   editMenu,
   inLearningPath,
   inUserList,
   draggable,
-  onClick,
   headingLevel = 6,
 }) => {
   if (isLoading) {
-    return (
-      <BaseLearningResourceCard
-        isLoading
-        className={className}
-        list
-        condensed
-      />
-    )
+    return <BaseLearningResourceCard isLoading className={className} />
   }
 
   if (!resource) {
@@ -95,11 +173,9 @@ const LearningResourceListCardCondensed: React.FC<
   return (
     <BaseLearningResourceCard
       className={className}
-      list
-      condensed
       href={href}
       pushUrl={pushUrl}
-      {...(draggable ? { draggable } : { onClick })}
+      onLinkClick={onLinkClick}
       headingLevel={headingLevel}
       title={resource.title}
       resourceType={resource.resource_category}
@@ -113,6 +189,7 @@ const LearningResourceListCardCondensed: React.FC<
       lang={getResourceLanguage(resource)}
       ariaLabel={`${resource.resource_category}: ${resource.title}`}
       footerContent={footerContent}
+      draggable={draggable}
       editMenu={editMenu}
     />
   )

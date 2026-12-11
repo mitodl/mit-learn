@@ -21,15 +21,20 @@ export type Size = "small" | "medium"
 /**
  * Where a card title points, and what a plain click on it does.
  *
- * `pushUrl` is meaningless without an `href` — with no href the title renders
- * as a plain span and never receives a click handler — so the two are
- * discriminated to make that combination unrepresentable.
+ * `pushUrl` and `onClick` are meaningless without an `href` — with no href the
+ * title renders as a plain span, where a click handler would be pointer-only —
+ * so they are discriminated to make that combination unrepresentable.
  *
  * If `pushUrl` is set, a plain click pushes it with window.history.pushState
  * rather than navigating to `href`. See LinkAdapter for the full rules.
  */
 export type LinkTargetProps =
-  { href?: undefined; pushUrl?: never } | { href: string; pushUrl?: PushUrl }
+  | { href?: undefined; pushUrl?: never; onClick?: never }
+  | {
+      href: string
+      pushUrl?: PushUrl
+      onClick?: React.MouseEventHandler<HTMLAnchorElement>
+    }
 
 type LinkableProps = {
   children?: ReactNode
@@ -204,79 +209,61 @@ const Actions = styled.div`
  * Allows making a whole region clickable as a link, even if the link is not the
  * direct target of the click event.
  */
-export const useClickChildLink = (
-  onClick?: React.MouseEventHandler<HTMLElement>,
-): React.MouseEventHandler<HTMLElement> => {
-  return useCallback(
-    (e) => {
-      onClick?.(e)
-      if (!e.currentTarget.contains(e.target as Node)) {
-        // This happens if click target is a child in React tree but not DOM tree
-        // This can happen with portals.
-        // In such cases, data-card-actions won't be a parent of the target.
-        return
-      }
-      const anchor = e.currentTarget.querySelector<HTMLAnchorElement>(
-        'a[data-card-link="true"]',
-      )
-      const target = e.target as HTMLElement
-      if (!anchor || target.closest("a, button, [data-card-action]")) return
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
-        /**
-         * Forwards the modifier so the browser applies its own gesture to the
-         * anchor — new tab, new window, download — as it would if the anchor
-         * itself had been the click target. `anchor.click()` below synthesizes
-         * an unmodified click, so without this a modified body click would
-         * behave as a plain one.
-         */
-        const opts: PointerEventInit = {
-          bubbles: false,
-          metaKey: e.metaKey,
-          ctrlKey: e.ctrlKey,
-          shiftKey: e.shiftKey,
-          altKey: e.altKey,
-        }
-        anchor.dispatchEvent(new PointerEvent("click", opts))
-      } else {
-        anchor.click()
-      }
-    },
-    [onClick],
-  )
-}
-
-/**
- * `onClick` is accepted only with `forwardClicksToLink`, which routes the click
- * to the card's own anchor, the element keyboard users activate. A bare
- * `onClick` on the container would have no keyboard equivalent.
- */
-type CardClickProps =
-  | {
-      /**
-       * Defaults to `false`. If `true`, clicking the whole card will click the
-       * child anchor with data-card-link="true".
-       *
-       * NOTES:
-       *  - By default, Card.Title has `data-card-link="true"`.
-       *  - If using Card.Content to customize, you must ensure the content includes
-       *  an anchor with data-card-link attribute. Its value is irrelevant.
-       *  - Clicks will NOT be forwarded if it is (or is a child of):
-       *    - an anchor or button element
-       *    - OR an element with data-card-action
-       */
-      forwardClicksToLink: true
-      onClick?: React.MouseEventHandler<HTMLElement>
+export const useClickChildLink = (): React.MouseEventHandler<HTMLElement> => {
+  return useCallback((e) => {
+    if (!e.currentTarget.contains(e.target as Node)) {
+      // This happens if click target is a child in React tree but not DOM tree
+      // This can happen with portals.
+      // In such cases, data-card-actions won't be a parent of the target.
+      return
     }
-  | { forwardClicksToLink?: boolean; onClick?: never }
+    const anchor = e.currentTarget.querySelector<HTMLAnchorElement>(
+      'a[data-card-link="true"]',
+    )
+    const target = e.target as HTMLElement
+    if (!anchor || target.closest("a, button, [data-card-action]")) return
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      /**
+       * Forwards the modifier so the browser applies its own gesture to the
+       * anchor — new tab, new window, download — as it would if the anchor
+       * itself had been the click target. `anchor.click()` below synthesizes
+       * an unmodified click, so without this a modified body click would
+       * behave as a plain one.
+       */
+      const opts: PointerEventInit = {
+        bubbles: false,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+      }
+      anchor.dispatchEvent(new PointerEvent("click", opts))
+    } else {
+      anchor.click()
+    }
+  }, [])
+}
 
 type CardProps = {
   children: ReactNode[] | ReactNode
   className?: string
   size?: Size
+  /**
+   * Defaults to `false`. If `true`, clicking the whole card will click the
+   * child anchor with data-card-link="true".
+   *
+   * NOTES:
+   *  - By default, Card.Title has `data-card-link="true"`.
+   *  - If using Card.Content to customize, you must ensure the content includes
+   *  an anchor with data-card-link attribute. Its value is irrelevant.
+   *  - Clicks will NOT be forwarded if it is (or is a child of):
+   *    - an anchor or button element
+   *    - OR an element with data-card-action
+   */
+  forwardClicksToLink?: boolean
   as?: React.ElementType
   role?: AriaRole
-} & AriaAttributes &
-  CardClickProps
+} & AriaAttributes
 
 export type ImageProps = NextImageProps & {
   size?: Size
@@ -327,7 +314,6 @@ const Card: Card = ({
   children,
   className,
   size,
-  onClick,
   forwardClicksToLink = false,
   role,
   ...others
@@ -363,14 +349,14 @@ const Card: Card = ({
     else if (element.type === Actions) actions = element.props as SlotProps
   })
 
-  const handleHrefClick = useClickChildLink(onClick)
-  const handleClick = forwardClicksToLink ? handleHrefClick : onClick
+  const handleHrefClick = useClickChildLink()
+  const handleClick = forwardClicksToLink ? handleHrefClick : undefined
 
   const allClassNames = ["MitCard-root", className ?? ""].join(" ")
 
   if (content) {
     return (
-      // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- CardClickProps admits onClick only with forwardClicksToLink, so the click forwards to the card's own anchor (useClickChildLink), which keyboard users activate directly
+      // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- the only handler is forwardClicksToLink's: it forwards the click to the card's own anchor (useClickChildLink), which keyboard users activate directly
       <Container
         {...others}
         className={allClassNames}
@@ -384,7 +370,7 @@ const Card: Card = ({
   }
 
   return (
-    // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- see above; CardClickProps makes the anchor inside the card the keyboard affordance
+    // eslint-disable-next-line styled-components-a11y/click-events-have-key-events -- see above; the anchor inside the card is the keyboard affordance
     <Container
       {...others}
       className={allClassNames}
@@ -433,4 +419,4 @@ Card.Footer = Footer
 Card.Actions = Actions
 
 export { Card }
-export type { CardProps, CardClickProps }
+export type { CardProps }

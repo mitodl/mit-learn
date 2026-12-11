@@ -16,13 +16,15 @@ const renderCard = (
 describe("BaseLearningResourceCard", () => {
   it("renders loading skeleton when isLoading is true", () => {
     renderCard({ isLoading: true })
-    expect(document.querySelector(".MitCard-root")).toBeInTheDocument()
+
+    const skeletons = screen.getAllByRole("generic").filter((el) => {
+      return el.tagName === "SPAN" && el.className.includes("MuiSkeleton")
+    })
+    expect(skeletons.length).toBeGreaterThan(0)
   })
 
   it("renders with all display data", () => {
     renderCard({
-      imageSrc: "https://example.com/image.jpg",
-      imageAlt: "Course image",
       title: "Introduction to Programming",
       resourceType: "Course",
       resourcePrice: "$100",
@@ -68,139 +70,58 @@ describe("BaseLearningResourceCard", () => {
     expect(button).toBeInTheDocument()
   })
 
-  describe("List mode", () => {
-    it("renders in list mode", () => {
-      renderCard({
-        list: true,
-        title: "List Course",
-        resourceType: "Course",
-        resourcePrice: "$100",
-        hasCertificate: true,
-        certificatePrice: "$50",
-        certificateTypeName: "Professional Certificate",
-      })
-
-      expect(screen.getByText("List Course")).toBeInTheDocument()
-      expect(screen.getByText("Course")).toBeInTheDocument()
+  it("displays certificate with type name", () => {
+    renderCard({
+      title: "Certified Course",
+      hasCertificate: true,
+      certificatePrice: "$50",
+      certificateTypeName: "MicroMasters Credential",
     })
 
-    it("renders in condensed list mode", () => {
-      renderCard({
-        list: true,
-        condensed: true,
-        title: "Condensed Course",
-        resourceType: "Course",
-        resourcePrice: "$100",
-      })
+    expect(screen.getByText("MicroMasters Credential:")).toBeInTheDocument()
+  })
 
-      expect(screen.getByText("Condensed Course")).toBeInTheDocument()
-      expect(screen.getByText("Course")).toBeInTheDocument()
+  it("displays certificate price", () => {
+    renderCard({
+      title: "Priced Course",
+      hasCertificate: true,
+      certificatePrice: "$99",
+      resourcePrice: "$99",
     })
 
-    it("displays certificate with type name in list mode", () => {
-      renderCard({
-        list: true,
-        title: "Certified Course",
-        hasCertificate: true,
-        certificatePrice: "$50",
-        certificateTypeName: "MicroMasters Credential",
-      })
+    const prices = screen.getAllByText("$99")
+    expect(prices.length).toBeGreaterThan(0)
+  })
 
-      expect(screen.getByText("MicroMasters Credential:")).toBeInTheDocument()
+  it("displays generic certificate label when no type name provided", () => {
+    renderCard({
+      title: "Generic Cert Course",
+      hasCertificate: true,
+      certificatePrice: "$50",
     })
 
-    it("displays certificate price in list mode", () => {
-      renderCard({
-        list: true,
-        title: "Priced Course",
-        hasCertificate: true,
-        certificatePrice: "$99",
-        resourcePrice: "$99",
-      })
+    // Appears twice due to responsive display (mobile + desktop variants)
+    const certificates = screen.getAllByText("Certificate:")
+    expect(certificates.length).toBeGreaterThan(0)
+  })
 
-      const prices = screen.getAllByText("$99")
-      expect(prices.length).toBeGreaterThan(0)
+  it("renders footerContent when provided", () => {
+    renderCard({
+      title: "Course with Footer",
+      footerContent: <div data-testid="custom-footer">Custom Footer</div>,
     })
 
-    it("displays generic certificate label when no type name provided", () => {
-      renderCard({
-        list: true,
-        title: "Generic Cert Course",
-        hasCertificate: true,
-        certificatePrice: "$50",
-      })
+    expect(screen.getByTestId("custom-footer")).toBeInTheDocument()
+    expect(screen.getByText("Custom Footer")).toBeInTheDocument()
+  })
 
-      // Appears twice due to responsive display (mobile + desktop variants)
-      const certificates = screen.getAllByText("Certificate:")
-      expect(certificates.length).toBeGreaterThan(0)
+  it("does not display certificate when hasCertificate is false", () => {
+    renderCard({
+      title: "No Certificate Course",
+      hasCertificate: false,
+      resourcePrice: "$100",
     })
 
-    it("renders footerContent when provided in list mode", () => {
-      renderCard({
-        list: true,
-        title: "Course with Footer",
-        footerContent: <div data-testid="custom-footer">Custom Footer</div>,
-      })
-
-      expect(screen.getByTestId("custom-footer")).toBeInTheDocument()
-      expect(screen.getByText("Custom Footer")).toBeInTheDocument()
-    })
-
-    it("renders loading state in list mode", () => {
-      renderCard({
-        list: true,
-        isLoading: true,
-      })
-
-      const skeletons = screen.getAllByRole("generic").filter((el) => {
-        return el.tagName === "SPAN" && el.className.includes("MuiSkeleton")
-      })
-      expect(skeletons.length).toBeGreaterThan(0)
-    })
-
-    it("renders loading state in condensed list mode", () => {
-      renderCard({
-        list: true,
-        condensed: true,
-        isLoading: true,
-      })
-
-      const skeletons = screen.getAllByRole("generic").filter((el) => {
-        return el.tagName === "SPAN" && el.className.includes("MuiSkeleton")
-      })
-      expect(skeletons.length).toBeGreaterThan(0)
-    })
-
-    it("does not display certificate when hasCertificate is false", () => {
-      renderCard({
-        list: true,
-        title: "No Certificate Course",
-        hasCertificate: false,
-        resourcePrice: "$100",
-      })
-
-      expect(screen.queryByText("Certificate")).not.toBeInTheDocument()
-    })
-
-    it("displays parent course name when provided in list mode", () => {
-      renderCard({
-        list: true,
-        title: "Child Course",
-        parentCourseName: "Parent Course",
-      })
-
-      expect(screen.getByText("From Parent Course")).toBeInTheDocument()
-    })
+    expect(screen.queryByText("Certificate")).not.toBeInTheDocument()
   })
 })
-
-/**
- * Compile-time guard, enforced by `yarn typecheck` rather than jest: a
- * draggable card does not forward clicks, so its `onClick` would be
- * pointer-only.
- */
-const typeChecks = () => (
-  // @ts-expect-error -- onClick is not accepted with draggable
-  <BaseLearningResourceCard list condensed draggable onClick={jest.fn()} />
-)
-void typeChecks
