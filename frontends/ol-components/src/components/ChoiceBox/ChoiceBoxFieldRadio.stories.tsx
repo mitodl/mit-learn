@@ -44,7 +44,7 @@ const StateWrapper = (props: RadioChoiceBoxFieldProps) => {
 }
 
 const meta: Meta<typeof RadioChoiceBoxField> = {
-  title: "smoot-design/ChoiceBoxField",
+  title: "smoot-design/ChoiceBoxField/Radio",
   component: StateWrapper,
 }
 

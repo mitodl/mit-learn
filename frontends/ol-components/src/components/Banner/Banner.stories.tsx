@@ -35,11 +35,11 @@ export default meta
 
 type Story = StoryObj<typeof Banner>
 
-export const basicBanner: Story = {
+export const BasicBanner: Story = {
   render: (args) => <Banner {...args} />,
 }
 
-export const logoBanner: Story = {
+export const LogoBanner: Story = {
   render: (args) => {
     return (
       <Banner
@@ -58,7 +58,7 @@ export const logoBanner: Story = {
   },
 }
 
-export const logoBannerWithExtras: Story = {
+export const LogoBannerWithExtras: Story = {
   render: (args) => {
     return (
       <Banner
