@@ -1,5 +1,6 @@
 import asyncio
 import difflib
+import importlib
 import json
 import math
 import os
@@ -50,6 +51,7 @@ from learning_resources_search.serializers import (
     serialize_bulk_learning_resources,
 )
 from main.utils import checksum_for_content, now_in_utc
+from vector_search import constants
 from vector_search.constants import (
     COMPLETENESS_PAYLOAD_KEY,
     CONTENT_FILES_COLLECTION_NAME,
@@ -2501,6 +2503,15 @@ def test_set_payload_batched(mocker):
     assert call3_kwargs["points"] == ["point_4"]
 
 
+@pytest.fixture
+def fresh_qdrant_clients():
+    """Build the per-cluster clients again, and drop them after the test"""
+    vs_utils._build_client.cache_clear()  # noqa: SLF001
+    yield
+    vs_utils._build_client.cache_clear()  # noqa: SLF001
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients")
 def test_qdrant_cloud_inference_client(mocker, settings):
     """
     Test that cloud inferencing is enabled in the qdrant client
@@ -2513,7 +2524,6 @@ def test_qdrant_cloud_inference_client(mocker, settings):
     )
     sparse_encoder.cache_clear()
     dense_encoder.cache_clear()
-    vector_qdrant_client.cache_clear()
     vector_qdrant_client()
     # Verify that cloud inference is enabled when using the cloud encoder
     first_call_kwargs = mock_qdrant_client_cls.call_args.kwargs
@@ -2524,12 +2534,233 @@ def test_qdrant_cloud_inference_client(mocker, settings):
         "vector_search.encoders.sparse_hash.SparseHashEncoder"
     )
     mock_qdrant_client_cls.reset_mock()
-    vector_qdrant_client.cache_clear()
+    vs_utils._build_client.cache_clear()  # noqa: SLF001
     sparse_encoder.cache_clear()
     dense_encoder.cache_clear()
     vector_qdrant_client()
     second_call_kwargs = mock_qdrant_client_cls.call_args.kwargs
     assert second_call_kwargs.get("cloud_inference", False) is False
+
+
+PLATFORM_COLLECTION = "test.platform_content_files"
+
+
+@pytest.fixture
+def platform_search_collection(mocker):
+    """Search reads a content-file collection other than Learn's own"""
+    mocker.patch(
+        "vector_search.utils.CONTENT_FILES_SEARCH_COLLECTION_NAME", PLATFORM_COLLECTION
+    )
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients")
+def test_qdrant_client_defaults_share_one_client(mocker, settings):
+    """Unset, search reads Learn's content-file collection, on the one shared client"""
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+    async_cls = mocker.patch("vector_search.utils.AsyncQdrantClient")
+
+    assert CONTENT_FILES_COLLECTION_NAME.endswith(".content_files")
+    assert constants.CONTENT_FILES_SEARCH_COLLECTION_NAME == (
+        CONTENT_FILES_COLLECTION_NAME
+    )
+    assert (
+        vector_qdrant_client(CONTENT_FILES_COLLECTION_NAME)
+        is vector_qdrant_client(RESOURCES_COLLECTION_NAME)
+        is vector_qdrant_client()
+    )
+    client_cls.assert_called_once()
+    assert client_cls.call_args.kwargs["url"] == settings.QDRANT_HOST
+    assert vs_utils.async_qdrant_client(
+        CONTENT_FILES_COLLECTION_NAME
+    ) is vs_utils.async_qdrant_client(RESOURCES_COLLECTION_NAME)
+    async_cls.assert_called_once()
+    assert vs_utils.MANAGED_COLLECTIONS == (
+        RESOURCES_COLLECTION_NAME,
+        CONTENT_FILES_COLLECTION_NAME,
+        vs_utils.TOPICS_COLLECTION_NAME,
+    )
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients", "platform_search_collection")
+def test_qdrant_client_search_collection_on_another_cluster(mocker, settings):
+    """QDRANT_CONTENT_FILES_SEARCH_HOST/_API_KEY serve only the search collection"""
+    settings.QDRANT_CONTENT_FILES_SEARCH_HOST = "https://platform"
+    settings.QDRANT_CONTENT_FILES_SEARCH_API_KEY = "platform-key"
+    settings.QDRANT_API_KEY = "learn-key"
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+    async_cls = mocker.patch("vector_search.utils.AsyncQdrantClient")
+
+    for build, cls in (
+        (vector_qdrant_client, client_cls),
+        (vs_utils.async_qdrant_client, async_cls),
+    ):
+        build(PLATFORM_COLLECTION)
+        assert cls.call_args.kwargs["url"] == "https://platform"
+        assert cls.call_args.kwargs["api_key"] == "platform-key"
+        for collection in (CONTENT_FILES_COLLECTION_NAME, RESOURCES_COLLECTION_NAME):
+            build(collection)
+            assert cls.call_args.kwargs["url"] == settings.QDRANT_HOST
+            assert cls.call_args.kwargs["api_key"] == "learn-key"
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients", "platform_search_collection")
+def test_qdrant_client_search_host_alone_keeps_the_api_key(mocker, settings):
+    """A search host with no key of its own uses QDRANT_API_KEY"""
+    settings.QDRANT_CONTENT_FILES_SEARCH_HOST = "https://platform"
+    settings.QDRANT_API_KEY = "learn-key"
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+
+    vector_qdrant_client(PLATFORM_COLLECTION)
+
+    assert client_cls.call_args.kwargs["api_key"] == "learn-key"
+
+
+@pytest.mark.usefixtures("fresh_qdrant_clients")
+def test_qdrant_client_search_host_without_a_search_collection(mocker, settings):
+    """A search host alone moves nothing: Learn's own collection stays on QDRANT_HOST"""
+    settings.QDRANT_CONTENT_FILES_SEARCH_HOST = "https://platform"
+    client_cls = mocker.patch("vector_search.utils.QdrantClient")
+
+    vector_qdrant_client(CONTENT_FILES_COLLECTION_NAME)
+
+    assert client_cls.call_args.kwargs["url"] == settings.QDRANT_HOST
+
+
+def test_content_files_search_collection_name_setting(settings):
+    """QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME names the search collection only"""
+    original_name = settings.QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME
+    try:
+        settings.QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME = "platform_content_files"
+        reloaded = importlib.reload(constants)
+        assert reloaded.CONTENT_FILES_SEARCH_COLLECTION_NAME == "platform_content_files"
+        assert (
+            f"{settings.QDRANT_BASE_COLLECTION_NAME}.content_files"
+        ) == reloaded.CONTENT_FILES_COLLECTION_NAME
+        assert "platform_content_files" in reloaded.COLLECTION_PARAM_MAP
+        assert "platform_content_files" in reloaded.COLLECTION_INDEX_MAP
+
+        settings.QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME = ""
+        reloaded = importlib.reload(constants)
+        assert reloaded.CONTENT_FILES_SEARCH_COLLECTION_NAME == (
+            reloaded.CONTENT_FILES_COLLECTION_NAME
+        )
+    finally:
+        settings.QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME = original_name
+        importlib.reload(constants)
+
+
+@pytest.mark.usefixtures("platform_search_collection")
+def test_search_collection_is_not_managed(mocker, settings):
+    """Learn manages its own content-file collection and never the search one"""
+    settings.QDRANT_CONTENT_FILES_SEARCH_HOST = "https://platform"
+    mock_client = mocker.patch("vector_search.utils.qdrant_client").return_value
+    mock_client.collection_exists.return_value = True
+    mock_client.get_collection.return_value.payload_schema = {}
+
+    create_qdrant_collections(force_recreate=True)
+    vs_utils.tune_qdrant_collections()
+
+    touched = {
+        call.kwargs.get("collection_name", call.args[0] if call.args else None)
+        for call in mock_client.mock_calls
+        if call[0]
+        in (
+            "delete_collection",
+            "create_collection",
+            "create_payload_index",
+            "update_collection",
+            "get_collection",
+            "collection_exists",
+        )
+    }
+    assert PLATFORM_COLLECTION not in touched
+    assert CONTENT_FILES_COLLECTION_NAME in touched
+    assert RESOURCES_COLLECTION_NAME in touched
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("platform_search_collection")
+def test_content_file_chunks_for_resource_read_the_search_collection(mocker):
+    """The credential lookup's content-file chunks come from the search collection"""
+    qdrant = mocker.AsyncMock()
+    qdrant.query_points.return_value = MagicMock(points=[])
+    client_for = mocker.patch(
+        "vector_search.utils.async_qdrant_client", return_value=qdrant
+    )
+    resource = LearningResourceFactory.create()
+
+    chunks = async_to_sync(vs_utils.async_content_file_chunks_for_resource)(
+        resource, "what will I learn"
+    )
+
+    assert chunks == []
+    client_for.assert_called_once_with(PLATFORM_COLLECTION)
+    assert qdrant.query_points.call_args.kwargs["collection_name"] == (
+        PLATFORM_COLLECTION
+    )
+
+
+def test_query_conditions_on_an_unmapped_collection_use_the_content_file_map():
+    """A collection named through the content-file endpoint keeps its filters"""
+    conditions = qdrant_query_conditions(
+        {"course_number": ["6.00"]}, collection_name="test.platform_content_files"
+    )
+
+    assert [condition.key for condition in conditions.must] == [
+        QDRANT_CONTENT_FILE_PARAM_MAP["course_number"]
+    ]
+
+
+def test_embed_resources_retry_writes_course_metadata(mocker):
+    """
+    overwrite=False: a run whose course-metadata write failed writes it on the
+    retry, which skips resources whose points exist
+    """
+    resource_client = mocker.patch("vector_search.utils.qdrant_client").return_value
+    mocker.patch("vector_search.utils.ensure_qdrant_collections")
+    mocker.patch(
+        "vector_search.utils.filter_existing_qdrant_points_by_ids",
+        side_effect=lambda point_ids, **_: (
+            [] if resource_client.batch_update_points.called else point_ids
+        ),
+    )
+    metadata = mocker.patch(
+        "vector_search.utils._embed_course_metadata_as_contentfile",
+        side_effect=[RuntimeError("content-file write failed"), None],
+    )
+    course = LearningResourceFactory.create(resource_type=COURSE_TYPE)
+
+    with pytest.raises(RuntimeError):
+        embed_learning_resources([course.id], COURSE_TYPE, overwrite=False)
+    embed_learning_resources([course.id], COURSE_TYPE, overwrite=False)
+
+    retried = metadata.call_args_list[1].args[0]
+    assert [resource["id"] for resource in retried] == [course.id]
+
+
+@pytest.mark.usefixtures("platform_search_collection")
+def test_embed_content_files_writes_to_learns_collection(mocker):
+    """Content-file embeddings go to Learn's collection, whatever search reads"""
+    # the text splitter tests leave a mocked splitter in this cache
+    _get_text_splitter.cache_clear()
+    clients = {}
+
+    def client_for(collection_name=None):
+        return clients.setdefault(collection_name, MagicMock())
+
+    mocker.patch("vector_search.utils.qdrant_client", side_effect=client_for)
+    mocker.patch("vector_search.utils.ensure_qdrant_collections")
+    mocker.patch(
+        "learning_resources.content_summarizer.ContentSummarizer.summarize_content_files_by_ids"
+    )
+    content_file = ContentFileFactory.create(content="test content")
+
+    embed_learning_resources([content_file.id], CONTENT_FILE_TYPE, overwrite=True)
+
+    (update,) = clients[CONTENT_FILES_COLLECTION_NAME].batch_update_points.mock_calls
+    assert update.kwargs["collection_name"] == CONTENT_FILES_COLLECTION_NAME
+    assert PLATFORM_COLLECTION not in clients
+    assert RESOURCES_COLLECTION_NAME not in clients
 
 
 def test_vector_search_hybrid(mocker, client):
