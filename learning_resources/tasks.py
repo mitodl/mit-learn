@@ -2178,6 +2178,43 @@ CONTENT_FILE_LOAD_RETRY_SECONDS = 60
 CONTENT_FILE_LOAD_MAX_RETRIES = 60
 
 
+def _content_file_lock_key(etl_source: str, run_id: str) -> str:
+    """Name the lock a load of a run's content files or units holds"""
+    return f"warehouse_content_files:{etl_source}:{run_id}"
+
+
+def _read_unit_rows(conn, etl_source: str, run_scope: dict) -> tuple[list | None, bool]:
+    """
+    Read a run's rows of its source's units view
+
+    Returns:
+        tuple: the rows (None for a source with no units view), and whether the
+        read failed
+    """
+    if etl_source not in warehouse_content_files.UNIT_VIEWS:
+        return None, False
+    try:
+        return (
+            list(
+                iter_rows(
+                    conn,
+                    BaseWarehouseETLTask.qualified_name(
+                        warehouse_content_files.UNIT_VIEWS[etl_source]
+                    ),
+                    where=run_scope,
+                )
+            ),
+            False,
+        )
+    except Exception:
+        log.exception(
+            "Units not read for %s run %s",
+            etl_source,
+            run_scope[warehouse_content_files.RUN_COLUMN],
+        )
+        return None, True
+
+
 @app.task(
     bind=True,
     acks_late=True,
@@ -2254,24 +2291,7 @@ def load_warehouse_content_files(  # noqa: PLR0913
                         where=run_scope,
                     )
                 )
-                unit_rows = None
-                units_unread = False
-                if etl_source in warehouse_content_files.UNIT_VIEWS:
-                    try:
-                        unit_rows = list(
-                            iter_rows(
-                                conn,
-                                BaseWarehouseETLTask.qualified_name(
-                                    warehouse_content_files.UNIT_VIEWS[etl_source]
-                                ),
-                                where=run_scope,
-                            )
-                        )
-                    except Exception:
-                        log.exception(
-                            "Units not read for %s run %s", etl_source, run_id
-                        )
-                        units_unread = True
+                unit_rows, units_unread = _read_unit_rows(conn, etl_source, run_scope)
             finally:
                 conn.close()
             target = run
@@ -2292,7 +2312,7 @@ def load_warehouse_content_files(  # noqa: PLR0913
 
         count = run_locked(
             self,
-            f"warehouse_content_files:{etl_source}:{run_id}",
+            _content_file_lock_key(etl_source, run_id),
             load,
             lock_seconds=CONTENT_FILE_LOAD_LOCK_SECONDS,
             retry_seconds=CONTENT_FILE_LOAD_RETRY_SECONDS,
@@ -2302,6 +2322,74 @@ def load_warehouse_content_files(  # noqa: PLR0913
             log.warning("Gave up waiting for a load of %s run %s", etl_source, run_id)
             return 0
         return count
+
+
+@app.task(
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    max_retries=CONTENT_FILE_LOAD_MAX_RETRIES,
+    time_limit=CONTENT_FILE_LOAD_TIME_LIMIT_SECONDS,
+)
+def load_warehouse_units(self, etl_source: str, run_id: str) -> bool:
+    """
+    Load the units of a run whose files landed and whose units didn't, reading
+    only the columns of the files that give their aggregates and failed keys,
+    not their text, and leaving the files and their index alone
+    (warehouse_content_files.retry_run_units). It holds the lock a load of the
+    run does.
+
+    Args:
+        etl_source (str): the run's source
+        run_id (str): the run's run_id, which is its run_readable_id in the view
+
+    Returns:
+        bool: whether the units loaded
+    """
+    with writing_as(Pipeline.WAREHOUSE):
+        if not may_write(etl_source, CONTENT_FILE):
+            return False
+        run = warehouse_content_files.loadable_run(etl_source, run_id)
+        if run is None:
+            log.info("No run to load %s units for: %s", etl_source, run_id)
+            return False
+        run_scope = {
+            "etl_source": etl_source,
+            warehouse_content_files.RUN_COLUMN: run_id,
+        }
+
+        def load():
+            conn = connect_to_warehouse()
+            try:
+                rows = list(
+                    iter_rows(
+                        conn,
+                        BaseWarehouseETLTask.qualified_name(
+                            warehouse_content_files.VIEWS[etl_source]
+                        ),
+                        columns=(
+                            *warehouse_content_files.UNITS_RETRY_COLUMNS,
+                            *warehouse_content_files.FINGERPRINT_COLUMNS[etl_source],
+                        ),
+                        where=run_scope,
+                    )
+                )
+                unit_rows, units_unread = _read_unit_rows(conn, etl_source, run_scope)
+            finally:
+                conn.close()
+            return warehouse_content_files.retry_run_units(
+                run, rows, unit_rows, units_unread=units_unread
+            )
+
+        loaded = run_locked(
+            self,
+            _content_file_lock_key(etl_source, run_id),
+            load,
+            lock_seconds=CONTENT_FILE_LOAD_LOCK_SECONDS,
+            retry_seconds=CONTENT_FILE_LOAD_RETRY_SECONDS,
+            max_retries=CONTENT_FILE_LOAD_MAX_RETRIES,
+        )
+        return bool(loaded)
 
 
 class SyncContentFilesTask(BaseWarehouseETLTask):
@@ -2331,27 +2419,36 @@ class SyncContentFilesTask(BaseWarehouseETLTask):
         since=None,  # noqa: ARG002
         allow_mass_unpublish: bool = False,
     ) -> int:
-        """Read one row per run from the view and queue a load of each changed run."""
+        """
+        Read one row per run from the view, and queue a load of each changed
+        run and a units-only load of each run whose units are pending.
+        """
         etl_source = self.writes[0]
-        to_load = warehouse_content_files.runs_to_load(
-            etl_source,
-            list(
-                iter_group_stats(
-                    conn,
-                    self.view_name,
-                    warehouse_content_files.RUN_COLUMN,
-                    columns=warehouse_content_files.FINGERPRINT_COLUMNS[etl_source],
-                    where={"etl_source": etl_source},
-                )
-            ),
-            allow_mass_unpublish=allow_mass_unpublish,
+        run_stats = list(
+            iter_group_stats(
+                conn,
+                self.view_name,
+                warehouse_content_files.RUN_COLUMN,
+                columns=warehouse_content_files.FINGERPRINT_COLUMNS[etl_source],
+                where={"etl_source": etl_source},
+            )
         )
-        log.info("Queueing %d %s runs' content files", len(to_load), etl_source)
-        for run_id, row_count in to_load:
+        to_load = warehouse_content_files.runs_to_load(
+            etl_source, run_stats, allow_mass_unpublish=allow_mass_unpublish
+        )
+        log.info(
+            "Queueing %d %s runs' content files and %d runs' units",
+            len(to_load.files),
+            etl_source,
+            len(to_load.units),
+        )
+        for run_id, row_count in to_load.files:
             load_warehouse_content_files.delay(
                 etl_source, run_id, row_count, allow_shrink=allow_mass_unpublish
             )
-        return len(to_load)
+        for run_id in to_load.units:
+            load_warehouse_units.delay(etl_source, run_id)
+        return len(to_load.files) + len(to_load.units)
 
 
 class SyncOCWContentFilesTask(SyncContentFilesTask):

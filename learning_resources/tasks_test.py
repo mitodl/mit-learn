@@ -3666,7 +3666,9 @@ def test_content_file_sync_queues_a_load_per_changed_run(
     mock_iter_rows = mocker.patch("learning_resources.tasks.iter_rows")
     mock_runs = mocker.patch(
         "learning_resources.tasks.warehouse_content_files.runs_to_load",
-        return_value=[("run-1", 2), ("run-2", 5)],
+        return_value=warehouse_content_files.RunsToLoad(
+            files=[("run-1", 2), ("run-2", 5)], units=[]
+        ),
     )
     mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
     task = getattr(tasks, task_name)
@@ -4503,7 +4505,9 @@ def test_canvas_content_file_sync_writes_courses_then_queues_changed_runs(
     )
     mock_runs = mocker.patch(
         "learning_resources.tasks.warehouse_content_files.runs_to_load",
-        return_value=[("155-15.010_FA25+canvas", 3)],
+        return_value=warehouse_content_files.RunsToLoad(
+            files=[("155-15.010_FA25+canvas", 3)], units=[]
+        ),
     )
     mock_load = mocker.patch("learning_resources.tasks.load_warehouse_content_files")
     if not allow:
@@ -4590,7 +4594,7 @@ def test_canvas_content_file_sync_incremental_writes_changed_courses_only(
     mocker.patch("learning_resources.tasks.iter_group_stats", return_value=iter([]))
     mocker.patch(
         "learning_resources.tasks.warehouse_content_files.runs_to_load",
-        return_value=[],
+        return_value=warehouse_content_files.RunsToLoad(files=[], units=[]),
     )
 
     assert tasks.SyncCanvasContentFilesTask.fetch_and_upsert(conn, since=since) == 0

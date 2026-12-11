@@ -29,6 +29,11 @@ OlxArchive.units from the export the files came from, as the archive ETL does
 after loading an archive's files. A run the units view has no rows for keeps the
 units it has, as when the archive ETL can't build them.
 
+When a run's files land but its unit rows don't load (e.g. a row with no title),
+the run stores a units-pending marker in place of its fingerprint, and later
+syncs retry only its units (``retry_run_units``) until they load or the files
+change, without reloading the files or reindexing them.
+
 Canvas's ETL writes a course from the same archive as its files, so its course
 and run come from ``integrations__learn__canvas_courses`` (``load_canvas_course``)
 and its sync and loads need the warehouse to own both. Its files have no release
@@ -38,6 +43,8 @@ dates, units, completeness or learning materials, as in the archive ETL.
 import json
 import logging
 from collections.abc import Collection
+from enum import StrEnum
+from typing import NamedTuple
 
 from django.db.models import Count, Q
 
@@ -103,6 +110,21 @@ FINGERPRINT_COLUMNS = {
     # every row of a course moves when its newest export is read
     ETLSource.canvas.name: ("last_modified",),
 }
+# What a units-only retry reads of a run's files besides the FINGERPRINT_COLUMNS
+# (retry_run_units): not their text
+UNITS_RETRY_COLUMNS = ("key", "course_xml_version", "extraction_status")
+
+
+class UnitsLoad(StrEnum):
+    """What became of an Open edX run's units in a load"""
+
+    LOADED = "loaded"
+    # the units can't be trusted for this export, or the files didn't land:
+    # the next sync reloads the whole run
+    REREAD = "reread"
+    # the files landed and the unit rows were read, but they didn't load: the
+    # next sync retries only the units
+    PENDING = "pending"
 
 
 def _fingerprint(etl_source: str, stats: dict) -> str:
@@ -113,6 +135,15 @@ def _fingerprint(etl_source: str, stats: dict) -> str:
     return checksum_for_content(
         json.dumps([stats[field] for field in fields], default=str)
     )
+
+
+def _units_pending(fingerprint: str) -> str:
+    """
+    Return what a run stores in place of its fingerprint when its files landed
+    and its units didn't. A hash, so it fits the 32 characters the fingerprint
+    does.
+    """
+    return checksum_for_content(f"units pending {fingerprint}")
 
 
 def _stats_of_rows(etl_source: str, rows: list[dict]) -> dict:
@@ -147,29 +178,8 @@ def loadable_run(etl_source: str, run_id: str) -> LearningResourceRun | None:
     return _loadable_runs(etl_source).filter(run_id=run_id).first()
 
 
-def runs_to_load(
-    etl_source: str, run_stats: list[dict], *, allow_mass_unpublish: bool = False
-) -> list[tuple[str, int]]:
-    """
-    Choose the runs a source's sync should load.
-
-    A run is loaded when its fingerprint differs from the stored one, or when
-    it has no published files, as process_course_archive reloads a run whose
-    files were unpublished or deleted since.
-
-    Args:
-        etl_source (str): the source
-        run_stats (list of dict): one row per run from iter_group_stats
-        allow_mass_unpublish (bool): lift the limit on how many files may go
-
-    Returns:
-        list of (run_id, number of rows) to load
-
-    Raises:
-        ExtractException: the view is empty, or the loads would unpublish too
-            many files
-    """
-    refuse_empty(**{VIEWS[etl_source]: run_stats})
+def _stored_runs(etl_source: str) -> dict[str, tuple[str | None, int]]:
+    """Return each loadable run's stored checksum and number of published files"""
     stored = {}
     for run_id, checksum, published_files in (
         _loadable_runs(etl_source)
@@ -181,17 +191,61 @@ def runs_to_load(
         .values_list("run_id", "checksum", "published_files")
     ):
         stored.setdefault(run_id, (checksum, published_files))
+    return stored
 
-    to_load = []
+
+class RunsToLoad(NamedTuple):
+    """What a source's sync loads"""
+
+    # (run_id, number of rows) of each run to load
+    files: list[tuple[str, int]]
+    # run_id of each run whose files are current and whose units are pending,
+    # to retry alone (retry_run_units)
+    units: list[str]
+
+
+def runs_to_load(
+    etl_source: str, run_stats: list[dict], *, allow_mass_unpublish: bool = False
+) -> RunsToLoad:
+    """
+    Choose the runs a source's sync should load.
+
+    A run is loaded when its fingerprint differs from the stored one, or when
+    it has no published files, as process_course_archive reloads a run whose
+    files were unpublished or deleted since. A run whose files are current and
+    whose units are pending gets its units retried alone.
+
+    Args:
+        etl_source (str): the source
+        run_stats (list of dict): one row per run from iter_group_stats
+        allow_mass_unpublish (bool): lift the limit on how many files may go
+
+    Returns:
+        RunsToLoad: the runs whose files to load, and those whose units to retry
+
+    Raises:
+        ExtractException: the view is empty, or the loads would unpublish too
+            many files
+    """
+    refuse_empty(**{VIEWS[etl_source]: run_stats})
+    stored = _stored_runs(etl_source)
+
+    to_load = RunsToLoad(files=[], units=[])
     missing = 0
     for stats in run_stats:
         run_id = stats[RUN_COLUMN]
         if run_id not in stored:
             continue
         checksum, published_files = stored[run_id]
-        if published_files and checksum == _fingerprint(etl_source, stats):
-            continue
-        to_load.append((run_id, stats["row_count"]))
+        if published_files:
+            fingerprint = _fingerprint(etl_source, stats)
+            if checksum == fingerprint:
+                continue
+            if checksum == _units_pending(fingerprint):
+                if etl_source in UNIT_VIEWS:
+                    to_load.units.append(run_id)
+                continue
+        to_load.files.append((run_id, stats["row_count"]))
         missing += max(published_files - stats["row_count"], 0)
     if not allow_mass_unpublish:
         refuse_unpublish_share(
@@ -393,10 +447,10 @@ def _load_open_edx_units(  # noqa: PLR0913
     units_unread: bool,
     units_match: bool,
     failed_keys: Collection[str],
-) -> bool:
+) -> UnitsLoad:
     """
     Replace an Open edX run's units once all its files have landed, and say
-    whether its fingerprint can be stored.
+    what the run should store in place of its fingerprint.
 
     Otherwise the outline is kept, less its links to unpublished files: before
     the files land (a short read, or a file that failed to save), because a unit
@@ -419,20 +473,23 @@ def _load_open_edx_units(  # noqa: PLR0913
             failed to extract
 
     Returns:
-        bool: False when the units should be read again
+        UnitsLoad: REREAD when the whole run should be read again, PENDING when
+        only its units should
     """
     if unit_rows is None and not units_unread:
         _keep_outline(run)
-        return True
+        return UnitsLoad.LOADED
     if units_unread or not unit_rows or not units_match:
         if unit_rows == []:
             log.warning("No units built yet for run %s; keeping its units", run.run_id)
         _keep_outline(run)
-        return False
+        return UnitsLoad.REREAD
     if not files_landed:
         _keep_outline(run)
-        return False
-    return load_run_units(run, unit_rows, failed_keys)
+        return UnitsLoad.REREAD
+    if load_run_units(run, unit_rows, failed_keys):
+        return UnitsLoad.LOADED
+    return UnitsLoad.PENDING
 
 
 def _load_ocw_course_values(
@@ -495,8 +552,10 @@ def load_run(  # noqa: PLR0913
     or stopped partway. A run reloaded for having no published files already has
     the view's fingerprint, so leaving it in place would strand the repair. An
     Open edX run's units are replaced only once its files have landed, and its
-    fingerprint waits for them too, so units that couldn't be read or loaded
-    are retried (see _load_open_edx_units).
+    fingerprint waits for them too, so units that couldn't be read are retried
+    with the files. Unit rows that were read and didn't load store the
+    units-pending marker, so only the units are retried (see
+    _load_open_edx_units and retry_run_units).
 
     Args:
         run (LearningResourceRun): the run
@@ -567,11 +626,11 @@ def load_run(  # noqa: PLR0913
     if not file_ids:
         return 0
     landed = complete and len(failed_keys) == extraction_failures
-    units_loaded = True
+    units = UnitsLoad.LOADED
     if etl_source == ETLSource.ocw.name:
         _load_ocw_course_values(run, rows, complete=complete)
     elif etl_source in UNIT_VIEWS:
-        units_loaded = _load_open_edx_units(
+        units = _load_open_edx_units(
             run,
             unit_rows,
             files_landed=landed,
@@ -579,7 +638,63 @@ def load_run(  # noqa: PLR0913
             units_match=units_match,
             failed_keys=failed_keys,
         )
-    if landed and units_loaded:
-        run.checksum = _fingerprint(etl_source, _stats_of_rows(etl_source, rows))
+    if landed and units != UnitsLoad.REREAD:
+        fingerprint = _fingerprint(etl_source, _stats_of_rows(etl_source, rows))
+        run.checksum = (
+            fingerprint if units == UnitsLoad.LOADED else _units_pending(fingerprint)
+        )
         run.save(update_fields=["checksum"])
     return len(file_ids)
+
+
+def retry_run_units(
+    run: LearningResourceRun,
+    rows: list[dict],
+    unit_rows: list[dict] | None,
+    *,
+    units_unread: bool = False,
+) -> bool:
+    """
+    Load the units of a run whose files landed and whose units didn't, without
+    reading or loading its files again. The run's files have to be the ones
+    that landed: when its marker no longer matches their aggregates, the next
+    sync reloads the whole run. Units that can't be read, aren't built or are
+    from another export clear the marker, which also has the next sync reload
+    the whole run, as a load does.
+
+    Args:
+        run (LearningResourceRun): the run
+        rows (list of dict): the run's rows in its files view, with the
+            UNITS_RETRY_COLUMNS and its source's FINGERPRINT_COLUMNS. One read,
+            so the aggregates and the failed keys are from the same export
+        unit_rows (list of dict | None): the run's rows in its units view
+        units_unread (bool): the units view couldn't be read
+
+    Returns:
+        bool: whether the units loaded
+    """
+    etl_source = run.learning_resource.etl_source
+    fingerprint = _fingerprint(etl_source, _stats_of_rows(etl_source, rows))
+    # a load may have run since the sync chose this run
+    run.refresh_from_db(fields=["checksum"])
+    if run.checksum != _units_pending(fingerprint):
+        log.info(
+            "Units of %s no longer pending for these files; not retrying", run.run_id
+        )
+        return False
+    units = _load_open_edx_units(
+        run,
+        unit_rows,
+        files_landed=True,
+        units_unread=units_unread,
+        units_match=_units_match_files(run, rows, unit_rows),
+        failed_keys=[
+            row["key"] for row in rows if row["extraction_status"] == EXTRACTION_FAILED
+        ],
+    )
+    if units == UnitsLoad.LOADED:
+        run.checksum = fingerprint
+    elif units == UnitsLoad.REREAD:
+        run.checksum = None
+    run.save(update_fields=["checksum"])
+    return units == UnitsLoad.LOADED
