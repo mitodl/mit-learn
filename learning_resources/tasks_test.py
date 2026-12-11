@@ -3576,8 +3576,8 @@ def test_a_retried_sync_keeps_the_sync_chained_after_it(mocker, warehouse_owns):
     assert retried.options["retries"] == 1
 
 
-def test_warehouse_view_syncs_cover_every_catalog_sync():
-    """Each catalog sync is triggered by the view it is named for"""
+def test_warehouse_view_syncs_cover_every_sync():
+    """Each warehouse sync is triggered by the view it is named for"""
     by_task = dict(tasks.WAREHOUSE_VIEW_SYNCS)
     for task in (
         tasks.SyncOCWCoursesTask,
@@ -3586,6 +3586,7 @@ def test_warehouse_view_syncs_cover_every_catalog_sync():
         tasks.SyncMITxOnlineCoursesTask,
         tasks.SyncMITxOnlineProgramsTask,
         tasks.SyncCanvasContentFilesTask,
+        tasks.SyncViewCountsTask,
     ):
         assert task.table_name in by_task[task]
 
