@@ -1390,7 +1390,10 @@ class ContentFile(TimestampedModel):
     duration = models.CharField(max_length=11, null=True, blank=True)  # noqa: DJ001
     youtube_id = models.CharField(max_length=32, null=True, blank=True)  # noqa: DJ001
     license = models.URLField(
-        blank=True, default="", help_text="License URL of an OCW resource"
+        blank=True,
+        default="",
+        db_default="",
+        help_text="License URL of an OCW resource",
     )
     is_assessment = models.BooleanField(
         default=False,
@@ -2046,7 +2049,7 @@ class Video(LearningResourceDetailModel):
     caption_urls = models.JSONField(default=list, blank=True)
     cover_image_url = models.URLField(max_length=2048, blank=True, default="")
     license = models.URLField(
-        blank=True, default="", help_text="License URL of an OCW video"
+        blank=True, default="", db_default="", help_text="License URL of an OCW video"
     )
 
     def __str__(self):
@@ -2163,6 +2166,7 @@ class VideoPlaylist(LearningResourceDetailModel):
     license = models.URLField(
         blank=True,
         default="",
+        db_default="",
         help_text="Most restrictive license among the playlist's OCW videos",
     )
 
