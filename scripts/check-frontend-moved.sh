@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fail when this branch changes a frontend path. The MIT Learn frontend moved to
-# mitodl/frontend-learn (plan: https://github.com/mitodl/hq/discussions/14733),
+# mitodl/learn-frontend (plan: https://github.com/mitodl/hq/discussions/14733),
 # but its files stay in this repository until the first Production release from
 # there, so that rolling back stays a revert. A change made here in the meantime
 # would never ship.
@@ -77,16 +77,16 @@ if [ "${#moved[@]}" -eq 0 ]; then
 	exit 0
 fi
 
-echo "::error::The MIT Learn frontend moved to https://github.com/mitodl/frontend-learn. This branch changes ${#moved[@]} frontend file(s), and they would never ship from here."
+echo "::error::The MIT Learn frontend moved to https://github.com/mitodl/learn-frontend. This branch changes ${#moved[@]} frontend file(s), and they would never ship from here."
 printf '  %s\n' "${moved[@]}"
 branch="${GITHUB_REF_NAME:-$(git branch --show-current)}"
 cat <<EOF
-Re-create the pull request in mitodl/frontend-learn. The two repositories share
+Re-create the pull request in mitodl/learn-frontend. The two repositories share
 history, so the same branch works there:
 
-  git push git@github.com:mitodl/frontend-learn.git HEAD:${branch:-<branch-name>}
+  git push git@github.com:mitodl/learn-frontend.git HEAD:${branch:-<branch-name>}
 
 If the branch also changes the backend, split it: the frontend part goes to
-frontend-learn, and the backend part stays in this repository.
+learn-frontend, and the backend part stays in this repository.
 EOF
 exit 1

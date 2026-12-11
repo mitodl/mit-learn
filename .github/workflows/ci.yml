@@ -261,10 +261,10 @@ jobs:
         run: bash scripts/check-api-client-versions.sh
 
   frontend-moved:
-    # The frontend moved to mitodl/frontend-learn. Its files stay here until the
+    # The frontend moved to mitodl/learn-frontend. Its files stay here until the
     # first Production release from there, and this job fails any branch that
     # changes them, so that frontend work goes to the new repository.
-    # A branch pushed to frontend-learn carries this file too, and the job must
+    # A branch pushed to learn-frontend carries this file too, and the job must
     # not fail there; ci-gate counts the skip as a pass.
     if: github.repository == 'mitodl/mit-learn'
     runs-on: ubuntu-24.04

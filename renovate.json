@@ -6,7 +6,7 @@
   },
   "packageRules": [
     {
-      "description": "The frontend moved to mitodl/frontend-learn, which updates its own dependencies. The frontend-moved CI job fails any branch that changes these files, including Renovate's.",
+      "description": "The frontend moved to mitodl/learn-frontend, which updates its own dependencies. The frontend-moved CI job fails any branch that changes these files, including Renovate's.",
       "matchFileNames": [
         "frontends/**",
         "e2e/**",
