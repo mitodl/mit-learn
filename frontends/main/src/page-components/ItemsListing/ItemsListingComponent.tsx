@@ -1,5 +1,5 @@
 import React from "react"
-import { Grid2 as Grid, Typography, styled } from "ol-components"
+import { Grid, Typography, styled } from "ol-components"
 import { Button, ButtonLink } from "@mitodl/smoot-design"
 import { RiArrowLeftLine, RiArrowUpDownLine } from "@remixicon/react"
 import { useToggle, pluralize } from "ol-utilities"
