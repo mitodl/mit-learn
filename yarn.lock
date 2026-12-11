@@ -2512,6 +2512,107 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@j178/prek-android-arm64@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-android-arm64@npm:0.5.10"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@j178/prek-darwin-arm64@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-darwin-arm64@npm:0.5.10"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@j178/prek-darwin-x64@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-darwin-x64@npm:0.5.10"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@j178/prek-linux-arm64-gnu@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-linux-arm64-gnu@npm:0.5.10"
+  conditions: os=linux & cpu=arm64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@j178/prek-linux-arm64-musl@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-linux-arm64-musl@npm:0.5.10"
+  conditions: os=linux & cpu=arm64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@j178/prek-linux-x64-gnu@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-linux-x64-gnu@npm:0.5.10"
+  conditions: os=linux & cpu=x64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@j178/prek-linux-x64-musl@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-linux-x64-musl@npm:0.5.10"
+  conditions: os=linux & cpu=x64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@j178/prek-win32-arm64-msvc@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-win32-arm64-msvc@npm:0.5.10"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@j178/prek-win32-x64-msvc@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek-win32-x64-msvc@npm:0.5.10"
+  conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@j178/prek@npm:0.5.10":
+  version: 0.5.10
+  resolution: "@j178/prek@npm:0.5.10"
+  dependencies:
+    "@j178/prek-android-arm64": "npm:0.5.10"
+    "@j178/prek-darwin-arm64": "npm:0.5.10"
+    "@j178/prek-darwin-x64": "npm:0.5.10"
+    "@j178/prek-linux-arm64-gnu": "npm:0.5.10"
+    "@j178/prek-linux-arm64-musl": "npm:0.5.10"
+    "@j178/prek-linux-x64-gnu": "npm:0.5.10"
+    "@j178/prek-linux-x64-musl": "npm:0.5.10"
+    "@j178/prek-win32-arm64-msvc": "npm:0.5.10"
+    "@j178/prek-win32-x64-msvc": "npm:0.5.10"
+  dependenciesMeta:
+    "@j178/prek-android-arm64":
+      optional: true
+    "@j178/prek-darwin-arm64":
+      optional: true
+    "@j178/prek-darwin-x64":
+      optional: true
+    "@j178/prek-linux-arm64-gnu":
+      optional: true
+    "@j178/prek-linux-arm64-musl":
+      optional: true
+    "@j178/prek-linux-x64-gnu":
+      optional: true
+    "@j178/prek-linux-x64-musl":
+      optional: true
+    "@j178/prek-win32-arm64-msvc":
+      optional: true
+    "@j178/prek-win32-x64-msvc":
+      optional: true
+  bin:
+    prek: bin/prek.js
+  checksum: 10/09e312c535f5eb1b4211cc6ab79f02064f68c35475576c5e2eaa7a6c0b94c08664bd97fb0d56ef0208d5e2037308cf21d86d48981739a8ab6ec0f4dbefcb0dad
+  languageName: node
+  linkType: hard
+
 "@jest/console@npm:30.5.2":
   version: 30.5.2
   resolution: "@jest/console@npm:30.5.2"
@@ -16111,6 +16212,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "mit-learn@workspace:."
   dependencies:
+    "@j178/prek": "npm:0.5.10"
     "@playwright/test": "npm:^1.58.1"
     frontends: "workspace:^"
     type-fest: "npm:^5.4.3"
