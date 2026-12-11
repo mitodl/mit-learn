@@ -3,7 +3,7 @@
 import React, { useCallback, useMemo } from "react"
 import {
   SimpleMenu,
-  Grid2 as Grid,
+  Grid,
   LoadingSpinner,
   BannerPage,
   Container,

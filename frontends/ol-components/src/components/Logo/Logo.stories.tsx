@@ -1,7 +1,7 @@
 import React from "react"
 import type { Meta, StoryObj } from "@storybook/nextjs"
 import { PlatformLogo, PLATFORM_LOGOS } from "./Logo"
-import Grid from "@mui/material/Grid2"
+import Grid from "@mui/material/Grid"
 import styled from "@emotion/styled"
 import { PlatformEnum } from "api"
 
