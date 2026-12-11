@@ -52,7 +52,7 @@ const StateWrapper = (props: CheckboxChoiceBoxFieldProps) => {
 }
 
 const meta: Meta<typeof CheckboxChoiceBoxField> = {
-  title: "smoot-design/ChoiceBoxField",
+  title: "smoot-design/ChoiceBoxField/Checkbox",
   component: StateWrapper,
 }
 

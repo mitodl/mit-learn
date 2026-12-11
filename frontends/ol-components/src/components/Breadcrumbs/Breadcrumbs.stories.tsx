@@ -19,7 +19,7 @@ const Container = styled("div")({
 const VARIANTS = ["light", "dark"]
 
 type Story = StoryObj<typeof Breadcrumbs>
-export const story: Story = {
+export const Default: Story = {
   render: () => {
     return (
       <>

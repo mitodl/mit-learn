@@ -29,10 +29,14 @@ export const Simple: Story = {
     },
   },
   render: () => (
-    <RoutedDrawer params={["a", "b", "c"]} requiredParams={["a", "b"]}>
+    <RoutedDrawer
+      params={["a", "b", "c"]}
+      requiredParams={["a", "b"]}
+      aria-labelledby="drawer-title"
+    >
       {({ closeDrawer }) => (
         <Content>
-          <h2>Drawer Content</h2>
+          <h2 id="drawer-title">Drawer Content</h2>
           <button type="button" onClick={closeDrawer}>
             Unset URL Query Params
           </button>
@@ -52,10 +56,14 @@ export const NotPresent = {
     },
   },
   render: () => (
-    <RoutedDrawer params={["a", "b", "c"]} requiredParams={["a", "b"]}>
+    <RoutedDrawer
+      params={["a", "b", "c"]}
+      requiredParams={["a", "b"]}
+      aria-labelledby="drawer-title"
+    >
       {({ closeDrawer }) => (
         <Content>
-          <h2>Drawer Content</h2>
+          <h2 id="drawer-title">Drawer Content</h2>
           <button type="button" onClick={closeDrawer}>
             Unset URL Query Params
           </button>

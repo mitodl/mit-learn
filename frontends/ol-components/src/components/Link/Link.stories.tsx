@@ -28,7 +28,7 @@ const COLORS = [
 ] as const
 
 type Story = StoryObj<typeof Link>
-export const story: Story = {
+export const Default: Story = {
   render: () => {
     return (
       <Container>
