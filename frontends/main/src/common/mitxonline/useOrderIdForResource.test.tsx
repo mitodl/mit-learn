@@ -1,11 +1,9 @@
 import React from "react"
-import { faker } from "@faker-js/faker/locale/en"
 import { renderHook, waitFor } from "@/test-utils"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { makeBrowserQueryClient } from "@/app/getQueryClient"
 import { setMockResponse } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
-import type { ProductPurchasableObject } from "@mitodl/mitxonline-api-axios/v0"
 import { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
 import { useOrderIdForRun } from "./useOrderIdForResource"
 
@@ -19,17 +17,12 @@ const wrapper = ({ children }: { children: React.ReactNode }) => {
   )
 }
 
-/**
- * A line for a course run. `isCourseRun` matches on the presence of `course`,
- * so a bare `{ id }` purchasable object is deliberately not enough.
- */
 const runLine = () =>
   mitxonline.factories.orders.line({
-    product: mitxonline.factories.orders.product({
-      purchasable_object: {
+    product: mitxonline.factories.orders.lineProduct({
+      purchasable_object: mitxonline.factories.orders.lineCourseRun({
         id: RUN_ID,
-        course: { id: faker.number.int() },
-      } as unknown as ProductPurchasableObject,
+      }),
     }),
   })
 

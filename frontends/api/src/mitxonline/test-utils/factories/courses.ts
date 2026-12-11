@@ -44,7 +44,7 @@ const v1Course: PartialFactory<V1CourseWithCourseRuns> = (overrides = {}) => {
       length: `${faker.number.int({ min: 1, max: 12 })} weeks`,
       effort: `${faker.number.int({ min: 1, max: 10 })} hours/week`,
       financial_assistance_form_url: faker.internet.url(),
-      current_price: faker.number.int({ min: 0, max: 1000 }),
+      current_price: faker.commerce.price({ min: 0, max: 1000 }),
       instructors: [
         {
           name: faker.person.fullName(),
@@ -178,7 +178,7 @@ const course: PartialFactory<CourseWithCourseRunsSerializerV2> = (
       effort: `${faker.number.int({ min: 1, max: 10 })} hours/week`,
       // financial aid is somewhat unusual; default to no financial aid unless overridden
       financial_assistance_form_url: "",
-      current_price: faker.number.int({ min: 0, max: 1000 }),
+      current_price: faker.commerce.price({ min: 0, max: 1000 }),
       instructors: Array.from({
         length: faker.number.int({ min: 1, max: 3 }),
       }).map(() => ({

@@ -19,41 +19,27 @@ const ORDER_ID = 4242
 /** Must match the hook's request exactly, params included. */
 const HISTORY_URL = mitxonline.urls.orders.historyList({ limit: 100 })
 
-/** Course run: the only variant with `course`. */
+const { orders } = mitxonline.factories
+
 const courseRunLine = (runId: number) =>
-  mitxonline.factories.orders.line({
-    product: mitxonline.factories.orders.product({
-      purchasable_object: {
-        id: runId,
-        title: "Some Run",
-        readable_id: "course-v1:MITxT+1.234",
-        course: { id: 7, title: "Some Course" },
-      },
+  orders.line({
+    product: orders.lineProduct({
+      purchasable_object: orders.lineCourseRun({ id: runId }),
     }),
   })
 
-/** Program: neither `course` nor `run_tag`. */
 const programLine = (programId: number) =>
-  mitxonline.factories.orders.line({
-    product: mitxonline.factories.orders.product({
-      purchasable_object: {
-        id: programId,
-        title: "Some Program",
-        readable_id: "program-v1:MITxT+SysEng",
-      },
+  orders.line({
+    product: orders.lineProduct({
+      purchasable_object: orders.lineProgram({ id: programId }),
     }),
   })
 
-/** Program run: has `run_tag`, and its `id` is the run's, not the program's. */
+/** A program run's `id` is the run's, not the program's. */
 const programRunLine = (programRunId: number) =>
-  mitxonline.factories.orders.line({
-    product: mitxonline.factories.orders.product({
-      purchasable_object: {
-        id: programRunId,
-        run_tag: "R1",
-        start_date: "2024-09-01T00:00:00Z",
-        end_date: "2025-12-24T00:00:00Z",
-      },
+  orders.line({
+    product: orders.lineProduct({
+      purchasable_object: orders.lineProgramRun({ id: programRunId }),
     }),
   })
 
