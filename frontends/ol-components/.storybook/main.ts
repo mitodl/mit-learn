@@ -33,7 +33,23 @@ const config: StorybookConfig = {
           allow: [repoRoot],
         },
       },
+      build: {
+        rolldownOptions: {
+          onwarn(warning, defaultHandler) {
+            // Next and MUI mark hundreds of modules "use client". The
+            // directive means nothing in a client-only bundle, and the
+            // warnings would bury real ones in the build log.
+            if (warning.code === "MODULE_LEVEL_DIRECTIVE") return
+            defaultHandler(warning)
+          },
+        },
+      },
     }),
+
+  features: {
+    // A dev-only "Get started" progress widget in the sidebar header.
+    sidebarOnboardingChecklist: false,
+  },
 
   storySorts: [
     ({ id: a }, { id: b }) => {
