@@ -1,65 +1,66 @@
 import React from "react"
 import { styled } from "ol-components"
-import { Section, SectionInner, SectionTitle } from "./SectionLayout"
+import { Section, SectionInner } from "./SectionLayout"
 
-const Header = styled.div(({ theme }) => ({
+const Inner = styled(SectionInner)(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
-  paddingBottom: "22px",
+  gap: "40px",
+  textAlign: "center",
+  color: theme.custom.colors.darkGray2,
   [theme.breakpoints.down("sm")]: {
-    paddingBottom: "24px",
+    gap: "24px",
+  },
+}))
+
+const Header = styled.div({
+  display: "flex",
+  flexDirection: "column",
+  gap: "16px",
+})
+
+/** Larger than the other section titles: this one is a statement. */
+const Title = styled.h2(({ theme }) => ({
+  ...theme.typography.h1,
+  margin: 0,
+  [theme.breakpoints.down("md")]: {
+    ...theme.typography.h2,
+  },
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.h3,
   },
 }))
 
 const Description = styled.p(({ theme }) => ({
-  ...theme.typography.body2,
-  color: theme.custom.colors.silverGrayDark,
+  ...theme.typography.body1,
+  fontSize: theme.typography.pxToRem(18),
+  lineHeight: theme.typography.pxToRem(26),
   margin: 0,
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.body1Loose,
+  },
 }))
 
 const Metrics = styled.dl(({ theme }) => ({
   display: "flex",
-  margin: "0 0 16px",
-  backgroundColor: theme.custom.colors.lightGray1,
-  borderTop: `1px solid ${theme.custom.colors.lightGray2}`,
-  borderBottom: `1px solid ${theme.custom.colors.lightGray2}`,
+  justifyContent: "center",
+  gap: "32px",
+  margin: 0,
   [theme.breakpoints.down("sm")]: {
-    margin: 0,
-    border: `1px solid ${theme.custom.colors.lightGray2}`,
+    gap: "16px",
   },
 }))
 
-/** The design's divider is 75px tall, inset from the band's edges. */
 const Metric = styled.div(({ theme }) => ({
-  position: "relative",
-  flex: 1,
   display: "flex",
   flexDirection: "column-reverse",
-  justifyContent: "flex-end",
-  gap: "4px",
-  minHeight: "140px",
-  padding: "24px 32px",
-  textAlign: "center",
-  color: theme.custom.colors.darkGray2,
-  "& + &::before": {
-    content: '""',
-    position: "absolute",
-    left: 0,
-    top: "26px",
-    height: "75px",
-    borderLeft: `1px solid ${theme.custom.colors.lightGray2}`,
-  },
+  padding: "32px 48px",
+  border: `1px solid ${theme.custom.colors.silverGray}`,
+  borderRadius: "4px",
   [theme.breakpoints.down("sm")]: {
-    justifyContent: "center",
-    gap: "8px",
+    flex: "1 1 0",
+    minWidth: 0,
     padding: "16px",
-    // An 80px divider, centred on the metrics.
-    "& + &::before": {
-      top: "50%",
-      height: "80px",
-      transform: "translateY(-50%)",
-    },
   },
 }))
 
@@ -72,8 +73,11 @@ const Value = styled.dd(({ theme }) => ({
 }))
 
 const Label = styled.dt(({ theme }) => ({
-  ...theme.typography.subtitle1,
-  fontWeight: theme.typography.fontWeightBold,
+  ...theme.typography.h5,
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.subtitle2,
+    fontWeight: theme.typography.fontWeightBold,
+  },
 }))
 
 const METRICS = [
@@ -84,9 +88,9 @@ const METRICS = [
 /** dt must precede dd, so the label comes first and column-reverse lifts the value above it. */
 const ImpactMetricsSection: React.FC = () => (
   <Section>
-    <SectionInner>
+    <Inner>
       <Header>
-        <SectionTitle>Opening education to the world.</SectionTitle>
+        <Title>Opening education to the world.</Title>
         <Description>
           See the reach of MIT Open Learning—and the people and programs behind
           the numbers.
@@ -100,7 +104,7 @@ const ImpactMetricsSection: React.FC = () => (
           </Metric>
         ))}
       </Metrics>
-    </SectionInner>
+    </Inner>
   </Section>
 )
 
