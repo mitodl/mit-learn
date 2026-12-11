@@ -10,7 +10,7 @@ from collections.abc import Callable
 from enum import Flag, auto
 from functools import wraps
 from hashlib import md5
-from itertools import islice
+from itertools import batched, islice
 from urllib.parse import unquote, urljoin, urlparse
 
 import markdown2
@@ -719,6 +719,37 @@ def clear_views_cache(key_prefix: str | None = None) -> int:
     # LocMemCache) can't clear selectively -- flush everything instead.
     cache.clear()
     return 0
+
+
+# Fastly's bulk purge takes at most 256 keys per request.
+FASTLY_PURGE_BATCH_SIZE = 128
+FASTLY_PURGE_TIMEOUT_SECONDS = 5
+
+
+def clear_views_caches_and_purge_pages(key_prefixes, page_urls):
+    """
+    Clear the Redis view caches under each key prefix, then hard-purge the
+    pages from Fastly.
+
+    Pages are purged by their `path:` surrogate keys, which cover each
+    query-param variant of a page and its RSC payload. A page listed twice is
+    purged once, and keys go in batches of `FASTLY_PURGE_BATCH_SIZE`.
+    Best-effort: a failed Redis clear or purge batch is logged and the rest
+    still run, so the caller's save still succeeds.
+    """
+    for key_prefix in key_prefixes:
+        try:
+            clear_views_cache(key_prefix=key_prefix)
+        except Exception:
+            log.exception("Failed to clear the %s view cache", key_prefix)
+    keys = list(dict.fromkeys(path_surrogate_key(url) for url in page_urls))
+    for batch in batched(keys, FASTLY_PURGE_BATCH_SIZE):
+        try:
+            call_fastly_purge_surrogate_keys(
+                list(batch), timeout=FASTLY_PURGE_TIMEOUT_SECONDS
+            )
+        except requests.RequestException:
+            log.exception("Fastly purge failed for %s", batch)
 
 
 def checksum_for_content(content: str) -> str:
