@@ -3186,7 +3186,9 @@ def test_load_playlist_create_videos_false(
     channel = VideoChannelFactory.create()
 
     if all_videos_exist:
-        video_resource = VideoFactory.create().learning_resource
+        video_resource = VideoFactory.create(
+            license="https://creativecommons.org/licenses/by-nc/4.0/"
+        ).learning_resource
         parent_course = LearningResourceFactory.create(
             is_course=True,
             published=True,
@@ -3234,9 +3236,63 @@ def test_load_playlist_create_videos_false(
         assert result.resources.count() == 1
         assert result.video_playlist.channel == channel
         assert result.video_playlist.parent_learning_resource == parent_course
+        assert (
+            result.video_playlist.license
+            == "https://creativecommons.org/licenses/by-nc/4.0/"
+        )
     else:
         assert result is None
         mock_update_index.assert_not_called()
+
+
+def test_load_playlist_create_videos_false_most_restrictive_license(
+    mocker, mock_get_similar_topics_qdrant
+):
+    """
+    A content-file playlist gets the most restrictive license of the videos it
+    holds now, so a video that leaves the playlist stops counting
+    """
+    mocker.patch("learning_resources.etl.loaders.most_common_topics", return_value=[])
+    mocker.patch("learning_resources.etl.loaders.bulk_resources_unpublished_actions")
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    by_nc = "https://creativecommons.org/licenses/by-nc/4.0/"
+    by_nc_sa = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    videos = [
+        VideoFactory.create(license=license_url).learning_resource
+        for license_url in (by_nc, by_nc_sa)
+    ]
+    run = LearningResourceRunFactory.create(
+        learning_resource=LearningResourceFactory.create(is_course=True, published=True)
+    )
+    for video in videos:
+        ContentFileFactory.create(run=run, direct_learning_resource=video)
+    mock_load_from_cf = mocker.patch(
+        "learning_resources.etl.loaders.load_videos_from_content_files"
+    )
+    channel = VideoChannelFactory.create()
+    playlist = VideoPlaylistFactory.build().learning_resource
+    props = {
+        **model_to_dict(
+            playlist,
+            exclude=["topics", "offered_by", *non_transformable_attributes],
+        ),
+        "platform": PlatformType.youtube.name,
+        "playlist_id": playlist.readable_id,
+        "url": f"https://youtube.com/playlist?list={playlist.readable_id}",
+        "create_videos": False,
+    }
+    videos_data = [{"youtube_id": video.readable_id} for video in videos]
+
+    mock_load_from_cf.return_value = videos
+    both = load_playlist(channel, {**props, "videos": videos_data})
+    both_license = both.video_playlist.license
+    mock_load_from_cf.return_value = videos[:1]
+    first_only = load_playlist(channel, {**props, "videos": videos_data[:1]})
+    first_only.video_playlist.refresh_from_db()
+
+    assert first_only.id == both.id
+    assert both_license == by_nc_sa
+    assert first_only.video_playlist.license == by_nc
 
 
 @pytest.mark.parametrize("playlist_exists", [True, False])
@@ -3304,6 +3360,7 @@ def test_load_video_with_content_file(mocker):
         url="https://ocw.mit.edu/lecture1",
         description="OCW lecture description",
         youtube_id="yt_abc123",
+        license="https://creativecommons.org/licenses/by-nc/4.0/",
     )
 
     youtube_video_data = {
@@ -3336,6 +3393,8 @@ def test_load_video_with_content_file(mocker):
     assert list(result.topics.values_list("name", flat=True)) == ["Physics"]
     # Video model should be created
     assert result.video.duration == "PT30M"
+    # License should come from the content file
+    assert result.video.license == "https://creativecommons.org/licenses/by-nc/4.0/"
     # Content file should be linked
     content_file.refresh_from_db()
     assert content_file.direct_learning_resource == result

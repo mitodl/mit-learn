@@ -189,9 +189,26 @@ def test_serialize_video_resource_with_video_object():
         "caption_urls": [],
         "cover_image_url": None,
         "streaming_url": None,
+        "license": None,
     }
     assert serializer.data["content_files"] == []
     assert serializer.data["description"] == resource.description
+
+
+@pytest.mark.parametrize(
+    "license_url", ["", "https://creativecommons.org/licenses/by-nc/4.0/"]
+)
+def test_serialize_video_and_playlist_license(license_url):
+    """A video's and a playlist's license serialize as the URL, or None if blank"""
+    video = factories.VideoFactory.create(license=license_url)
+    playlist = factories.VideoPlaylistFactory.create(license=license_url)
+
+    expected = license_url or None
+    assert serializers.VideoSerializer(instance=video).data["license"] == expected
+    assert (
+        serializers.VideoPlaylistSerializer(instance=playlist).data["license"]
+        == expected
+    )
 
 
 def test_serialize_video_resource_with_content_files():

@@ -11,6 +11,7 @@ from moto import mock_aws
 from learning_resources.conftest import OCW_TEST_PREFIX, setup_s3_ocw
 from learning_resources.constants import (
     DEPARTMENTS,
+    OCW_DEFAULT_LICENSE,
     Availability,
     Format,
     LearningResourceDelivery,
@@ -103,6 +104,7 @@ def test_transform_content_files(settings, mocker, base_ocw_url):
         "content_title": "Resource Title",
         "url": f"{ocw_url}/courses/16-01-unified-engineering-i-ii-iii-iv-fall-2005-spring-2006/resources/resource/",
         "file_extension": ".pdf",
+        "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     }
 
     assert content_data[3] == {
@@ -117,6 +119,7 @@ def test_transform_content_files(settings, mocker, base_ocw_url):
         "content_title": "Textbook Title",
         "url": f"{ocw_url}/courses/16-01-unified-engineering-i-ii-iii-iv-fall-2005-spring-2006/resources/textbook/",
         "file_extension": ".pdf",
+        "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     }
 
     assert content_data[4] == {
@@ -133,6 +136,7 @@ def test_transform_content_files(settings, mocker, base_ocw_url):
         "image_src": "https://i.ytimg.com/vi/vKer2U5W5-s/hqdefault.jpg",
         "file_extension": ".mp4",
         "youtube_id": "vKer2U5W5-s",
+        "license": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     }
 
 
@@ -309,6 +313,45 @@ def test_transform_contentfile_video_transcript_resources(settings, mocker):
     assert content_data["content"] == "TEXT"
     assert content_data["youtube_id"] == "vKer2U5W5-s"
     assert mock_get_file_content.call_args.args[1] == transcript_path
+
+
+@mock_aws
+@pytest.mark.parametrize(
+    ("license_url", "expected"),
+    [
+        (
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+        ),
+        (None, OCW_DEFAULT_LICENSE),
+    ],
+)
+def test_transform_contentfile_license(settings, mocker, license_url, expected):
+    """A content file keeps its OCW license, or OCW's default if it has none"""
+    setup_s3_ocw(settings)
+    s3_resource = boto3.resource("s3")
+    mocker.patch(
+        "learning_resources.etl.ocw.extract_text_metadata",
+        return_value={"content": "TEXT"},
+    )
+    s3_resource_object = s3_resource.Object(
+        settings.OCW_LIVE_BUCKET, f"{OCW_TEST_PREFIX}resources/video/data.json"
+    )
+    resource_json = safe_load_json(
+        get_s3_object_and_read(s3_resource_object), s3_resource_object.key
+    )
+    resource_json.pop("license")
+    if license_url:
+        resource_json["license"] = license_url
+
+    content_data = transform_contentfile(
+        s3_resource_object.key,
+        resource_json,
+        s3_resource,
+        False,  # noqa: FBT003
+    )
+
+    assert content_data["license"] == expected
 
 
 @mock_aws

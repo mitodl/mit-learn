@@ -577,6 +577,7 @@ class VideoSerializer(serializers.ModelSerializer):
     cover_image_url = NullableURLField(
         allow_blank=True, allow_null=True, read_only=True
     )
+    license = NullableURLField(allow_blank=True, allow_null=True, read_only=True)
 
     class Meta:
         model = models.Video
@@ -656,6 +657,8 @@ class VideoPlaylistSerializer(serializers.ModelSerializer):
     parent_url = serializers.SerializerMethodField()
 
     parent_course_numbers = serializers.SerializerMethodField()
+
+    license = NullableURLField(allow_blank=True, allow_null=True, read_only=True)
 
     @extend_schema_field({"type": "string", "nullable": True})
     def get_parent_title(self, instance) -> str | None:

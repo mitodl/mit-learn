@@ -17772,6 +17772,14 @@ components:
             format: uri
           - type: string
             maxLength: 0
+        license:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - type: string
+            format: uri
+          - type: string
+            maxLength: 0
         duration:
           type: string
           maxLength: 11
@@ -17780,6 +17788,7 @@ components:
       - cover_image_url
       - duration
       - id
+      - license
       - streaming_url
     VideoChannel:
       type: object
@@ -17841,9 +17850,18 @@ components:
             type: string
           description: Extract the course number(s) from the parent course, if any
           readOnly: true
+        license:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - type: string
+            format: uri
+          - type: string
+            maxLength: 0
       required:
       - channel
       - id
+      - license
       - parent_course_numbers
       - parent_learning_resource_id
       - parent_title

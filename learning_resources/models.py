@@ -1389,6 +1389,12 @@ class ContentFile(TimestampedModel):
     flashcards = models.JSONField(blank=True, default=list)
     duration = models.CharField(max_length=11, null=True, blank=True)  # noqa: DJ001
     youtube_id = models.CharField(max_length=32, null=True, blank=True)  # noqa: DJ001
+    license = models.URLField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="License URL of an OCW resource",
+    )
     is_assessment = models.BooleanField(
         default=False,
         help_text="edX problem or Canvas quiz, kept out of search and summaries",
@@ -2042,6 +2048,9 @@ class Video(LearningResourceDetailModel):
     )
     caption_urls = models.JSONField(default=list, blank=True)
     cover_image_url = models.URLField(max_length=2048, blank=True, default="")
+    license = models.URLField(
+        blank=True, default="", db_default="", help_text="License URL of an OCW video"
+    )
 
     def __str__(self):
         return f"Video: {self.id} - {self.learning_resource.readable_id}"
@@ -2153,6 +2162,12 @@ class VideoPlaylist(LearningResourceDetailModel):
         related_name="child_video_playlists",
         null=True,
         blank=True,
+    )
+    license = models.URLField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Most restrictive license among the playlist's OCW videos",
     )
 
     @cached_property

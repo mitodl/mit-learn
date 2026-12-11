@@ -185,6 +185,10 @@ OCW_CONTENT_CATEGORY_LECTURE_VIDEOS = "Lecture Video"
 
 OCW_INSTRUCTOR_INSIGHTS_TAG = "Instructor Insights"
 
+CC_LICENSES_URL = "https://creativecommons.org/licenses/"
+# The license OCW gives a resource that has none of its own
+OCW_DEFAULT_LICENSE = f"{CC_LICENSES_URL}by-nc-sa/4.0/"
+
 VIDEO_SHORT_RESOURCE_CATEGORY = "Video Short"
 
 OCW_PLAYLIST_VIDEO_THRESHOLD = 0.6
