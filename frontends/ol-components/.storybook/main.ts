@@ -66,6 +66,17 @@ const config: StorybookConfig = {
   typescript: {
     reactDocgen: "react-docgen-typescript",
   },
+  storySorts: [
+    ({ id: a }, { id: b }) => {
+      if (a.slice(0, 3) === "old" && b.slice(0, 3) !== "old") {
+        return 1
+      }
+      if (b.slice(0, 3) === "old" && a.slice(0, 3) !== "old") {
+        return -1
+      }
+      return a.localeCompare(b, undefined, { numeric: true })
+    },
+  ],
 }
 
 export default config

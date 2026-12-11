@@ -47,11 +47,11 @@
   "devDependencies": {
     "@chromatic-com/storybook": "^5.0.0",
     "@faker-js/faker": "^10.5.0",
-    "@storybook/addon-docs": "^10.0.0",
-    "@storybook/addon-links": "^10.0.0",
-    "@storybook/addon-onboarding": "^10.0.0",
-    "@storybook/addon-webpack5-compiler-swc": "^4.0.0",
-    "@storybook/nextjs": "^10.2.4",
+    "@storybook/addon-docs": "^11.0.2",
+    "@storybook/addon-links": "^11.0.2",
+    "@storybook/addon-onboarding": "^11.0.2",
+    "@storybook/addon-webpack5-compiler-swc": "^4.0.7",
+    "@storybook/nextjs": "^11.0.2",
     "@storybook/test": "8.6.15",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.5.2",
@@ -63,7 +63,7 @@
     "prop-types": "^15.8.1",
     "sass": "^1.93.3",
     "sass-embedded": "^1.93.3",
-    "storybook": "^10.2.4",
+    "storybook": "^11.0.2",
     "typescript": "^5.5.4"
   },
   "peerDependencies": {
