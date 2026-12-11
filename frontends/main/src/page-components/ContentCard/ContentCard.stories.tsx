@@ -169,16 +169,20 @@ const presetControl = (options: Record<string, unknown>) => ({
 })
 
 /**
- * Groups in the props table. "In Figma" props have a Figma counterpart that
- * designers set; "Code only" props are developer details. Within each, props
- * say what the card shows (Content), how it is laid out (Layout), or how it is
- * wired into the page (Other).
+ * Groups in the props table. "In Figma and code" props have a Figma property
+ * that designers set; "Code only" props are developer details. Within
+ * each, props say what the card shows (Content), how it is laid out (Layout),
+ * or how it is wired into the page (Other).
  */
-const content = { table: { category: "In Figma", subcategory: "Content" } }
+const content = {
+  table: { category: "In Figma and code", subcategory: "Content" },
+}
 const contentCode = {
   table: { category: "Code only", subcategory: "Content" },
 }
-const layout = { table: { category: "In Figma", subcategory: "Layout" } }
+const layout = {
+  table: { category: "In Figma and code", subcategory: "Layout" },
+}
 const other = { table: { category: "Code only", subcategory: "Other" } }
 
 const meta: Meta<ContentCardProps> = {
