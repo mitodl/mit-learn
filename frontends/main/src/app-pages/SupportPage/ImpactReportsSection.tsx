@@ -77,58 +77,157 @@ const FeaturedCard = styled(Card)(({ theme }) => ({
   },
 }))
 
-/** Fills the featured card above its title; crops the cover like the design. */
+type CoverSize = "featured" | "compact"
+type CoverColor = "mitRed" | "darkGray1" | "darkGray2"
+
 /**
- * The covers are 4:3 with text near their top and bottom, so a box much wider
- * than the design's crops the text off. Where the box's height doesn't come
- * from the row beside it, it keeps the design's proportions instead of a
- * fixed height: 679×372 on desktop, 368×210 on phones.
+ * A drawn cover in the report's colour: the Open Learning lockup, the title,
+ * the underlined year, and an illustration in one corner. Its height comes
+ * from the row beside it on desktop; elsewhere it keeps the design's
+ * proportions: 679×372 (featured) or 350×234 (compact), 368×210 on phones.
  */
-const FeaturedCover = styled.div(({ theme }) => ({
-  position: "relative",
-  flex: 1,
-  minHeight: "370px",
-  img: {
-    objectFit: "cover",
-    objectPosition: "center 70%",
-  },
-  // Stacked above the other reports, at full width.
-  [theme.breakpoints.down("md")]: {
-    flex: "none",
-    minHeight: 0,
-    aspectRatio: "679 / 372",
-  },
-  [theme.breakpoints.down("sm")]: {
-    aspectRatio: REPORT_COVER_MOBILE_RATIO,
-    img: {
-      objectPosition: "center",
+const Cover = styled("div", {
+  shouldForwardProp: (prop) => prop !== "size" && prop !== "background",
+})<{ size: CoverSize; background: CoverColor }>(
+  ({ theme, size, background }) => ({
+    position: "relative",
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    backgroundColor: theme.custom.colors[background],
+    color: theme.custom.colors.white,
+    whiteSpace: "nowrap",
+    ...(size === "featured"
+      ? {
+          flex: 1,
+          minHeight: "370px",
+          gap: "48px",
+          padding: "40px 56px",
+          [theme.breakpoints.down("md")]: {
+            flex: "none",
+            minHeight: 0,
+            aspectRatio: "679 / 372",
+          },
+        }
+      : {
+          flex: "0 1 350px",
+          minWidth: 0,
+          alignSelf: "flex-start",
+          aspectRatio: "350 / 234",
+          justifyContent: "space-between",
+          padding: "24px",
+        }),
+    [theme.breakpoints.down("sm")]: {
+      flex: "none",
+      alignSelf: "stretch",
+      aspectRatio: REPORT_COVER_MOBILE_RATIO,
+      justifyContent: "space-between",
+      gap: 0,
+      padding: "24px",
     },
+  }),
+)
+
+/** Keeps the text above the illustration where they overlap. */
+const CoverContent = styled.div({
+  position: "relative",
+})
+
+const Lockup = styled(CoverContent)({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+})
+
+/** The design's thin rule between the MIT logo and "Open Learning". */
+const LockupDivider = styled.span({
+  alignSelf: "stretch",
+  borderLeft: "1px solid rgba(255, 255, 255, 0.35)",
+})
+
+const LockupText = styled.span(({ theme }) => ({
+  ...theme.typography.subtitle3,
+  fontWeight: theme.typography.fontWeightBold,
+  lineHeight: "normal",
+  display: "flex",
+  flexDirection: "column",
+}))
+
+const CoverTitle = styled(CoverContent)({
+  display: "flex",
+  flexDirection: "column",
+})
+
+/** "MIT Open Learning", above the larger "Impact Report". */
+const CoverKicker = styled("span", {
+  shouldForwardProp: (prop) => prop !== "size",
+})<{ size: CoverSize }>(({ theme, size }) => ({
+  ...(size === "featured"
+    ? theme.typography.h4
+    : { ...theme.typography.subtitle1, lineHeight: 1.5 }),
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.subtitle1,
+    lineHeight: 1.5,
+  },
+}))
+
+const CoverHeading = styled("span", {
+  shouldForwardProp: (prop) => prop !== "size",
+})<{ size: CoverSize }>(({ theme, size }) => ({
+  ...(size === "featured" ? theme.typography.h1 : theme.typography.h4),
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.h4,
+  },
+}))
+
+const CoverYear = styled(CoverContent, {
+  shouldForwardProp: (prop) => prop !== "size",
+})<{ size: CoverSize }>(({ theme, size }) => ({
+  ...(size === "featured" ? theme.typography.h2 : theme.typography.h5),
+  borderBottom: `1px solid ${theme.custom.colors.brightRed}`,
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.h5,
   },
 }))
 
 /**
- * 350×234 at the design width. Narrower cards shrink the cover rather than
- * the text, which keeps at least COMPACT_TEXT_MIN_WIDTH.
+ * Where each year's illustration sits on its cover, as fractions of the
+ * cover so it scales with it. 2026's squares fill the featured cover's
+ * bottom-right corner; the others are placed as on their compact covers and
+ * may run off the edge, which the cover clips.
  */
-const CompactCover = styled.div(({ theme }) => ({
-  position: "relative",
-  flex: "0 1 350px",
-  minWidth: 0,
-  alignSelf: "flex-start",
-  aspectRatio: "350 / 234",
-  img: {
-    objectFit: "cover",
-    objectPosition: "top",
+const ILLUSTRATION_STYLES: Record<
+  ReportYear,
+  { width: number; height: number; style: React.CSSProperties }
+> = {
+  2026: {
+    width: 162,
+    height: 162,
+    style: { right: 0, bottom: 0, transform: "scaleX(-1)" },
   },
-  [theme.breakpoints.down("sm")]: {
-    flex: "none",
-    alignSelf: "stretch",
-    aspectRatio: REPORT_COVER_MOBILE_RATIO,
-    img: {
-      objectPosition: "center",
+  2025: {
+    width: 145,
+    height: 143,
+    style: { left: "70.3%", top: "42.3%", width: "41.4%" },
+  },
+  2024: {
+    width: 268,
+    height: 143,
+    style: {
+      left: "63.4%",
+      top: "31.8%",
+      width: "76.4%",
+      transform: "rotate(180deg)",
     },
   },
-}))
+}
+
+const Illustration = styled(Image)({
+  position: "absolute",
+  height: "auto",
+  pointerEvents: "none",
+})
 
 const FeaturedText = styled.div(({ theme }) => ({
   display: "flex",
@@ -172,29 +271,74 @@ const CompactTitle = styled.h3(({ theme }) => ({
   },
 }))
 
-const ViewReport = styled("span", {
-  shouldForwardProp: (prop) => prop !== "size",
-})<{ size: "large" | "small" }>(({ theme, size }) => ({
-  ...(size === "large" ? theme.typography.body1 : theme.typography.body2),
-  gap: size === "large" ? "10px" : "4px",
+const ViewReport = styled.span(({ theme }) => ({
+  ...theme.typography.subtitle2,
   display: "inline-flex",
   alignItems: "center",
   alignSelf: "flex-start",
-  color: theme.custom.colors.red,
+  gap: "8px",
+  color: theme.custom.colors.mitRed,
   svg: {
-    width: "20px",
-    height: "20px",
-  },
-  [theme.breakpoints.down("sm")]: {
-    ...theme.typography.body2,
-    gap: "4px",
+    width: "18px",
+    height: "18px",
   },
 }))
 
+type ReportYear = keyof typeof IMPACT_REPORT_URLS
+
+const ReportCover: React.FC<{ year: ReportYear; size: CoverSize }> = ({
+  year,
+  size,
+}) => {
+  const illustration = ILLUSTRATION_STYLES[year]
+  return (
+    // Decorative: the card's heading already names the report.
+    <Cover
+      aria-hidden
+      data-testid={`report-cover-${year}`}
+      size={size}
+      background={REPORT_COLORS[year]}
+    >
+      <Illustration
+        src={`/images/support/report-${year}-illustration.svg`}
+        alt=""
+        width={illustration.width}
+        height={illustration.height}
+        style={illustration.style}
+      />
+      <Lockup>
+        <Image
+          src="/images/support/report-mit-logo.svg"
+          alt=""
+          width={32}
+          height={16}
+        />
+        <LockupDivider />
+        <LockupText>
+          <span>Open</span>
+          <span>Learning</span>
+        </LockupText>
+      </Lockup>
+      <CoverTitle>
+        <CoverKicker size={size}>MIT Open Learning</CoverKicker>
+        <CoverHeading size={size}>Impact Report</CoverHeading>
+      </CoverTitle>
+      <CoverYear size={size}>{year}</CoverYear>
+    </Cover>
+  )
+}
+
+/** Newest in MIT red, then the two dark grays, as in the design. */
+const REPORT_COLORS: Record<ReportYear, CoverColor> = {
+  2026: "mitRed",
+  2025: "darkGray1",
+  2024: "darkGray2",
+}
+
 const REPORTS = ([2026, 2025, 2024] as const).map((year) => ({
+  year,
   title: `MIT Open Learning Impact Report - ${year}`,
   href: IMPACT_REPORT_URLS[year],
-  cover: `/images/support/report-${year}.jpg`,
 }))
 
 const newTab = { target: "_blank", rel: "noopener noreferrer" }
@@ -202,7 +346,7 @@ const newTab = { target: "_blank", rel: "noopener noreferrer" }
 const ImpactReportsSection: React.FC = () => {
   const [featured, ...others] = REPORTS
   return (
-    <Section shade="gray">
+    <Section>
       <Inner>
         <Header>
           <SectionTitle>Explore Open Learning's impact reports</SectionTitle>
@@ -213,17 +357,10 @@ const ImpactReportsSection: React.FC = () => {
         </Header>
         <Cards>
           <FeaturedCard href={featured.href} {...newTab}>
-            <FeaturedCover>
-              <Image
-                src={featured.cover}
-                alt=""
-                fill
-                sizes="(max-width: 900px) 100vw, 680px"
-              />
-            </FeaturedCover>
+            <ReportCover year={featured.year} size="featured" />
             <FeaturedText>
               <FeaturedTitle>{featured.title}</FeaturedTitle>
-              <ViewReport className="view-report" size="large">
+              <ViewReport className="view-report">
                 View Impact Report
                 <RiArrowRightLine aria-hidden />
               </ViewReport>
@@ -232,12 +369,10 @@ const ImpactReportsSection: React.FC = () => {
           <Others>
             {others.map((report) => (
               <Card key={report.href} href={report.href} {...newTab}>
-                <CompactCover>
-                  <Image src={report.cover} alt="" fill sizes="350px" />
-                </CompactCover>
+                <ReportCover year={report.year} size="compact" />
                 <CompactText>
                   <CompactTitle>{report.title}</CompactTitle>
-                  <ViewReport className="view-report" size="small">
+                  <ViewReport className="view-report">
                     View Impact Report
                     <RiArrowRightLine aria-hidden />
                   </ViewReport>

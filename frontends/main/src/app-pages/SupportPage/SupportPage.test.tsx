@@ -1,10 +1,16 @@
 import React from "react"
-import { renderWithProviders, screen, waitFor, within } from "@/test-utils"
+import {
+  renderWithProviders,
+  screen,
+  user,
+  waitFor,
+  within,
+} from "@/test-utils"
 import { makeRequest, setMockResponse, urls } from "api/test-utils"
 import { testimonials as factories } from "api/test-utils/factories"
 import type { Attestation } from "api/v0"
 import SupportPage from "./SupportPage"
-import { TESTIMONIAL_EXTRAS } from "./TestimonialSection"
+import { MAX_TESTIMONIALS, TESTIMONIAL_EXTRAS } from "./TestimonialSection"
 import { FEATURED_TESTIMONIAL_PARAMS } from "./queryParams"
 import {
   FREESIA_STORY_URL,
@@ -49,22 +55,21 @@ const sectionOf = (name: string) =>
 /** In page order. */
 const SECTION_TITLES = {
   letter: "A little support can open a world of possibility.",
-  initiatives:
-    "Learn more about how you can support MIT Open Learning’s transformative initiatives",
+  giving: "MIT Open Learning’s Giving Opportunities",
   metrics: "Opening education to the world.",
   testimonial: "The impact of open education",
   reports: "Explore Open Learning's impact reports",
 }
 
-const INITIATIVES = [
-  ["Reaching one billion learners", ONE_PAGER_URLS.oneBillionLearners],
-  ["Breaking down barriers to access", ONE_PAGER_URLS.barriersToAccess],
-  ["Advancing AI and climate education", ONE_PAGER_URLS.aiAndClimate],
-  [
-    "Strengthening equity & collaborations",
-    ONE_PAGER_URLS.equityAndCollaborations,
-  ],
+const OPPORTUNITIES = [
+  ["Personalized learning", ONE_PAGER_URLS.personalizedLearning],
+  ["Open education", ONE_PAGER_URLS.openEducation],
+  ["Solving global challenges", ONE_PAGER_URLS.globalChallenges],
 ] as const
+
+/** An opportunity's expand/collapse button, named by its title and summary. */
+const opportunityButton = (title: string) =>
+  screen.getByRole("button", { name: new RegExp(`^${title}`) })
 
 describe("SupportPage", () => {
   beforeEach(() => {
@@ -103,7 +108,8 @@ describe("SupportPage", () => {
       process.env.NEXT_PUBLIC_SUPPORT_SHARE_STORY_URL = SHARE_STORY_URL
       renderWithProviders(<SupportPage />)
       screen.getAllByRole("link").forEach((link) => {
-        expect(link.getAttribute("href")).toMatch(/^https:\/\//)
+        // External pages are absolute; the breadcrumb is a site path.
+        expect(link.getAttribute("href")).toMatch(/^(https:\/\/|\/)/)
         if (link.getAttribute("target") === "_blank") {
           expect(link).toHaveAttribute("rel", "noopener noreferrer")
         }
@@ -112,17 +118,18 @@ describe("SupportPage", () => {
   })
 
   describe("hero", () => {
-    test("shows the subtitle and the captioned photo", () => {
+    test("shows the breadcrumb and the two-part subtitle", () => {
       renderWithProviders(<SupportPage />)
+      expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
+        "href",
+        "/",
+      )
+      screen.getByText("Support")
       screen.getByText(/Help keep MIT’s high-quality educational resources/)
-      const photo = screen.getByRole("img", {
-        name: "MIT learners working together at a whiteboard",
-      })
-      const figure = photo.closest("figure")!
-      within(figure).getByText("From the OCW 20-year book of impact")
+      screen.getByText("Your support can take many forms.")
     })
 
-    test("the Donate option links to the giving fund in the same tab", () => {
+    test("the Give option links to the giving fund in the same tab", () => {
       renderWithProviders(<SupportPage />)
       const option = screen
         .getByRole("heading", { level: 2, name: "Give" })
@@ -130,20 +137,20 @@ describe("SupportPage", () => {
       within(option).getByText(
         "Support the continued availability of free and open MIT education.",
       )
-      const link = within(option).getByRole("link", { name: "Make a donation" })
+      const link = within(option).getByRole("link", { name: "Make a gift" })
       expect(link).toHaveAttribute("href", OPEN_LEARNING_GIVE_URL)
       expectSameTab(link)
     })
 
-    test("the Share option follows Donate when the form URL is set", () => {
+    test("the Share option follows Give when the form URL is set", () => {
       process.env.NEXT_PUBLIC_SUPPORT_SHARE_STORY_URL = SHARE_STORY_URL
       renderWithProviders(<SupportPage />)
-      const donate = screen
+      const give = screen
         .getByRole("heading", { level: 2, name: "Give" })
         .closest("li")!
-      const options = within(donate.parentElement!).getAllByRole("listitem")
+      const options = within(give.parentElement!).getAllByRole("listitem")
       expect(options).toHaveLength(2)
-      expect(options[0]).toBe(donate)
+      expect(options[0]).toBe(give)
       const share = options[1]
       within(share).getByRole("heading", { name: "Share your story" })
       within(share).getByText(
@@ -155,34 +162,45 @@ describe("SupportPage", () => {
     })
   })
 
-  describe("initiatives", () => {
-    test("shows the tagline and the mission statement", () => {
+  describe("giving opportunities", () => {
+    test("shows the lead-in", () => {
       renderWithProviders(<SupportPage />)
-      const section = sectionOf(SECTION_TITLES.initiatives)
-      within(section).getByText("Together, we open learning.")
-      within(section).getByText("MIT Open Learning is expanding access")
-      within(section).getByText("Our vision is bold:")
-      within(section).getByText("With your support")
+      const section = sectionOf(SECTION_TITLES.giving)
+      within(section).getByText(/Your support helps empower millions/)
+      within(section).getByText("Together, let’s reach 1 billion learners.")
     })
 
-    test("shows the four initiative cards in order", () => {
+    test("lists the three opportunities in order, collapsed", () => {
       renderWithProviders(<SupportPage />)
-      const section = sectionOf(SECTION_TITLES.initiatives)
-      expect(
-        within(section)
-          .getAllByRole("heading", { level: 3 })
-          .map((el) => el.textContent),
-      ).toEqual(INITIATIVES.map(([title]) => title))
+      const section = sectionOf(SECTION_TITLES.giving)
+      const headings = within(section).getAllByRole("heading", { level: 3 })
+      expect(headings.map((el) => el.textContent)).toEqual([
+        "Personalized learningHelp MIT tailor learning to each learner’s needs.",
+        "Open educationHelp keep MIT learning materials free and open.",
+        "Solving global challengesHelp learners tackle challenges from AI to climate and energy.",
+      ])
+      OPPORTUNITIES.forEach(([title]) =>
+        expect(opportunityButton(title)).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        ),
+      )
     })
 
-    test.each(INITIATIVES)(
-      "“%s” links to its one-pager in a new tab",
-      (title, href) => {
+    test.each(OPPORTUNITIES)(
+      "“%s” expands to its details and one-pager link",
+      async (title, href) => {
         renderWithProviders(<SupportPage />)
-        const card = screen
-          .getByRole("heading", { level: 3, name: title })
-          .closest("li")!
-        const link = within(card).getByRole("link", {
+        const button = opportunityButton(title)
+        await user.click(button)
+        expect(button).toHaveAttribute("aria-expanded", "true")
+        const details = document.getElementById(
+          button.getAttribute("aria-controls")!,
+        )!
+        expect(within(details).getAllByRole("listitem").length).toBeGreaterThan(
+          0,
+        )
+        const link = within(details).getByRole("link", {
           name: `Learn more about ${title}`,
         })
         expect(link).toHaveTextContent("Learn more")
@@ -191,20 +209,18 @@ describe("SupportPage", () => {
       },
     )
 
-    test("the donation button links to the giving fund in the same tab", () => {
+    test("the gift button links to the giving fund in the same tab", () => {
       renderWithProviders(<SupportPage />)
-      const section = sectionOf(SECTION_TITLES.initiatives)
-      const link = within(section).getByRole("link", {
-        name: "Make a donation",
-      })
+      const section = sectionOf(SECTION_TITLES.giving)
+      const link = within(section).getByRole("link", { name: "Make a gift" })
       expect(link).toHaveAttribute("href", OPEN_LEARNING_GIVE_URL)
       expectSameTab(link)
     })
   })
 
-  test("both donation buttons link to the Open Learning giving fund", () => {
+  test("both gift buttons link to the Open Learning giving fund", () => {
     renderWithProviders(<SupportPage />)
-    const links = screen.getAllByRole("link", { name: "Make a donation" })
+    const links = screen.getAllByRole("link", { name: "Make a gift" })
     expect(links).toHaveLength(2)
     links.forEach((link) =>
       expect(link).toHaveAttribute("href", OPEN_LEARNING_GIVE_URL),
@@ -271,7 +287,7 @@ describe("SupportPage", () => {
       const quote = await findQuote()
       expect(quote.tagName).toBe("BLOCKQUOTE")
       within(sectionOf(SECTION_TITLES.testimonial)).getByText(
-        FREESIA.attestant_name,
+        new RegExp(`^${FREESIA.attestant_name}`),
       )
     })
 
@@ -281,6 +297,73 @@ describe("SupportPage", () => {
       renderWithProviders(<SupportPage />)
       await findQuote()
       expect(screen.queryByText("“Another quote.”")).not.toBeInTheDocument()
+    })
+
+    test("has no picker when there is only one testimonial", async () => {
+      renderWithProviders(<SupportPage />)
+      await findQuote()
+      expect(
+        screen.queryByRole("group", { name: "More stories" }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Show next story" }),
+      ).not.toBeInTheDocument()
+    })
+
+    test("an avatar per testimonial, up to the limit, selects its story", async () => {
+      const others = Array.from({ length: MAX_TESTIMONIALS }, (_, i) =>
+        factories.testimonial({
+          attestant_name: `Person ${i}`,
+          quote: `Quote ${i}.`,
+        }),
+      )
+      mockTestimonials([FREESIA, ...others])
+      renderWithProviders(<SupportPage />)
+      await findQuote()
+      const picker = screen.getByRole("group", { name: "More stories" })
+      const avatars = within(picker).getAllByRole("button", {
+        name: /^Show .*’s story$/,
+      })
+      expect(avatars).toHaveLength(MAX_TESTIMONIALS)
+      within(picker).getByRole("button", {
+        name: "Show Freesia Gaul’s story",
+        pressed: true,
+      })
+      expect(
+        within(picker).queryByRole("button", {
+          name: `Show Person ${MAX_TESTIMONIALS - 1}’s story`,
+        }),
+      ).not.toBeInTheDocument()
+
+      await user.click(
+        within(picker).getByRole("button", { name: "Show Person 2’s story" }),
+      )
+      await findQuote("Quote 2.")
+      expect(screen.queryByText(`“${FREESIA.quote}”`)).not.toBeInTheDocument()
+      within(picker).getByRole("button", {
+        name: "Show Person 2’s story",
+        pressed: true,
+      })
+    })
+
+    test("the arrows step through the stories and wrap around", async () => {
+      const other = factories.testimonial({
+        attestant_name: "Someone Else",
+        quote: "Another quote.",
+      })
+      mockTestimonials([FREESIA, other])
+      renderWithProviders(<SupportPage />)
+      await findQuote()
+      const next = screen.getByRole("button", { name: "Show next story" })
+      const previous = screen.getByRole("button", {
+        name: "Show previous story",
+      })
+      await user.click(next)
+      await findQuote("Another quote.")
+      await user.click(next)
+      await findQuote()
+      await user.click(previous)
+      await findQuote("Another quote.")
     })
 
     test("shows the hardcoded details for a known attestant", async () => {
@@ -415,12 +498,19 @@ describe("SupportPage", () => {
       links.forEach((link, i) => {
         const year = [2026, 2025, 2024][i]
         within(link).getByText("View Impact Report")
-        const cover = link.querySelector("img")!
+        const cover = within(link).getByTestId(`report-cover-${year}`)
         // Decorative: the card's heading already names the report.
-        expect(cover).toHaveAttribute("alt", "")
-        expect(decodeURIComponent(cover.getAttribute("src")!)).toContain(
-          `/images/support/report-${year}.jpg`,
+        expect(cover).toHaveAttribute("aria-hidden", "true")
+        expect(cover).toHaveTextContent(
+          `OpenLearningMIT Open LearningImpact Report${year}`,
         )
+        const illustration = Array.from(cover.querySelectorAll("img")).find(
+          (img) =>
+            decodeURIComponent(img.getAttribute("src")!).includes(
+              `/images/support/report-${year}-illustration.svg`,
+            ),
+        )
+        expect(illustration).toHaveAttribute("alt", "")
       })
     })
   })
@@ -432,23 +522,21 @@ describe("SupportPage", () => {
       await findQuote()
       screen.getByRole("heading", { name: "Share your story" })
       const links = screen.getAllByRole("link", { name: "Share your story" })
-      // Hero option, testimonial header, and the "Has MIT helped you learn?" prompt.
-      expect(links).toHaveLength(3)
+      // The hero option and the "Has MIT helped you learn?" prompt.
+      expect(links).toHaveLength(2)
       links.forEach((link) => {
         expect(link).toHaveAttribute("href", SHARE_STORY_URL)
         expectNewTab(link)
       })
     })
 
-    test("the testimonial shows the header button and the prompt", async () => {
+    test("the testimonial shows the prompt below the photo", async () => {
       process.env.NEXT_PUBLIC_SUPPORT_SHARE_STORY_URL = SHARE_STORY_URL
       renderWithProviders(<SupportPage />)
       await findQuote()
       const section = sectionOf(SECTION_TITLES.testimonial)
-      expect(
-        within(section).getAllByRole("link", { name: "Share your story" }),
-      ).toHaveLength(2)
-      within(section).getByText("Has MIT helped you learn?")
+      const prompt = within(section).getByText("Has MIT helped you learn?")
+      within(prompt).getByRole("link", { name: "Share your story" })
     })
 
     test("uses the configured URL with surrounding whitespace trimmed", async () => {
