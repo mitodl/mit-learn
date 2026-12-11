@@ -203,7 +203,7 @@ const SHOW_OPTIONS: { value: string; label: string }[] = [
   { value: ALL, label: "All learners" },
   { value: "not_enrolled_in_any", label: "Not enrolled in any course" },
   { value: "completed_in_all", label: "Completed all courses" },
-  { value: "inactive_in_all", label: "Inactive in all courses" },
+  { value: "inactive_in_all", label: "Not active in any course" },
 ]
 /** The value stands in for help text, which would sit below the field and shift the grid when it went away. */
 type Unavailable = { value: string; hint: string; busy?: boolean }
@@ -218,7 +218,7 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: "not_enrolled", label: "Not enrolled" },
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
-  { value: "in_progress_inactive", label: "In progress, inactive 30+ days" },
+  { value: "in_progress_inactive", label: "In progress, not active 30+ days" },
   { value: "passed", label: "Completed" },
 ]
 /** The keys MUI's select opens on. */

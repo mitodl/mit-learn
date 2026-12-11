@@ -43,3 +43,8 @@ test("keeps markup in attribute values inert when adding link targets", () => {
     "_blank",
   )
 })
+
+test("renders nothing when sanitizing removes the whole document", () => {
+  render(<UnstyledRawHTML html="<frameset><frame></frameset>After" />)
+  expect(screen.getByTestId("raw")).toBeEmptyDOMElement()
+})

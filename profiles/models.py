@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.postgres.fields import ArrayField
 from django.db import models, transaction
 from django.db.models import JSONField
+from django.db.models.functions import Upper
 
 from main.utils import frontend_absolute_url
 from profiles.utils import (
@@ -267,6 +268,11 @@ class ProgramCertificate(models.Model):
         # the `external` schema name it was created under.
         managed = True
         db_table = '"external"."programcertificate"'
+        indexes = [
+            # Serves user_email__iexact (UPPER(user_email)) in
+            # profiles.views.user_certificates.
+            models.Index(Upper("user_email"), name="programcert_email_upper_idx"),
+        ]
 
     def __str__(self):
         return f"program certificate: {self.user_full_name} - {self.program_title}"

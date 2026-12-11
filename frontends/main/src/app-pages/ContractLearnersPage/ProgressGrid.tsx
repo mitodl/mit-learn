@@ -89,7 +89,7 @@ const STATUS_SYMBOL: Record<
   unknown: { Icon: RiQuestionLine, tone: "gray" },
 }
 
-const INACTIVE_LABEL = "Inactive 30+ days"
+const INACTIVE_LABEL = "Not active 30+ days"
 
 const LEGEND_STATUSES: DisplayStatus[] = [
   "completed",
@@ -258,7 +258,7 @@ const buildGridCsv = (
         const label = DISPLAY_STATUS_LABEL[status]
         const progress = contentProgressPercent(enrollment, status)
         return [
-          enrollment.is_inactive ? `${label} (inactive 30+ days)` : label,
+          enrollment.is_inactive ? `${label} (not active 30+ days)` : label,
           progress === null ? "" : `${progress}%`,
         ]
       }),

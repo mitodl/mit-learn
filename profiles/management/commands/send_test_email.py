@@ -115,6 +115,14 @@ class Command(BaseCommand):
                 msg = "No published learning resources found"
                 raise CommandError(msg)
 
+        if not user.is_active:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"User {user.id} is inactive; the digest email is "
+                    "non-transactional and will be silently skipped"
+                )
+            )
+
         if user.profile.email_optin is False:
             self.stdout.write(
                 self.style.WARNING(

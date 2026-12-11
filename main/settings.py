@@ -1023,6 +1023,11 @@ OPENAI_API_KEY = get_string(
 # deployment name). It authenticates with an Entra ID token, never an API key.
 AZURE_OPENAI_ENDPOINT = get_string(name="AZURE_OPENAI_ENDPOINT", default="")
 AZURE_OPENAI_API_VERSION = get_string(name="AZURE_OPENAI_API_VERSION", default="")
+# The Azure Foundry account that serves ol-llm's azure-decision: models. Set by
+# ol-infrastructure; authenticates with the same Entra token provider as Azure OpenAI.
+OL_LLM_AZURE_DECISION_ENDPOINT = get_string(
+    name="OL_LLM_AZURE_DECISION_ENDPOINT", default=""
+)
 
 # Hedged embedding requests: if the first request for a search query has not
 # come back within EMBEDDING_HEDGE_DELAY_SECONDS, send backup requests and use
