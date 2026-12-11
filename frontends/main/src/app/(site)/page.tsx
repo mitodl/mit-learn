@@ -21,6 +21,7 @@ import {
 } from "@/app-pages/HomePage/queryParams"
 import { getQueryClient } from "@/app/getQueryClient"
 import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
+import { prefetchPathwayCards } from "@/app-pages/HomePageRedesign/featuredLists"
 
 export async function generateMetadata({
   searchParams,
@@ -50,6 +51,8 @@ const Page: React.FC<AppPageProps<"/">> = async ({ searchParams }) => {
           ...FEATURED_COMMON_PARAMS,
         }),
       ),
+    // The redesign's Explore, Learn and Earn cards.
+    redesign && prefetchPathwayCards(queryClient),
     // Browse by Topic
     queryClient.prefetchQuery(topicQueries.list(TOP_LEVEL_TOPICS_PARAMS)),
 

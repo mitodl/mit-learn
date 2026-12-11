@@ -4,8 +4,11 @@ import moment from "moment"
 import { LinkAdapter, Skeleton, styled } from "ol-components"
 import { RiAwardLine, RiPlayFill } from "@remixicon/react"
 import { ResourceTypeEnum, type LearningResource } from "api"
-import { useLearningResourceDetailSetCache } from "api/hooks/learningResources"
-import { useInfiniteLearningPathItems } from "api/hooks/learningPaths"
+import {
+  useLearningResourceDetailSetCache,
+  useLearningResourcesBulkList,
+} from "api/hooks/learningResources"
+import { useFeaturedLists } from "api/hooks/featuredLists"
 import {
   DEFAULT_RESOURCE_IMG,
   formatDate,
@@ -16,38 +19,14 @@ import {
 } from "ol-utilities"
 import { resourceDrawerPushUrl } from "@/page-components/LearningResourceDrawer/resourceDrawerPushUrl"
 import { certificateType } from "@/page-components/ResourceCard/learningResourceCardContent"
-import { env } from "@/env"
 import CtaLink from "./CtaLink"
 import { EARN_HREF, EXPLORE_HREF, LEARN_HREF } from "./links"
-
-/** Each card features two items. */
-const ITEM_COUNT = 2
-
-/**
- * One learning path holds every card's items, for editors to pick by hand;
- * its items are sorted into the cards below. Enough for all three cards with
- * room to spare.
- */
-export const FEATURED_ITEMS_LIMIT = 24
-
-/** Courses and programs: what Learn and Earn feature. */
-const isCourseOrProgram = (resource: LearningResource) =>
-  resource.resource_type === ResourceTypeEnum.Course ||
-  resource.resource_type === ResourceTypeEnum.Program
-
-/**
- * Explore: everything but courses and programs. Learn: free courses and
- * programs. Earn: paid ones. Each keeps the path's order.
- */
-const sortIntoCards = (resources: LearningResource[]) => ({
-  explore: resources.filter((r) => !isCourseOrProgram(r)).slice(0, ITEM_COUNT),
-  learn: resources
-    .filter((r) => isCourseOrProgram(r) && r.free)
-    .slice(0, ITEM_COUNT),
-  earn: resources
-    .filter((r) => isCourseOrProgram(r) && !r.free)
-    .slice(0, ITEM_COUNT),
-})
+import {
+  ITEM_COUNT,
+  PATHWAY_LISTS_PARAMS,
+  PATHWAY_SLUGS,
+  pathwayResourceIds,
+} from "./featuredLists"
 
 type Pathway = {
   eyebrow: string
@@ -456,29 +435,46 @@ const PathwayCard: React.FC<{
   )
 }
 
-/** Explore, Learn and Earn: three ways in, each with two featured items. */
+/**
+ * Explore, Learn and Earn: three ways in, each featuring the first two items
+ * of its featured list slot. An empty slot features nothing.
+ */
 const PathwayCards: React.FC = () => {
-  const learningPathId = Number(
-    env("NEXT_PUBLIC_HOME_FEATURED_LIST_LEARNINGPATH_ID"),
+  const lists = useFeaturedLists(PATHWAY_LISTS_PARAMS)
+  const resources = useLearningResourcesBulkList(
+    lists.data ? pathwayResourceIds(lists.data.results) : [],
   )
-  const hasLearningPathId =
-    Number.isFinite(learningPathId) && learningPathId > 0
-  const { data, isLoading } = useInfiniteLearningPathItems(
-    { learning_resource_id: learningPathId, limit: FEATURED_ITEMS_LIMIT },
-    { enabled: hasLearningPathId },
+  const isLoading = lists.isLoading || resources.isLoading
+
+  const byId = new Map(
+    resources.data?.map((resource) => [resource.id, resource]),
   )
-  const { explore, learn, earn } = sortIntoCards(
-    data?.pages[0]?.results.map((item) => item.resource) ?? [],
-  )
+  const featured = (slug: string): LearningResource[] =>
+    (
+      lists.data?.results
+        .find((list) => list.slug === slug)
+        ?.resource_ids.slice(0, ITEM_COUNT) ?? []
+    )
+      .map((id) => byId.get(id))
+      .filter((resource) => resource !== undefined)
+
   return (
     <Cards>
       <PathwayCard
         pathway={EXPLORE}
-        resources={explore}
+        resources={featured(PATHWAY_SLUGS.explore)}
         isLoading={isLoading}
       />
-      <PathwayCard pathway={LEARN} resources={learn} isLoading={isLoading} />
-      <PathwayCard pathway={EARN} resources={earn} isLoading={isLoading} />
+      <PathwayCard
+        pathway={LEARN}
+        resources={featured(PATHWAY_SLUGS.learn)}
+        isLoading={isLoading}
+      />
+      <PathwayCard
+        pathway={EARN}
+        resources={featured(PATHWAY_SLUGS.earn)}
+        isLoading={isLoading}
+      />
     </Cards>
   )
 }

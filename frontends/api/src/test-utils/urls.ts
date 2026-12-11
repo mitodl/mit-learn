@@ -12,6 +12,7 @@ import type {
 import type {
   LearningResourcesApi as LRApi,
   FeaturedApi,
+  FeaturedListsApi,
   TopicsApi,
   LearningpathsApi,
   ArticlesApi,
@@ -224,6 +225,11 @@ const programCertificates = {
   list: () => `${getApiBaseUrl()}/api/v0/program_certificates/`,
 }
 
+const featuredLists = {
+  list: (params?: Params<FeaturedListsApi, "featuredListsList">) =>
+    `${getApiBaseUrl()}/api/v1/featured_lists/${query(params)}`,
+}
+
 const testimonials = {
   list: (params?: Params<TestimonialsApi, "testimonialsList">) =>
     `${getApiBaseUrl()}/api/v0/testimonials/${query(params)}`,
@@ -307,6 +313,7 @@ export {
   schools,
   departments,
   newsEvents,
+  featuredLists,
   testimonials,
   adminSearchParams,
   unsubscribe,
