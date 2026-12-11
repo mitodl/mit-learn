@@ -1100,13 +1100,20 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
 
     @extend_schema_field({"type": "array", "items": {"type": "string"}})
     def get_languages(self, serialized_resource):
-        """Get the languages for a course"""
-        languages = []
-        for run in serialized_resource.get("runs", []):
-            if run.get("languages"):
-                languages.extend(run["languages"])
+        """
+        Get the languages for a course. A run's languages are left blank when
+        it is in English, so once any run has languages, a blank run counts
+        as English. Only MITx Online sets run languages, so a resource from
+        any other source has none and lists none.
+        """
+        runs = serialized_resource.get("runs", [])
+        languages = {
+            language for run in runs for language in run.get("languages") or []
+        }
+        if languages and any(not run.get("languages") for run in runs):
+            languages.add("en")
         # sorted for the same reason as get_instructors
-        return sorted(set(languages)) if len(languages) > 0 else None
+        return sorted(languages) or None
 
     @extend_schema_field({"type": "string"})
     def get_offered_by(self, serialized_resource):

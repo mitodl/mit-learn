@@ -486,6 +486,16 @@ class LearningResourceQuerySet(TimestampedModelQuerySet):
         )
 
 
+def _prefer_english_runs(
+    runs: list["LearningResourceRun"],
+) -> list["LearningResourceRun"]:
+    """
+    Return the runs in English, or all the runs when none of them is. A run's
+    languages are left blank when it is in English.
+    """
+    return [run for run in runs if not run.languages or "en" in run.languages] or runs
+
+
 class LearningResource(TimestampedModel):
     """Core model for all learning resources"""
 
@@ -633,6 +643,9 @@ class LearningResource(TimestampedModel):
         if not published_runs:
             return None
 
+        # Within each tier below, a run in another language (languages set,
+        # none of them English) is picked only when the tier has no English
+        # run, so an open translated run still beats an archived English one
         now = now_in_utc()
 
         # Find the most recent run with a currently active enrollment period
@@ -654,7 +667,7 @@ class LearningResource(TimestampedModel):
         ]
         if enrollable_runs:
             return min(
-                enrollable_runs,
+                _prefer_english_runs(enrollable_runs),
                 key=lambda r: (
                     r.start_date or timezone.now(),
                     r.end_date or timezone.now(),
@@ -668,14 +681,16 @@ class LearningResource(TimestampedModel):
             if run.start_date and run.start_date >= timezone.now()
         ]
         if upcoming_runs:
-            return min(upcoming_runs, key=lambda r: r.start_date)
+            return min(_prefer_english_runs(upcoming_runs), key=lambda r: r.start_date)
 
         # No enrollable/upcoming runs, return run with the latest start date
         runs_with_dates = [run for run in published_runs if run.start_date]
         if runs_with_dates:
-            return max(runs_with_dates, key=lambda r: r.start_date)
+            return max(
+                _prefer_english_runs(runs_with_dates), key=lambda r: r.start_date
+            )
 
-        return published_runs[0] if published_runs else None
+        return _prefer_english_runs(published_runs)[0]
 
     @cached_property
     def published_runs(self) -> list["LearningResourceRun"]:
