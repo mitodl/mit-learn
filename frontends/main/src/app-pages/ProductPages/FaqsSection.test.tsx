@@ -45,9 +45,9 @@ test("Renders the answer HTML", async () => {
   renderWithProviders(<FaqsSection faqs={[faq]} />)
 
   const raws = (await screen.findAllByTestId("raw")).map((el) => el.innerHTML)
-  // External links in CMS HTML open in a new tab.
+  // External links in CMS HTML open in a new tab, and say so to screen readers.
   expect(raws).toContain(
-    '<p>See the <a href="https://x.test" target="_blank">docs</a>.</p>',
+    '<p>See the <a href="https://x.test" target="_blank">docs<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>',
   )
 })
 
