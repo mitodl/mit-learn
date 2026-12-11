@@ -434,6 +434,14 @@ def _is_non_default_variant(course_run: dict) -> bool:
     return False
 
 
+def _transform_languages(language: str | None) -> list[str] | None:
+    """
+    Return a run's languages from its MITx Online language. English, the
+    default, and a missing language both leave the run's languages blank.
+    """
+    return [language] if language and language != "en" else None
+
+
 def _transform_run(course_run: dict, course: dict) -> dict:
     """
     Transforms a course run into our normalized data structure
@@ -467,6 +475,7 @@ def _transform_run(course_run: dict, course: dict) -> dict:
         ),
         "b2b_only": b2b_only,
         "is_variant": is_variant,
+        "languages": _transform_languages(course_run.get("language")),
         "description": clean_data(parse_page_attribute(course_run, "description")),
         "image": _transform_image(course_run),
         "enrollment_modes": course_run.get("enrollment_modes", []),
