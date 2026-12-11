@@ -10,6 +10,9 @@ which can be queried, and makes no model calls.
   extraction's key and its unit's id, which stays the same while they do.
   Context claims belong to the run's own context unit: a context extraction
   is shared by the runs of a resource with the same context files.
+- Each unit's summary is a ProfileClaim too (U03:summary), stored before the
+  unit's other claims. Like the run's summary, it quotes no sources, so it
+  has no evidence, and its label is blank: its text is its description.
 - Each evidence item is a ClaimEvidence. The stored outputs name their
   sources S01, S02, ... by position, without content file ids, since an
   extraction is shared by every unit with the same files. A source is
@@ -64,6 +67,8 @@ _CONTEXT_FIELDS_NOT_IN_DATA = {"label", "text", "statement", "evidence"}
 _RUN_FIELDS_NOT_IN_DATA = {"label", "text", "description"}
 # claim id prefix of the run claims
 RUN_PREFIX = "run:"
+# local id of a unit's summary claim: U03:summary
+UNIT_SUMMARY_ID = "summary"
 # the run output's lists loaded as run claims, in the order a profile reads
 # them, after the summary: (field, kind, local id prefix)
 RUN_CLAIM_FIELDS = (
@@ -305,7 +310,19 @@ class _ProfileLoader:
     def add_unit(
         self, display_id: str, unit: Unit, extraction: ClaimExtraction
     ) -> None:
-        """Add a unit's claims"""
+        """Add a unit's summary, then its claims"""
+        summary = extraction.output.get("summary")
+        if summary:
+            claim = ProfileClaim(
+                extraction=extraction,
+                unit=unit,
+                display_id=f"{display_id}:{UNIT_SUMMARY_ID}",
+                level=ProfileClaim.Level.UNIT,
+                kind=ProfileClaim.Kind.SUMMARY,
+                label="",
+                description=summary,
+            )
+            self._add(_PendingClaim(claim, UNIT_SUMMARY_ID))
         files = _unchanged_source_files(unit, extraction)
         for output_field, (kind, _) in CLAIM_KINDS.items():
             for item in extraction.output.get(output_field, []):
@@ -385,15 +402,20 @@ class _ProfileLoader:
         ]
         for kind, local_id, item in items:
             # a topic and a preparation item have a label and a description;
-            # the rest only text
+            # the rest only text, which is their label too, but a summary's
+            # label is blank
             description = item.get("description") or item.get("text") or ""
+            if kind == ProfileClaim.Kind.SUMMARY:
+                label = ""
+            else:
+                label = item.get("label") or description
             claim = ProfileClaim(
                 extraction=run_extraction,
                 unit=None,
                 display_id=f"{RUN_PREFIX}{local_id}",
                 level=ProfileClaim.Level.RUN,
                 kind=kind,
-                label=item.get("label") or description,
+                label=label,
                 description=description,
                 data=_extra_fields(item, _RUN_FIELDS_NOT_IN_DATA),
             )
