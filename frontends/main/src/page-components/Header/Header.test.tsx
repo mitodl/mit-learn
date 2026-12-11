@@ -10,6 +10,21 @@ import {
 import invariant from "tiny-invariant"
 import * as urlConstants from "@/common/urls"
 import { setMockResponse, urls } from "api/test-utils"
+import { FeatureFlags } from "@/common/feature_flags"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
+import { PostHogEvents } from "@/common/constants"
+import { capturePostHog } from "@/common/analytics/posthog"
+
+jest.mock("@/common/useFeatureFlag")
+jest.mock("@/common/analytics/posthog", () => ({
+  capturePostHog: jest.fn(),
+  initPostHog: jest.fn(),
+}))
+const mockedUseFeatureFlag = jest.mocked(useFeatureFlag)
+
+beforeEach(() => {
+  mockedUseFeatureFlag.mockReturnValue(false)
+})
 
 describe("Header", () => {
   it("Includes a link to the Homepage for anonymous user", async () => {
@@ -34,6 +49,76 @@ describe("Header", () => {
     links.forEach((link) => {
       expect(link).toHaveAttribute("href", "/")
     })
+  })
+})
+
+describe("Header with home-page-redesign", () => {
+  beforeEach(() => {
+    mockedUseFeatureFlag.mockImplementation(
+      (flag) => flag === FeatureFlags.HomePageRedesign,
+    )
+  })
+
+  test("links to Explore, Learn and Earn instead of For Organizations", async () => {
+    setMockResponse.get(urls.userMe.get(), { is_authenticated: false })
+    renderWithProviders(<Header />)
+    const header = screen.getByRole("banner")
+    const expected = [
+      { name: "Explore", href: urlConstants.SEARCH_LEARNING_MATERIAL },
+      { name: "Learn", href: urlConstants.SEARCH_FREE_COURSE },
+      { name: "Earn", href: urlConstants.SEARCH_CERTIFICATE },
+    ]
+    expected.forEach(({ name, href }) => {
+      expect(within(header).getByRole("link", { name })).toHaveAttribute(
+        "href",
+        href,
+      )
+    })
+    expect(
+      within(header).queryByRole("link", { name: "For Organizations" }),
+    ).not.toBeInTheDocument()
+    // The drawer's trigger keeps its name without showing it.
+    expect(
+      within(header).getAllByRole("button", { name: "Explore MIT" }),
+    ).toHaveLength(2)
+  })
+
+  test.each([
+    { name: "Explore", event: PostHogEvents.ClickedNavBrowseLearningMaterials },
+    { name: "Learn", event: PostHogEvents.ClickedNavBrowseFreeCourses },
+    { name: "Earn", event: PostHogEvents.ClickedNavBrowseCertificate },
+  ])(
+    "clicking $name reports $event from the header bar",
+    async ({ name, event }) => {
+      setMockResponse.get(urls.userMe.get(), { is_authenticated: false })
+      renderWithProviders(<Header />)
+      const header = screen.getByRole("banner")
+      const link = within(header).getByRole("link", { name })
+      // A plain link: a full page load.
+      await expectWindowNavigation(() => user.click(link))
+      expect(capturePostHog).toHaveBeenCalledWith(event, {
+        placement: "headerBar",
+      })
+    },
+  )
+
+  test("signed-in users get a link to their lists", async () => {
+    setMockResponse.get(urls.userMe.get(), { is_authenticated: true })
+    renderWithProviders(<Header />)
+    const header = screen.getByRole("banner")
+    expect(
+      await within(header).findByRole("link", { name: "My lists" }),
+    ).toHaveAttribute("href", urlConstants.MY_LISTS)
+  })
+
+  test("signed-out visitors don't", async () => {
+    setMockResponse.get(urls.userMe.get(), { is_authenticated: false })
+    renderWithProviders(<Header />)
+    const header = screen.getByRole("banner")
+    await within(header).findAllByRole("link", { name: "Search" })
+    expect(
+      within(header).queryByRole("link", { name: "My lists" }),
+    ).not.toBeInTheDocument()
   })
 })
 
