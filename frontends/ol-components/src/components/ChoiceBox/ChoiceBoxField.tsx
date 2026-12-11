@@ -3,7 +3,7 @@ import styled from "@emotion/styled"
 import FormControl from "@mui/material/FormControl"
 import FormGroup from "@mui/material/FormGroup"
 import FormLabel from "@mui/material/FormLabel"
-import Grid, { type Grid2Props } from "@mui/material/Grid2"
+import Grid, { type GridProps } from "@mui/material/Grid"
 import { theme } from "../ThemeProvider/ThemeProvider"
 import { ChoiceBox } from "./ChoiceBox"
 import type {
@@ -44,7 +44,7 @@ const ChoiceBoxField: React.FC<ChoiceBoxFieldProps> = ({
   gridProps,
   gridItemProps,
 }: ChoiceBoxFieldProps) => {
-  const fieldGridProps: Grid2Props = {
+  const fieldGridProps: GridProps = {
     spacing: "12px",
     justifyContent: "center",
     columns: {
