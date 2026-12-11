@@ -1,6 +1,12 @@
 import React from "react"
 import styled from "@emotion/styled"
-import { RiMenuAddLine, RiBookmarkLine, RiBookmarkFill } from "@remixicon/react"
+import Skeleton from "@mui/material/Skeleton"
+import {
+  RiAwardFill,
+  RiMenuAddLine,
+  RiBookmarkLine,
+  RiBookmarkFill,
+} from "@remixicon/react"
 import { ResourceTypeEnum, LearningResource } from "api"
 import {
   getLearningResourcePrices,
@@ -12,8 +18,12 @@ import {
 } from "ol-utilities"
 import { theme } from "../ThemeProvider/ThemeProvider"
 import type { PushUrl } from "../LinkAdapter/LinkAdapter"
-import { BaseLearningResourceCard } from "../BaseLearningResourceCard/BaseLearningResourceCard"
-import type { ActionButtonInfo } from "../BaseLearningResourceCard/BaseLearningResourceCard"
+import type { LinkTargetProps } from "../Card/Card"
+import { ListCardCondensed } from "../Card/ListCardCondensed"
+
+const CondensedLoading = styled.div`
+  padding: 16px;
+`
 
 const CardLabel = styled.span`
   color: ${theme.custom.colors.silverGrayDark};
@@ -36,6 +46,65 @@ const BorderSeparator = styled.div`
     border-left: 1px solid ${theme.custom.colors.lightGray2};
   }
 `
+
+const ListCertificate = styled.div`
+  border-radius: 4px;
+  background-color: ${theme.custom.colors.lightGray1};
+  padding: 4px;
+  color: ${theme.custom.colors.silverGrayDark};
+  gap: 4px;
+  margin: 0 16px 0 auto;
+
+  ${{ ...theme.typography.subtitle3 }}
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  ${theme.breakpoints.down("md")} {
+    ${{ ...theme.typography.body4 }}
+    padding: 2px 4px;
+    color: ${theme.custom.colors.darkGray2};
+    gap: 2px;
+
+    svg {
+      width: 12px;
+      height: 12px;
+      fill: ${theme.custom.colors.silverGrayDark};
+    }
+
+    margin: 0 12px 0 auto;
+  }
+
+  display: flex;
+  align-items: center;
+`
+
+const CertificateTypeName = styled.span(({ theme }) => ({
+  [theme.breakpoints.down("sm")]: {
+    display: "none",
+  },
+}))
+
+const CertificateGenericLabel = styled.span(({ theme }) => ({
+  [theme.breakpoints.up("sm")]: {
+    display: "none",
+  },
+}))
+
+const ListPrice = styled.div`
+  ${{ ...theme.typography.subtitle2 }}
+  color: ${theme.custom.colors.darkGray2};
+  ${theme.breakpoints.down("md")} {
+    ${{ ...theme.typography.subtitle3 }}
+  }
+`
+
+const actionVariant = (filled?: boolean) =>
+  filled
+    ? ({ variant: "primary" } as const)
+    : ({ color: "secondary", variant: "secondary" } as const)
 
 type ResourceIdCallback = (
   event: React.MouseEvent<HTMLButtonElement>,
@@ -124,7 +193,17 @@ const LearningResourceListCardCondensed: React.FC<
   headingLevel = 6,
 }) => {
   if (isLoading) {
-    return <BaseLearningResourceCard isLoading className={className} />
+    return (
+      <ListCardCondensed className={className}>
+        <ListCardCondensed.Content>
+          <CondensedLoading>
+            <Skeleton variant="text" width="6%" />
+            <Skeleton variant="text" width="60%" style={{ marginBottom: 8 }} />
+            <Skeleton variant="text" width="20%" />
+          </CondensedLoading>
+        </ListCardCondensed.Content>
+      </ListCardCondensed>
+    )
   }
 
   if (!resource) {
@@ -132,66 +211,90 @@ const LearningResourceListCardCondensed: React.FC<
   }
 
   const prices = getLearningResourcePrices(resource)
-  const anytime = showStartAnytime(resource)
-  const startDate = getBestResourceStartDate(resource)
-  const formattedDate = anytime
-    ? "Anytime"
-    : startDate && <LocalDate date={startDate} format="MMMM DD, YYYY" />
-
-  const actions: ActionButtonInfo[] = []
-
-  if (onAddToLearningPathClick) {
-    actions.push({
-      onClick: (event) => onAddToLearningPathClick(event, resource.id),
-      "aria-label": "Add to Learning Path",
-      filled: inLearningPath,
-      icon: <RiMenuAddLine aria-hidden />,
-    })
-  }
-
-  if (onAddToUserListClick) {
-    actions.push({
-      onClick: (event) => onAddToUserListClick(event, resource.id),
-      "aria-label": `Bookmark ${resource.resource_category}`,
-      filled: inUserList,
-      icon: inUserList ? (
-        <RiBookmarkFill aria-hidden />
-      ) : (
-        <RiBookmarkLine aria-hidden />
-      ),
-    })
-  }
-
-  const footerContent = (
-    <BorderSeparator>
-      <Count resource={resource} />
-      <StartDate resource={resource} />
-      <Format resource={resource} />
-    </BorderSeparator>
-  )
+  const certificatePrice = prices.certificate.display
+  /**
+   * Pairs href with pushUrl and onLinkClick, which arrive here as independent
+   * optionals but are a discriminated set on the Title component.
+   */
+  const linkTarget: LinkTargetProps = href
+    ? { href, pushUrl, onClick: onLinkClick }
+    : {}
 
   return (
-    <BaseLearningResourceCard
+    <ListCardCondensed
+      as="article"
+      aria-label={`${resource.resource_category}: ${resource.title}`}
+      forwardClicksToLink
       className={className}
-      href={href}
-      pushUrl={pushUrl}
-      onLinkClick={onLinkClick}
-      headingLevel={headingLevel}
-      title={resource.title}
-      resourceType={resource.resource_category}
-      resourcePrice={prices.course.display}
-      certificatePrice={prices.certificate.display}
-      hasCertificate={resource.certification}
-      certificateTypeName={resource.certification_type?.name}
-      startLabel="Starts:"
-      startDate={formattedDate}
-      actions={actions}
-      lang={getResourceLanguage(resource)}
-      ariaLabel={`${resource.resource_category}: ${resource.title}`}
-      footerContent={footerContent}
       draggable={draggable}
-      editMenu={editMenu}
-    />
+    >
+      <ListCardCondensed.Info>
+        <>
+          <span>{resource.resource_category}</span>
+          {resource.certification && (
+            <ListCertificate>
+              <RiAwardFill />
+              <CertificateGenericLabel>
+                Certificate{certificatePrice ? ":" : ""}
+              </CertificateGenericLabel>
+              <CertificateTypeName>
+                {resource.certification_type?.name || "Certificate"}
+                {certificatePrice ? ":" : ""}
+              </CertificateTypeName>
+              {certificatePrice ? " " : ""}
+              {certificatePrice}
+            </ListCertificate>
+          )}
+          {prices.course.display && (
+            <ListPrice>{prices.course.display}</ListPrice>
+          )}
+        </>
+      </ListCardCondensed.Info>
+      <ListCardCondensed.Title
+        {...linkTarget}
+        lang={getResourceLanguage(resource)}
+        role="heading"
+        aria-level={headingLevel}
+      >
+        {resource.title}
+      </ListCardCondensed.Title>
+      <ListCardCondensed.Actions>
+        {onAddToLearningPathClick && (
+          <ListCardCondensed.Action
+            edge="circular"
+            size="small"
+            {...actionVariant(inLearningPath)}
+            aria-label="Add to Learning Path"
+            onClick={(event) => onAddToLearningPathClick(event, resource.id)}
+          >
+            <RiMenuAddLine aria-hidden />
+          </ListCardCondensed.Action>
+        )}
+        {onAddToUserListClick && (
+          <ListCardCondensed.Action
+            edge="circular"
+            size="small"
+            {...actionVariant(inUserList)}
+            aria-label={`Bookmark ${resource.resource_category}`}
+            onClick={(event) => onAddToUserListClick(event, resource.id)}
+          >
+            {inUserList ? (
+              <RiBookmarkFill aria-hidden />
+            ) : (
+              <RiBookmarkLine aria-hidden />
+            )}
+          </ListCardCondensed.Action>
+        )}
+        {editMenu}
+      </ListCardCondensed.Actions>
+      <ListCardCondensed.Footer>
+        <BorderSeparator>
+          <Count resource={resource} />
+          <StartDate resource={resource} />
+          <Format resource={resource} />
+        </BorderSeparator>
+      </ListCardCondensed.Footer>
+    </ListCardCondensed>
   )
 }
 

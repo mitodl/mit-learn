@@ -280,6 +280,16 @@ describe("Learning Resource List Card Condensed", () => {
     expect(badge).not.toBeInTheDocument()
   })
 
+  test("Renders a loading skeleton in place of the resource", () => {
+    setup({ isLoading: true })
+
+    expect(screen.queryByRole("article")).toBeNull()
+    const skeletons = screen
+      .getAllByRole("generic")
+      .filter((el) => el.className.includes("MuiSkeleton"))
+    expect(skeletons.length).toBeGreaterThan(0)
+  })
+
   describe("Price display", () => {
     test('Free course without certificate option displays "Free"', () => {
       const resource = factories.learningResources.resource({
@@ -306,6 +316,7 @@ describe("Learning Resource List Card Condensed", () => {
       })
       setup({ resource })
       screen.getByText("Certificate of Completion", { exact: false })
+      screen.getByText("Certificate:")
       screen.getByText(/\$49/)
       screen.getByText("Free")
     })
