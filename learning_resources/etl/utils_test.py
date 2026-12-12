@@ -1433,12 +1433,21 @@ def test_extract_content_decodes_utf8_transcripts(  # noqa: PLR0913
     mock_tika.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("text", "encoding"),
+    [
+        (SPANISH_TEXT, "latin-1"),
+        # ASCII text in BOM-less UTF-16 is valid UTF-8 with a NUL after every
+        # character, which postgres won't store
+        ("Start our evaluation setup", "utf-16-le"),
+    ],
+)
 def test_extract_content_sends_a_non_utf8_transcript_to_tika(
-    mocker, settings, tmp_path
+    mocker, settings, tmp_path, text, encoding
 ):
     """A transcript that isn't UTF-8 is left to tika's charset detection"""
     settings.SKIP_TIKA = False
-    document = f"1\n00:00:00,000 --> 00:00:02,000\n{SPANISH_TEXT}\n".encode("latin-1")
+    document = f"1\n00:00:00,000 --> 00:00:02,000\n{text}\n".encode(encoding)
     mock_tika = mocker.patch(
         "learning_resources.etl.utils.extract_text_metadata",
         return_value={"content": SPANISH_TEXT, "metadata": {}},

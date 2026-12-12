@@ -614,6 +614,9 @@ def _transform_content_by_type(content: str, file_extension: str) -> str:
 
 def _utf8_text(document: bytes) -> str | None:
     """Decode document as UTF-8, dropping a BOM, or None if it isn't UTF-8."""
+    # BOM-less UTF-16 decodes as UTF-8 with NULs, which postgres won't store
+    if b"\x00" in document:
+        return None
     try:
         return document.decode("utf-8-sig")
     except UnicodeDecodeError:
