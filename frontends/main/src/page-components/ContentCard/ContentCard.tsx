@@ -73,19 +73,39 @@ type ContentCardContent = {
   lang?: string
 }
 
-type Orientation = "vertical" | "horizontal" | "auto"
-type Size = "sm" | "md" | "lg"
+type Layout = "medium" | "large" | "row-compact" | "row-adaptive"
 type Surface = "light" | "dark"
 type PriceStyle = "panel" | "inline"
 type DetailsStyle = "labelled" | "inline"
 type Frame = "box" | "none"
 
+/** "auto" is a row from 600px of container width, vertical below that. */
+type Orientation = "vertical" | "horizontal" | "auto"
+/** The scale of the type, picture and padding. */
+type Size = "sm" | "md" | "lg"
+
+/**
+ * Each layout is an arrangement at one scale. Padding and gaps depend on both,
+ * so the card offers these four rather than every pairing.
+ */
+const LAYOUTS: Record<Layout, { orientation: Orientation; size: Size }> = {
+  medium: { orientation: "vertical", size: "md" },
+  large: { orientation: "vertical", size: "lg" },
+  "row-compact": { orientation: "horizontal", size: "sm" },
+  "row-adaptive": { orientation: "auto", size: "md" },
+}
+
 /** How the card is laid out. None of these change what the card shows. */
 type ContentCardLayout = {
-  /** "auto" is vertical until the card is 600px wide, then horizontal. */
-  orientation: Orientation
-  /** The scale of the type, picture and padding. */
-  size: Size
+  /**
+   * - "medium", "large": vertical cards, the picture on top and text below.
+   * - "row-compact": the small, dense row card, the picture on the left and
+   *   text to its right.
+   * - "row-adaptive": a row card once its container is 600px wide, and a
+   *   "medium" card below that. It follows the container, not the viewport,
+   *   because search results sit beside a filter sidebar.
+   */
+  layout: Layout
   /**
    * "box" draws a border, background and corners; "none" draws none, and the
    * card sits on whatever is behind it. Spacing inside the card is the same
@@ -100,7 +120,7 @@ type ContentCardLayout = {
   /**
    * "Starts: Anytime  Format: Online", or "Anytime · Online". The labels
    * stay in the markup either way, so assistive technology reads them.
-   * Defaults to "inline" at size "sm" and "labelled" otherwise.
+   * Defaults to "inline" for "row-compact" and "labelled" otherwise.
    */
   detailsStyle?: DetailsStyle
   headingLevel: HeadingLevel
@@ -117,7 +137,7 @@ type ContentCardProps = ContentCardContent &
 const HOVER_CLASS = "MitContentCard"
 const CARD_HOVER = `.${HOVER_CLASS}:hover &`
 const CONTAINER = "content-card"
-/** Where an "auto" card turns horizontal. */
+/** Where a "row-adaptive" card becomes a row. */
 const WIDE = `@container ${CONTAINER} (min-width: 600px)`
 
 const VISUAL_WIDTH: Record<Size, number> = { sm: 60, md: 190, lg: 248 }
@@ -218,7 +238,7 @@ const Root = styled("article", {
 })
 
 /**
- * "auto" cards query their own width, so they need a container around them;
+ * "row-adaptive" cards query their own width, so they need a container around them;
  * the card itself can't be both the container and the thing that changes.
  */
 const AutoContainer = styled.div({
@@ -626,8 +646,7 @@ const ContentCard: React.FC<ContentCardProps> = ({
   price,
   actions = [],
   lang,
-  orientation,
-  size,
+  layout,
   frame = "box",
   surface = "light",
   priceStyle = "panel",
@@ -637,6 +656,7 @@ const ContentCard: React.FC<ContentCardProps> = ({
   onLinkClick,
   className,
 }) => {
+  const { orientation, size } = LAYOUTS[layout]
   const dateId = useId()
   const eyebrowId = useId()
   const subtitleId = useId()
@@ -769,10 +789,9 @@ export type {
   Detail,
   DetailsStyle,
   HeadingLevel,
-  Orientation,
+  Layout,
   Price,
   PriceStyle,
-  Size,
   Surface,
   Visual,
 }
