@@ -170,13 +170,13 @@ const presetControl = (options: Record<string, unknown>) => ({
 })
 
 /**
- * Groups in the props table. "Proposed Figma properties" are props we propose
- * the Figma component offer too, under the same names, for designers to set;
- * "Code only" props are developer details. Within each, props say what the
- * card shows (Content), how it is laid out (Layout), or how it is wired into
- * the page (Other).
+ * Groups in the props table. "Proposed Figma+code properties" are props we
+ * propose the Figma component offer too, under the same names, for designers
+ * to set; "Code only" props are developer details. Within each, props say what
+ * the card shows (Content), how it is laid out (Layout), or how it is wired
+ * into the page (Other).
  */
-const FIGMA = "Proposed Figma properties"
+const FIGMA = "Proposed Figma+code properties"
 const content = { table: { category: FIGMA, subcategory: "Content" } }
 const contentCode = {
   table: { category: "Code only", subcategory: "Content" },
@@ -210,7 +210,7 @@ const meta: Meta<ContentCardProps> = {
           "- A parent controls the card's outside: its width, the space around it, and dividers between cards. Everything inside the card's edge, including its border and padding, comes from the card's own props.",
           "- Names describe the job, not the content that usually fills it: `actions`, not bookmark, because the same buttons can save, share or open a menu.",
           "- A date is a kind of `visual`, not a layout, so any layout can lead with one.",
-          '- The "Proposed Figma properties" group is what we propose the Figma component offer, under the same names. Figma\'s properties today differ; the Cards Doc story maps each one.',
+          '- The "Proposed Figma+code properties" group is what we propose the Figma component offer, under the same names. Figma\'s properties today differ; the Cards Doc story maps each one.',
         ].join("\n"),
       },
     },
@@ -362,20 +362,19 @@ const PropsLine = styled.code(({ theme }) => ({
 
 /**
  * A list of unframed cards, as the Home and Explore pages use them. The list
- * draws the box and the dividers; each card pads itself.
+ * draws the dividers and the page gutter; the cards have no side padding, so
+ * their text lines up with the list's edge.
  */
 const List = styled.ul<{ dark?: boolean; width?: number }>(
   ({ theme, dark, width }) => ({
     listStyle: "none",
     margin: 0,
-    padding: 0,
+    padding: "0 24px",
     width,
     maxWidth: "100%",
     backgroundColor: dark
       ? theme.custom.colors.darkGray2
       : theme.custom.colors.white,
-    border: `1px solid ${theme.custom.colors.lightGray2}`,
-    borderRadius: "8px",
     "> li + li": {
       borderTop: `1px solid ${dark ? theme.custom.colors.darkGray1 : theme.custom.colors.lightGray2}`,
     },
@@ -710,18 +709,19 @@ export const CardsDoc: Story = {
           </SectionTitle>
           <Note>
             A framed card draws its own border, background and corners. An
-            unframed card draws none and sits on what is behind it. Spacing
-            inside the card is the same either way. The parent owns everything
-            outside the card: its width, the space around it, and dividers
-            between cards.
+            unframed card draws none, sits on what is behind it, and has no side
+            padding, so its text lines up with the section&apos;s heading. The
+            parent owns everything outside the card: its width, the space around
+            it, and dividers between cards.
           </Note>
           <PropsLine>frame=&quot;box&quot; · frame=&quot;none&quot;</PropsLine>
         </Guidance>
         <Stack>
           <FrameExample>
             <Note>
-              Unframed cards in a list: the list draws the box and the dividers.
-              Home&apos;s Featured lists.
+              Unframed cards in a list: the list draws the dividers, and the
+              text lines up with the list&apos;s edge. Home&apos;s Featured
+              lists.
             </Note>
             <DocCards
               layout={{

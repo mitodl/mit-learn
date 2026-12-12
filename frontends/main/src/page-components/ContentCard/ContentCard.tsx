@@ -107,10 +107,10 @@ type ContentCardLayout = {
    */
   layout: Layout
   /**
-   * "box" draws a border, background and corners; "none" draws none, and the
-   * card sits on whatever is behind it. Spacing inside the card is the same
-   * either way. The space around a card is its parent's, and so are dividers
-   * between cards.
+   * "box" draws a border, background and corners, with padding inside them.
+   * "none" draws none and has no side padding, so the text lines up with
+   * whatever the card sits in, such as a section heading above a list. The
+   * space around a card is its parent's, and so are dividers between cards.
    */
   frame?: Frame
   /** Text colors for a light or dark background. */
@@ -182,7 +182,7 @@ const horizontalGrid = (size: Size, price: PricePlacement) => ({
       : `${VISUAL_WIDTH[size]}px minmax(0, 1fr) auto`,
   gridTemplateRows: ROWS[`horizontal-${price}`],
   columnGap: size === "sm" ? "16px" : "20px",
-  padding: size === "sm" ? "12px 16px" : "16px",
+  padding: `${size === "sm" ? "12px" : "16px"} var(--card-gutter)`,
 })
 
 type RootProps = {
@@ -218,6 +218,8 @@ const Root = styled("article", {
       "--card-muted": dark ? colors.silverGrayLight : colors.silverGrayDark,
       "--card-rule": dark ? colors.darkGray1 : colors.lightGray2,
       "--card-hover": dark ? colors.white : colors.red,
+      /** The card's side padding. */
+      "--card-gutter": frame === "box" ? "16px" : "0px",
       position: "relative",
       display: "grid",
       color: "var(--card-ink)",
@@ -339,10 +341,9 @@ const PlaceholderValue = styled.span(({ theme }) => ({
   ...theme.typography.subtitle2,
 }))
 
-/** Inner padding for parts of a vertical card; a horizontal card pads its root. */
-const inset = (orientation: Orientation, size: Size) => {
-  const pad = size === "sm" ? "12px" : "16px"
-  const v = { paddingInline: pad }
+/** Side padding for parts of a vertical card; a horizontal card pads its root. */
+const inset = (orientation: Orientation) => {
+  const v = { paddingInline: "var(--card-gutter)" }
   if (orientation === "vertical") return v
   if (orientation === "horizontal") return {}
   return { ...v, [WIDE]: { paddingInline: 0 } }
@@ -354,7 +355,7 @@ const Head = styled("div", {
   gridArea: "head",
   paddingTop:
     orientation === "horizontal" ? 0 : size === "sm" ? "12px" : "16px",
-  ...inset(orientation, size),
+  ...inset(orientation),
   ...(orientation === "auto" && {
     [WIDE]: { paddingTop: 0, paddingInline: 0 },
   }),
@@ -405,10 +406,9 @@ const Subtitle = styled.span(({ theme }) => ({
 }))
 
 const Details = styled("dl", {
-  shouldForwardProp: (prop) =>
-    prop !== "size" && prop !== "orientation" && prop !== "variant",
-})<{ size: Size; orientation: Orientation; variant: DetailsStyle }>(
-  ({ theme, size, orientation, variant }) => [
+  shouldForwardProp: (prop) => prop !== "orientation" && prop !== "variant",
+})<{ orientation: Orientation; variant: DetailsStyle }>(
+  ({ theme, orientation, variant }) => [
     {
       ...theme.typography.body3,
       gridArea: "details",
@@ -418,7 +418,7 @@ const Details = styled("dl", {
       gap: variant === "inline" ? "0" : "4px 12px",
       margin: "8px 0 0",
       color: variant === "inline" ? "var(--card-muted)" : "var(--card-ink)",
-      ...inset(orientation, size),
+      ...inset(orientation),
       "> div": { display: "flex", gap: "4px", minWidth: 0 },
       "dt, dd": { margin: 0 },
       dt: { color: "var(--card-muted)" },
@@ -443,7 +443,7 @@ const PriceLine = styled("div", {
   paddingTop: size === "sm" ? "8px" : "12px",
   paddingBottom:
     orientation === "horizontal" ? 0 : size === "sm" ? "12px" : "16px",
-  ...inset(orientation, size),
+  ...inset(orientation),
   ...(orientation === "auto" && {
     [WIDE]: { paddingBottom: 0, paddingInline: 0 },
   }),
@@ -530,8 +530,10 @@ const Actions = styled("div", {
   paddingTop: size === "sm" ? "8px" : "12px",
   paddingBottom:
     orientation === "horizontal" ? 0 : size === "sm" ? "8px" : "12px",
+  // The buttons have space around their icons, so a framed card sets them
+  // 4px further out than its text.
   paddingRight:
-    orientation === "horizontal" ? 0 : size === "sm" ? "8px" : "12px",
+    orientation === "horizontal" ? 0 : "max(0px, var(--card-gutter) - 4px)",
   ...(orientation === "auto" && {
     [WIDE]: { paddingBottom: 0, paddingRight: 0 },
   }),
@@ -712,7 +714,6 @@ const ContentCard: React.FC<ContentCardProps> = ({
       {details.length > 0 && (
         <Details
           id={detailsId}
-          size={size}
           orientation={orientation}
           variant={detailsVariant}
         >
