@@ -25,6 +25,7 @@ import type {
   ContentCardLayout,
   ContentCardProps,
   Detail,
+  Layout,
   Price,
   Visual,
 } from "./ContentCard"
@@ -169,20 +170,18 @@ const presetControl = (options: Record<string, unknown>) => ({
 })
 
 /**
- * Groups in the props table. "In Figma and code" props have a Figma property
- * that designers set; "Code only" props are developer details. Within
- * each, props say what the card shows (Content), how it is laid out (Layout),
- * or how it is wired into the page (Other).
+ * Groups in the props table. "Proposed Figma properties" are props we propose
+ * the Figma component offer too, under the same names, for designers to set;
+ * "Code only" props are developer details. Within each, props say what the
+ * card shows (Content), how it is laid out (Layout), or how it is wired into
+ * the page (Other).
  */
-const content = {
-  table: { category: "In Figma and code", subcategory: "Content" },
-}
+const FIGMA = "Proposed Figma properties"
+const content = { table: { category: FIGMA, subcategory: "Content" } }
 const contentCode = {
   table: { category: "Code only", subcategory: "Content" },
 }
-const layout = {
-  table: { category: "In Figma and code", subcategory: "Layout" },
-}
+const layoutProp = { table: { category: FIGMA, subcategory: "Layout" } }
 const other = { table: { category: "Code only", subcategory: "Other" } }
 
 const meta: Meta<ContentCardProps> = {
@@ -206,10 +205,12 @@ const meta: Meta<ContentCardProps> = {
           "One card for learning resources, events, games and anything else, for the Home, Explore, Learn and Earn pages. A proposal: the props are up for discussion.",
           "",
           "- **Content props** (`title`, `eyebrow`, `subtitle`, `details`, `visual`, `price`, `actions`) say what the card shows. An adapter builds them from a learning resource, an event or a game. Leaving one out removes its part of the card: there are no show/hide switches.",
-          "- **Layout props** (`orientation`, `size`, `frame`, `surface`, `priceStyle`, `detailsStyle`) say how the card is laid out. Each does one job, and none changes what is shown.",
+          "- **Layout props** (`layout`, `frame`, `surface`, `priceStyle`, `detailsStyle`) say how the card is laid out. None changes what is shown.",
+          "- `layout` picks the arrangement and scale together: `medium` and `large` are vertical cards (picture on top, text below); `row-compact` is the small, dense row card (picture on the left, text to its right); `row-adaptive` is a row card from 600px of container width and a `medium` card below that. Padding and gaps depend on both arrangement and scale, so the card offers these four rather than every pairing.",
           "- A parent controls the card's outside: its width, the space around it, and dividers between cards. Everything inside the card's edge, including its border and padding, comes from the card's own props.",
           "- Names describe the job, not the content that usually fills it: `actions`, not bookmark, because the same buttons can save, share or open a menu.",
-          "- A date is a kind of `visual`, not a layout, so any size or orientation can lead with one.",
+          "- A date is a kind of `visual`, not a layout, so any layout can lead with one.",
+          '- The "Proposed Figma properties" group is what we propose the Figma component offer, under the same names. Figma\'s properties today differ; the Cards Doc story maps each one.',
         ].join("\n"),
       },
     },
@@ -224,23 +225,26 @@ const meta: Meta<ContentCardProps> = {
     price: { ...presetControl(PRICES), ...content },
     actions: { ...presetControl(ACTIONS), ...content },
     lang: contentCode,
-    orientation: {
+    layout: {
       control: "inline-radio",
-      options: ["vertical", "horizontal", "auto"],
-      ...layout,
+      options: ["medium", "large", "row-compact", "row-adaptive"],
+      ...layoutProp,
     },
-    size: { control: "inline-radio", options: ["sm", "md", "lg"], ...layout },
-    frame: { control: "inline-radio", options: ["box", "none"], ...layout },
-    surface: { control: "inline-radio", options: ["light", "dark"], ...layout },
+    frame: { control: "inline-radio", options: ["box", "none"], ...layoutProp },
+    surface: {
+      control: "inline-radio",
+      options: ["light", "dark"],
+      ...layoutProp,
+    },
     priceStyle: {
       control: "inline-radio",
       options: ["panel", "inline"],
-      ...layout,
+      ...layoutProp,
     },
     detailsStyle: {
       control: "inline-radio",
       options: ["labelled", "inline"],
-      ...layout,
+      ...layoutProp,
     },
     headingLevel: {
       control: "select",
@@ -253,8 +257,7 @@ const meta: Meta<ContentCardProps> = {
   },
   args: {
     ...SAMPLES.paidCourse,
-    orientation: "auto",
-    size: "md",
+    layout: "row-adaptive",
     frame: "box",
     surface: "light",
     priceStyle: "panel",
@@ -273,12 +276,17 @@ const Stage = styled.div<{ dark?: boolean }>(({ theme, dark }) => ({
     : theme.custom.colors.lightGray1,
 }))
 
-/** Change any prop in the Controls panel. "auto" turns horizontal at 600px: resize the canvas to see it. */
+/** Change any prop in the Controls panel. "row-adaptive" becomes a row at 600px: resize the canvas to see it. */
 export const Playground: Story = {
   render: (args) => (
     <Stage dark={args.surface === "dark" && args.frame === "none"}>
       <div
-        style={{ maxWidth: args.orientation === "vertical" ? 360 : undefined }}
+        style={{
+          maxWidth:
+            args.layout === "medium" || args.layout === "large"
+              ? 360
+              : undefined,
+        }}
       >
         <ContentCard {...args} />
       </div>
@@ -293,9 +301,9 @@ const WidthReadout = styled.p(({ theme }) => ({
 }))
 
 /**
- * Drag the containerWidth slider in the Controls panel. A card with
- * orientation "auto" lays itself out from its own width, so this is the
- * container query at work: it turns horizontal at 600px and wider.
+ * Drag the containerWidth slider in the Controls panel. A "row-adaptive" card
+ * lays itself out from its own width, so this is the container query at work:
+ * it is a row card at 600px and wider, and a "medium" card below that.
  */
 export const ContainerWidth: StoryObj<
   ContentCardProps & { containerWidth: number }
@@ -305,14 +313,14 @@ export const ContainerWidth: StoryObj<
       control: { type: "range", min: 160, max: 1100, step: 10 },
     },
   },
-  args: { containerWidth: 560, orientation: "auto" },
+  args: { containerWidth: 560, layout: "row-adaptive" },
   render: ({ containerWidth, ...args }) => (
     <Stage dark={args.surface === "dark" && args.frame === "none"}>
       <WidthReadout>
         Card width: {containerWidth}px.{" "}
-        {args.orientation === "auto"
-          ? `Horizontal at 600px and wider: now ${containerWidth >= 600 ? "horizontal" : "vertical"}.`
-          : `orientation="${args.orientation}" ignores the width; set it to "auto".`}
+        {args.layout === "row-adaptive"
+          ? `A row card at 600px and wider: now ${containerWidth >= 600 ? "a row" : "vertical"}.`
+          : `layout="${args.layout}" ignores the width; set it to "row-adaptive".`}
       </WidthReadout>
       <div style={{ width: containerWidth }}>
         <ContentCard {...args} />
@@ -410,55 +418,49 @@ type DocSection = {
 
 const DOC_SECTIONS: DocSection[] = [
   {
-    name: "Large vertical",
+    name: "Large",
     figma: "01 Course / Large / Light",
     guidance:
       "Featured content, where the media and details deserve prominence: Explore's top feature, Learn's Featured Courses. The second card leaves out details and price.",
-    layout: { orientation: "vertical", size: "lg", priceStyle: "inline" },
+    layout: { layout: "large", priceStyle: "inline" },
     cards: [SAMPLES.freeCourse, trimmed(SAMPLES.video)],
     width: 480,
   },
   {
-    name: "Medium vertical",
+    name: "Medium",
     figma: "02 Course / Medium / Light",
     guidance:
       "Mostly beside a Large card; also Explore's Watch row. The second card leaves out details and price.",
-    layout: { orientation: "vertical", size: "md", priceStyle: "inline" },
+    layout: { layout: "medium", priceStyle: "inline" },
     cards: [SAMPLES.freeCourse, trimmed(SAMPLES.freeCourse)],
     width: 320,
   },
   {
-    name: "Medium horizontal",
+    name: "Adaptive row",
     figma: "Medium-2",
     guidance:
-      "Drawn inside Figma's 02 section, beside Large cards on Explore and Learn.",
-    layout: { orientation: "horizontal", size: "md", priceStyle: "inline" },
+      "Drawn inside Figma's 02 section, beside Large cards on Explore and Learn. Below 600px of container width it is a Medium card.",
+    layout: { layout: "row-adaptive", priceStyle: "inline" },
     cards: [SAMPLES.freeCourse],
     width: 640,
   },
   {
-    name: "Small horizontal",
+    name: "Compact row",
     figma: "03 Course / Compact / Light",
     guidance:
       "Dense results, saved items and supporting recommendations: Home's featured rows, Explore's Read list. The second card leaves out the price.",
-    layout: {
-      orientation: "horizontal",
-      size: "sm",
-      frame: "none",
-      priceStyle: "inline",
-    },
+    layout: { layout: "row-compact", frame: "none", priceStyle: "inline" },
     cards: [SAMPLES.freeCourse, trimmed(SAMPLES.video, { keepDetails: true })],
     list: true,
     width: 420,
   },
   {
-    name: "Small horizontal, dark surface",
+    name: "Compact row, dark surface",
     figma: "04 Course / Compact / Dark",
     guidance:
       "On a dark supporting surface: Home's Earn card, Learn's recommended path. A surface, not a hover or selected state.",
     layout: {
-      orientation: "horizontal",
-      size: "sm",
+      layout: "row-compact",
       frame: "none",
       surface: "dark",
       priceStyle: "inline",
@@ -468,26 +470,21 @@ const DOC_SECTIONS: DocSection[] = [
     width: 420,
   },
   {
-    name: "Small horizontal, led by a date",
+    name: "Compact row, led by a date",
     figma: "05 Date First / Compact / Light",
     guidance:
-      "Upcoming courses and events: Home's events, Learn's Starting Soon. The date is the card's visual, so this is the Small horizontal layout with different content.",
-    layout: {
-      orientation: "horizontal",
-      size: "sm",
-      frame: "none",
-      priceStyle: "inline",
-    },
+      "Upcoming courses and events: Home's events, Learn's Starting Soon. The date is the card's visual, so this is the Compact row layout with different content.",
+    layout: { layout: "row-compact", frame: "none", priceStyle: "inline" },
     cards: [SAMPLES.upcomingCourse, SAMPLES.event],
     list: true,
     width: 420,
   },
   {
-    name: "Medium horizontal, price panel, led by a date",
+    name: "Adaptive row, price panel, led by a date",
     figma: "06 Date First-Free / Large / Light",
     guidance:
-      "Scheduled offerings with a free or paid price panel. Figma notes this is our existing course card: today's ResourceCardView, horizontal.",
-    layout: { orientation: "horizontal", size: "md", priceStyle: "panel" },
+      "Scheduled offerings with a free or paid price panel. Figma notes this is our existing course card: today's ResourceCardView, which also becomes vertical in a narrow container.",
+    layout: { layout: "row-adaptive", priceStyle: "panel" },
     cards: [
       SAMPLES.upcomingCourse,
       { ...SAMPLES.upcomingCourse, price: SAMPLES.paidCourse.price },
@@ -638,17 +635,10 @@ export const CardsDoc: Story = {
           <tbody>
             <tr>
               <td>
-                <code>orientation</code>
+                <code>layout</code>
               </td>
-              <td>vertical · horizontal · auto</td>
-              <td>(Figma: part of Size)</td>
-            </tr>
-            <tr>
-              <td>
-                <code>size</code>
-              </td>
-              <td>sm · md · lg</td>
-              <td>(Figma: Compact · Medium · Large)</td>
+              <td>medium · large · row-compact · row-adaptive</td>
+              <td>(Figma: Size, Medium · Large · Compact · Medium-2)</td>
             </tr>
             <tr>
               <td>
@@ -735,8 +725,7 @@ export const CardsDoc: Story = {
             </Note>
             <DocCards
               layout={{
-                orientation: "horizontal",
-                size: "sm",
+                layout: "row-compact",
                 frame: "none",
                 priceStyle: "inline",
               }}
@@ -752,8 +741,7 @@ export const CardsDoc: Story = {
             </Note>
             <DocCards
               layout={{
-                orientation: "horizontal",
-                size: "sm",
+                layout: "row-compact",
                 frame: "box",
                 priceStyle: "inline",
               }}
@@ -772,8 +760,7 @@ export const CardsDoc: Story = {
                   <div key={content.title} style={{ width: 280 }}>
                     <ContentCard
                       {...content}
-                      orientation="vertical"
-                      size="md"
+                      layout="medium"
                       frame="none"
                       surface="dark"
                       priceStyle="inline"
@@ -804,14 +791,13 @@ export const CardsDoc: Story = {
             Sample combinations{" "}
             <FigmaName>(Figma: Sample Cards Variation)</FigmaName>
           </SectionTitle>
-          <Note>Paid and free, light and dark, side by side.</Note>
+          <Note>Paid and free, light and dark.</Note>
         </Guidance>
         <Stack>
           <Row>
             <DocCards
               layout={{
-                orientation: "vertical",
-                size: "lg",
+                layout: "large",
                 priceStyle: "inline",
               }}
               cards={[SAMPLES.paidCourse]}
@@ -819,8 +805,7 @@ export const CardsDoc: Story = {
             />
             <DocCards
               layout={{
-                orientation: "vertical",
-                size: "md",
+                layout: "medium",
                 priceStyle: "inline",
               }}
               cards={[SAMPLES.paidCourse]}
@@ -830,8 +815,7 @@ export const CardsDoc: Story = {
           <Row>
             <DocCards
               layout={{
-                orientation: "horizontal",
-                size: "sm",
+                layout: "row-compact",
                 frame: "none",
                 priceStyle: "inline",
               }}
@@ -841,8 +825,7 @@ export const CardsDoc: Story = {
             />
             <DocCards
               layout={{
-                orientation: "horizontal",
-                size: "sm",
+                layout: "row-compact",
                 frame: "none",
                 surface: "dark",
                 priceStyle: "inline",
@@ -853,8 +836,7 @@ export const CardsDoc: Story = {
             />
             <DocCards
               layout={{
-                orientation: "horizontal",
-                size: "sm",
+                layout: "row-compact",
                 frame: "none",
                 priceStyle: "inline",
               }}
@@ -866,8 +848,7 @@ export const CardsDoc: Story = {
           <Row>
             <DocCards
               layout={{
-                orientation: "horizontal",
-                size: "sm",
+                layout: "row-compact",
                 frame: "none",
                 priceStyle: "inline",
               }}
@@ -885,23 +866,18 @@ export const CardsDoc: Story = {
       <DocRow>
         <Guidance>
           <SectionTitle>
-            Medium vertical, price panel{" "}
-            <FigmaName>(Figma: Course-Card -V2)</FigmaName>
+            Medium, price panel <FigmaName>(Figma: Course-Card -V2)</FigmaName>
           </SectionTitle>
           <Note>
             Not in the Cards Doc: today&apos;s vertical ResourceCardView, and
             Figma&apos;s older card, still used on Earn.
           </Note>
           <PropsLine>
-            {layoutText({
-              orientation: "vertical",
-              size: "md",
-              priceStyle: "panel",
-            })}
+            {layoutText({ layout: "medium", priceStyle: "panel" })}
           </PropsLine>
         </Guidance>
         <DocCards
-          layout={{ orientation: "vertical", size: "md", priceStyle: "panel" }}
+          layout={{ layout: "medium", priceStyle: "panel" }}
           cards={[SAMPLES.paidCourse]}
           width={320}
         />
@@ -910,39 +886,31 @@ export const CardsDoc: Story = {
   ),
 }
 
-/** One piece of content in every orientation and size. Layout props never change what is shown. */
+/** Widths for showing each layout, and what the width shows. */
+const LAYOUT_EXAMPLES: [Layout, number, string][] = [
+  ["row-compact", 420, ""],
+  ["row-adaptive", 900, "From 600px of container width: a row card."],
+  ["row-adaptive", 320, "Below 600px: a medium card."],
+  ["medium", 300, ""],
+  ["large", 420, ""],
+]
+
+/** One piece of content in every layout. Layout props never change what is shown. */
 export const OneContentEveryLayout: Story = {
   parameters: { layout: "padded" },
   render: () => (
     <>
       <Section>
-        <SectionTitle>Horizontal</SectionTitle>
-        {(["sm", "md", "lg"] as const).map((size) => (
-          <div key={size} style={{ maxWidth: 900 }}>
-            <PropsLine>size=&quot;{size}&quot;</PropsLine>
-            <ContentCard
-              {...SAMPLES.upcomingCourse}
-              headingLevel={3}
-              orientation="horizontal"
-              size={size}
-            />
-          </div>
-        ))}
-      </Section>
-      <Section>
-        <SectionTitle>Vertical</SectionTitle>
+        <SectionTitle>layout</SectionTitle>
         <Row>
-          {(["sm", "md", "lg"] as const).map((size) => (
-            <div
-              key={size}
-              style={{ width: { sm: 220, md: 300, lg: 420 }[size] }}
-            >
-              <PropsLine>size=&quot;{size}&quot;</PropsLine>
+          {LAYOUT_EXAMPLES.map(([layout, width, note]) => (
+            <div key={`${layout}-${width}`} style={{ width, maxWidth: "100%" }}>
+              <PropsLine>layout=&quot;{layout}&quot;</PropsLine>
+              {note && <Note>{note}</Note>}
               <ContentCard
                 {...SAMPLES.upcomingCourse}
                 headingLevel={3}
-                orientation="vertical"
-                size={size}
+                layout={layout}
               />
             </div>
           ))}
@@ -961,8 +929,7 @@ export const OneContentEveryLayout: Story = {
                 <ContentCard
                   {...SAMPLES.upcomingCourse}
                   headingLevel={3}
-                  orientation="vertical"
-                  size="md"
+                  layout="medium"
                   priceStyle={priceStyle}
                   detailsStyle={detailsStyle}
                 />
@@ -1023,8 +990,7 @@ export const Sources: Story = {
             <PropsLine>{from}</PropsLine>
             <ContentCard
               {...content}
-              orientation="horizontal"
-              size="sm"
+              layout="row-compact"
               priceStyle="inline"
               headingLevel={3}
             />
@@ -1065,8 +1031,7 @@ export const MissingParts: Story = {
   parameters: { layout: "padded" },
   args: {
     ...SAMPLES.freeCourse,
-    orientation: "vertical",
-    size: "md",
+    layout: "medium",
     priceStyle: "inline",
   },
   render: (args) => (
