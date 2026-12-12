@@ -113,7 +113,10 @@ type ContentCardLayout = {
    * space around a card is its parent's, and so are dividers between cards.
    */
   frame?: Frame
-  /** Text colors for a light or dark background. */
+  /**
+   * The card's background, and its text colors to match. An unframed card has
+   * no background, so this is the background it sits on.
+   */
   surface?: Surface
   /** The price in its own panel, or as a line in the footer. */
   priceStyle?: PriceStyle
