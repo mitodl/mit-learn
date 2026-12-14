@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { Dialog, DialogProps } from "./Dialog"
 import Typography from "@mui/material/Typography"
 
