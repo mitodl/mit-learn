@@ -951,16 +951,19 @@ VECTOR_SEARCH_MIN_CANDIDATES = get_int(name="VECTOR_SEARCH_MIN_CANDIDATES", defa
 # hard limit for special cases where we need to return all results without pagination
 VECTOR_SEARCH_PAGE_MAX_LIMIT = get_int("VECTOR_SEARCH_PAGE_MAX_LIMIT", 200)
 
-# RRF weight of the content chunk rescore in hybrid search (0 = off). Enable only
-# after resources are re-embedded, or the search fails; try 0.5.
+# RRF weights of the content arms in hybrid search (0 = off). On by default:
+# re-embedding moves attachment text out of the metadata vectors and into the
+# content vectors in the same upsert, so a re-embedded resource stays findable
+# by its attachments. Search skips an arm whose vector the collection lacks.
+#
+# Content chunk rescore (MaxSim); it reorders candidates, it can't add them.
 VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = get_float(
-    name="VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", default=0
+    name="VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", default=0.5
 )
 
-# RRF weight of the keyword search over full content text in hybrid search
-# (0 = off). Enable only after resources are re-embedded; try 0.3.
+# Keyword search over full content text; it can add candidates.
 VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = get_float(
-    name="VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", default=0
+    name="VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", default=0.3
 )
 
 # Minimum best-chunk similarity for a content rank; without it RRF would rank
@@ -978,6 +981,13 @@ QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = get_int(
 # 0 = full). Changing it requires deleting the content vector (delete_vector_name).
 QDRANT_RESOURCE_CONTENT_VECTOR_DIM = get_int(
     name="QDRANT_RESOURCE_CONTENT_VECTOR_DIM", default=512
+)
+
+# Most terms kept in a resource's content sparse vector, highest weights first
+# (0 = no cap). A backstop for very long content: vocabulary levels off, so
+# few resources come near it.
+QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS = get_int(
+    name="QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS", default=20000
 )
 
 # Fraction of its own score a completeness = 0 resource gives up in vector

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections import Counter
 from itertools import chain
 
@@ -42,6 +43,7 @@ from vector_search.utils import (
     check_missing_content_file_ids,
     collection_param_map,
     content_vector,
+    dense_content_vectors_supported,
     dense_encoder,
     order_by_query,
     qdrant_query_conditions,
@@ -54,6 +56,98 @@ from vector_search.utils import (
 )
 
 log = logging.getLogger(__name__)
+
+
+# How long a check of the resources collection's content vectors is trusted
+CONTENT_VECTORS_CHECK_SECONDS = 300
+_content_vectors_checked = {}
+
+
+class ContentVectorsUnavailableError(Exception):
+    """A request asked for a content arm whose vector the collection lacks."""
+
+    def __init__(self, field):
+        super().__init__(field)
+        self.field = field
+
+
+async def _available_content_vectors():
+    """
+    Return the content vector names the resources collection has, checking at
+    most every CONTENT_VECTORS_CHECK_SECONDS.
+
+    Querying a vector the collection lacks (before update_qdrant_indexes adds
+    it, or with a cloud-inference encoder) is a Qdrant error, not empty results.
+    """
+    wanted = (resource_content_vector_name(), resource_content_sparse_vector_name())
+    now = time.monotonic()
+    checked = _content_vectors_checked.get(wanted)
+    if checked and now - checked[0] < CONTENT_VECTORS_CHECK_SECONDS:
+        return checked[1]
+    try:
+        collection = await async_qdrant_client(
+            RESOURCES_COLLECTION_NAME
+        ).get_collection(RESOURCES_COLLECTION_NAME)
+    except Exception:
+        log.exception("Could not read the content vectors of the resources collection")
+        return frozenset()
+    params = collection.config.params
+    names = set()
+    for vectors in (params.vectors, params.sparse_vectors):
+        if isinstance(vectors, dict):
+            names.update(vectors)
+    if not dense_content_vectors_supported():
+        names.discard(wanted[0])
+    available = frozenset(name for name in wanted if name in names)
+    if missing := set(wanted) - available:
+        log.warning(
+            "Resources collection has no %s; skipping those content arms",
+            ", ".join(sorted(missing)),
+        )
+    _content_vectors_checked[wanted] = (now, available)
+    return available
+
+
+async def _content_arm_weights(search_collection, keyword_weight, rescore_weight):
+    """
+    Return the RRF weights of the content keyword and rescore arms, 0 for an
+    arm that won't run. A weight of None comes from the server setting.
+
+    An arm whose vector the collection lacks is dropped if the setting turned
+    it on, and refused (ContentVectorsUnavailableError) if the request did.
+    """
+    if search_collection != RESOURCES_COLLECTION_NAME:
+        return 0, 0
+    arms = {
+        "content_keyword_weight": (
+            keyword_weight,
+            settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT,
+            resource_content_sparse_vector_name(),
+        ),
+        "content_rescore_weight": (
+            rescore_weight,
+            settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT,
+            resource_content_vector_name(),
+        ),
+    }
+    weights = {}
+    available = None
+    for field, (requested, configured, vector_name) in arms.items():
+        weight = configured if requested is None else requested
+        if field == "content_rescore_weight" and (
+            settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS <= 0
+        ):
+            # No chunks are embedded, so there is nothing to rescore with
+            weight = 0
+        if weight > 0:
+            if available is None:
+                available = await _available_content_vectors()
+            if vector_name not in available:
+                if requested is not None:
+                    raise ContentVectorsUnavailableError(field)
+                weight = 0
+        weights[field] = weight
+    return weights["content_keyword_weight"], weights["content_rescore_weight"]
 
 
 def _normalize_score_cutoff(value, hybrid_search_enabled):
@@ -273,12 +367,10 @@ class QdrantView(AsyncAPIView):
                 ),
             ]
             fusion_weights = [1.0, 1.0]
-            if content_keyword_weight is None:
-                content_keyword_weight = settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT
-            if (
-                content_keyword_weight > 0
-                and search_collection == RESOURCES_COLLECTION_NAME
-            ):
+            content_keyword_weight, content_weight = await _content_arm_weights(
+                search_collection, content_keyword_weight, content_weight
+            )
+            if content_keyword_weight:
                 # Keyword search over full content text; can find resources
                 # the metadata arms missed.
                 prefetch_params.append(
@@ -296,13 +388,7 @@ class QdrantView(AsyncAPIView):
                     )
                 )
                 fusion_weights.append(content_keyword_weight)
-            if content_weight is None:
-                content_weight = settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT
-            if (
-                content_weight > 0
-                and search_collection == RESOURCES_COLLECTION_NAME
-                and settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS > 0
-            ):
+            if content_weight:
                 # Rescore every other arm's candidates by their best content
                 # chunk (MaxSim). It only reorders; it can't add candidates.
                 prefetch_params.append(
@@ -815,17 +901,24 @@ class LearningResourcesVectorSearchView(QdrantView):
             )
             score_cutoff = request_data.data.get("score_cutoff")
 
-            response = await self.async_vector_search(
-                query_text,
-                order_by=order_by,
-                limit=limit,
-                offset=offset,
-                # Anonymous callers may only ever see published resources
-                # (test_mode resources are embedded but kept published=False)
-                params={**request_data.data, "published": True},
-                hybrid_search=hybrid_search,
-                score_cutoff=score_cutoff,
-            )
+            try:
+                response = await self.async_vector_search(
+                    query_text,
+                    order_by=order_by,
+                    limit=limit,
+                    offset=offset,
+                    # Anonymous callers may only ever see published resources
+                    # (test_mode resources are embedded but kept published=False)
+                    params={**request_data.data, "published": True},
+                    hybrid_search=hybrid_search,
+                    score_cutoff=score_cutoff,
+                )
+            except ContentVectorsUnavailableError as exc:
+                message = (
+                    "Content vectors are not available on this collection "
+                    "yet; omit this or set it to 0."
+                )
+                return Response({exc.field: [message]}, status=400)
             if request_data.data.get("dev_mode"):
                 return Response(response)
             else:

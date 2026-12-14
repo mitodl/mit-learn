@@ -362,7 +362,8 @@ def create_qdrant_collection(collection_name, force_recreate):
             hnsw_config=models.HnswConfigDiff(on_disk=False),
         )
     if collection_name == RESOURCES_COLLECTION_NAME:
-        ensure_resource_content_vector(client)
+        if dense_content_vectors_supported():
+            ensure_resource_content_vector(client)
         ensure_resource_content_sparse_vector(client)
 
 
@@ -854,16 +855,15 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
             # refreshing the payload here would overwrite the checksum of the
             # vector it still holds.
             continue
-        chunks_for_doc = _resource_content_chunks(doc)
         content_text = _resource_content_text(doc)
         # Set before the gate so both branches persist it: the skip branch
         # overwrites the whole payload, and the value it writes is the one
         # already stored (that is why it is skipping).
         doc[RESOURCE_EMBEDDING_CHECKSUM_FIELD] = resource_embedding_checksum(
-            embedding_context, chunks_for_doc, content_text
+            embedding_context, content_text
         )
         if not should_generate_resource_embeddings(
-            doc, embedding_context, chunks_for_doc, content_text
+            doc, embedding_context, content_text
         ):
             update_learning_resource_payload(doc)
             if refreshed_point_ids is not None and doc.get("id") is not None:
@@ -872,7 +872,10 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
         metadata.append(doc)
         ids.append(vector_point_id(vector_point_key(doc)))
         docs.append(embedding_context)
-        content_chunks.append(chunks_for_doc)
+        # Chunk only what is being re-embedded; the gate needs just the text.
+        content_chunks.append(
+            _resource_content_chunks(doc) if dense_content_vectors_supported() else []
+        )
         content_texts.append(content_text)
     if len(docs) > 0:
         embeddings = encoder_dense.embed_documents(docs)
@@ -889,7 +892,13 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
 
 
 def _embed_content_sparse(content_texts):
-    """Sparse-encode each full content text; None where there is none."""
+    """
+    Sparse-encode each full content text; None where there is none.
+
+    The text is not truncated to the model's input limit, as the metadata
+    context is: the keyword arm is there to match words anywhere in the
+    content. QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS bounds the size instead.
+    """
     indexes = [idx for idx, text in enumerate(content_texts) if text]
     vectors = [None] * len(content_texts)
     if indexes:
@@ -897,8 +906,31 @@ def _embed_content_sparse(content_texts):
             [content_texts[idx] for idx in indexes]
         )
         for idx, vector in zip(indexes, encoded):
-            vectors[idx] = vector
+            vectors[idx] = _cap_sparse_terms(
+                vector, settings.QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS
+            )
     return vectors
+
+
+def _cap_sparse_terms(vector, max_terms):
+    """
+    Keep a sparse vector's max_terms highest-weight terms (0 = all). Anything
+    else (a cloud-inference Document) is left for Qdrant to encode.
+    """
+    if (
+        not max_terms
+        or not isinstance(vector, models.SparseVector)
+        or len(vector.indices) <= max_terms
+    ):
+        return vector
+    kept = sorted(
+        zip(vector.indices, vector.values),
+        key=lambda pair: (-abs(pair[1]), pair[0]),
+    )[:max_terms]
+    kept.sort()
+    return models.SparseVector(
+        indices=[index for index, _ in kept], values=[value for _, value in kept]
+    )
 
 
 def resource_content_sparse_vector_name():
@@ -911,9 +943,23 @@ def resource_content_vector_name():
     return f"{dense_encoder().model_short_name()}_{RESOURCE_CONTENT_VECTOR_SUFFIX}"
 
 
+@cache
+def _encoder_dim(encoder):
+    """Return an encoder's output size, asked once (LiteLLM's dim() embeds)."""
+    return encoder.dim()
+
+
+def dense_content_vectors_supported():
+    """
+    Whether the dense encoder returns vectors we can shorten into content
+    chunks. Cloud-inference encoders return documents for Qdrant to embed.
+    """
+    return not dense_encoder().requires_cloud_inferencing
+
+
 def resource_content_vector_dim():
     """Return the configured content vector size if below the encoder's."""
-    encoder_dim = dense_encoder().dim()
+    encoder_dim = _encoder_dim(dense_encoder())
     configured = settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM
     return configured if configured and configured < encoder_dim else encoder_dim
 
@@ -922,10 +968,12 @@ def content_vector(vector):
     """
     Truncate and renormalize a dense embedding to the content vector size
     (Matryoshka shortening). Applied to both stored chunks and queries.
+
+    Uses the vector's own length, so search never asks the encoder its size.
     """
     values = np.asarray(vector, dtype=float).ravel()
-    dim = resource_content_vector_dim()
-    if values.size > dim:
+    dim = settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM
+    if dim and values.size > dim:
         values = values[:dim]
         norm = np.linalg.norm(values)
         if norm:
@@ -943,7 +991,7 @@ def _embed_content_chunks(chunk_lists):
         list: per resource, a list of chunk vectors, or None if it has no chunks
     """
     flat = [chunk for chunk_list in chunk_lists for chunk in chunk_list]
-    if not flat:
+    if not flat or not dense_content_vectors_supported():
         return [None] * len(chunk_lists)
     encoder_dense = dense_encoder()
     # Stay under the embedding API's per-request limits
@@ -1086,10 +1134,31 @@ def _set_payload(points, document, param_map, collection_name):
         )
 
 
-def resource_embedding_checksum(embedding_context, content_chunks=(), content_text=""):
+def _content_vectors_signature():
+    """
+    Return the settings that, with the content text, determine a resource's
+    content vectors: how the text is chunked, how many chunks are kept, their
+    vector size, and the sparse term cap.
+    """
+    return "\x1f".join(
+        str(value)
+        for value in (
+            dense_content_vectors_supported() and resource_content_vector_dim(),
+            settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS,
+            settings.CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE,
+            settings.CONTENT_FILE_EMBEDDING_CHUNK_OVERLAP,
+            settings.LITELLM_TOKEN_ENCODING_NAME,
+            settings.QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS,
+        )
+    )
+
+
+def resource_embedding_checksum(embedding_context, content_text=""):
     """
     Checksum the text a resource point's vectors were generated from: the
-    metadata context, content chunks (with their vector size) and content text.
+    metadata context and the content text, with the settings that turn the
+    content text into vectors. Chunks follow from those, so the embed gate
+    never has to chunk a resource it then skips.
 
     Stored alongside the point under RESOURCE_EMBEDDING_CHECKSUM_FIELD so the
     embed gate can compare what was actually embedded against what we would
@@ -1100,26 +1169,20 @@ def resource_embedding_checksum(embedding_context, content_chunks=(), content_te
     for the same reason. RESOURCE_EMBEDDING_VERSION covers the latter.
     """
     text = f"{RESOURCE_EMBEDDING_VERSION}\n{embedding_context}"
-    if content_chunks:
-        # A separator no chunk contains, so moved boundaries change the checksum
-        text += f"\n\x1f{resource_content_vector_dim()}\x1f" + "\x1f".join(
-            content_chunks
-        )
     if content_text:
-        text += f"\n\x1e{content_text}"
+        text += f"\n\x1f{_content_vectors_signature()}\x1e{content_text}"
     return checksum_for_content(text)
 
 
 def should_generate_resource_embeddings(
-    serialized_document, embedding_context, content_chunks=(), content_text=""
+    serialized_document, embedding_context, content_text=""
 ):
     """
     Determine if we should generate embeddings for a learning resource
 
-    embedding_context, content_chunks and content_text are what the caller is
-    about to embed
-    -- rendering and chunking them is not cheap, so the caller passes the ones
-    it already has.
+    embedding_context and content_text are what the caller is about to embed
+    -- rendering them is not cheap, so the caller passes the ones it already
+    has.
 
     Points embedded before the checksum existed carry no stored value and are
     re-embedded once, which is what pulls the existing catalog onto a new
@@ -1136,7 +1199,7 @@ def should_generate_resource_embeddings(
         return True
     stored_checksum = (response[0].payload or {}).get(RESOURCE_EMBEDDING_CHECKSUM_FIELD)
     return stored_checksum != resource_embedding_checksum(
-        embedding_context, content_chunks, content_text
+        embedding_context, content_text
     )
 
 

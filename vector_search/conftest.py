@@ -65,3 +65,16 @@ def _reset_qdrant_collections_guard():
     ensure_qdrant_collections.cache_clear()
     yield
     ensure_qdrant_collections.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _reset_content_vector_caches():
+    """Keep the encoder-size and content-vector checks from leaking across tests."""
+    from vector_search import views
+    from vector_search.utils import _encoder_dim
+
+    _encoder_dim.cache_clear()
+    views._content_vectors_checked.clear()  # noqa: SLF001
+    yield
+    _encoder_dim.cache_clear()
+    views._content_vectors_checked.clear()  # noqa: SLF001
