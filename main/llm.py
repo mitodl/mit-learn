@@ -7,6 +7,8 @@ from django.conf import settings
 
 from main.azure_openai import azure_ad_token_provider
 
+APP_NAME = "mit-learn"
+
 
 @cache
 def configure_ol_llm() -> None:
@@ -29,8 +31,32 @@ def configure_ol_llm() -> None:
             azure_ad_token_provider=azure_ad_token_provider()
             if decision_endpoint or settings.AZURE_OPENAI_ENDPOINT
             else None,
+            # system-one: decision models, e.g. a local Ollama
+            systemone_base_url=settings.OL_LLM_SYSTEMONE_BASE_URL or None,
+            systemone_api_key=settings.OL_LLM_SYSTEMONE_API_KEY or None,
         )
     )
     ol_llm.configure_tracing(
         None if settings.OPIK_URL_OVERRIDE else ol_llm.TracingConfig(enabled=False)
+    )
+
+
+def decision_use_case(name: str, profile: str = "batch") -> ol_llm.UseCase:
+    """
+    Return the ol-llm use case for a decision call site.
+
+    Its model is OL_LLM_DECISION_MODEL, so the same call site runs against Azure
+    (azure-decision:) when deployed and a local server such as Ollama
+    (system-one:) in development. Pass the result to ol_llm.build_model once per
+    call site, after configure_ol_llm().
+
+    Args:
+        name: the use case name: lowercase letters, digits, and hyphens.
+        profile: "request" when a user waits on the answer, else "batch".
+    """
+    return ol_llm.UseCase(
+        app=APP_NAME,
+        name=name,
+        profile=profile,
+        model=settings.OL_LLM_DECISION_MODEL,
     )

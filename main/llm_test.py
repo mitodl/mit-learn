@@ -63,3 +63,57 @@ def test_configure_ol_llm_with_only_azure_openai(settings, mocker, mock_configur
     configured = mock_configure.call_args.args[0]
     assert configured.azure_decision_endpoint is None
     assert configured.azure_ad_token_provider is provider
+
+
+def test_configure_ol_llm_without_system_one(settings, mock_configure):
+    """No System One server leaves system-one: models unconfigured"""
+    settings.OL_LLM_SYSTEMONE_BASE_URL = ""
+    settings.OL_LLM_SYSTEMONE_API_KEY = ""
+
+    llm.configure_ol_llm()
+
+    configured = mock_configure.call_args.args[0]
+    assert configured.systemone_base_url is None
+    assert configured.systemone_api_key is None
+
+
+def test_configure_ol_llm_with_system_one(settings, mock_configure):
+    """The System One server (e.g. a local Ollama) is passed to ol-llm"""
+    settings.OL_LLM_SYSTEMONE_BASE_URL = "http://host.docker.internal:11434"
+    settings.OL_LLM_SYSTEMONE_API_KEY = "key"
+
+    llm.configure_ol_llm()
+
+    configured = mock_configure.call_args.args[0]
+    assert configured.systemone_base_url == "http://host.docker.internal:11434"
+    assert configured.systemone_api_key == "key"
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["azure-decision:Decision-1.1", "system-one:some-local-model"],
+)
+def test_decision_use_case(settings, model):
+    """Decision use cases take their model from OL_LLM_DECISION_MODEL"""
+    settings.OL_LLM_DECISION_MODEL = model
+
+    use_case = llm.decision_use_case("tag-resources", profile="request")
+
+    assert use_case.app == llm.APP_NAME
+    assert use_case.name == "tag-resources"
+    assert use_case.profile == "request"
+    assert use_case.model == model
+
+
+def test_decision_use_case_builds_for_system_one(settings):
+    """A system-one: decision model builds against the configured server"""
+    settings.OL_LLM_DECISION_MODEL = "system-one:some-local-model"
+
+    model = ol_llm.build_model(
+        llm.decision_use_case("smoke"),
+        settings=ol_llm.Settings(
+            environment="ci", systemone_base_url="http://localhost:11434"
+        ),
+    )
+
+    assert model.model_name == "some-local-model"
