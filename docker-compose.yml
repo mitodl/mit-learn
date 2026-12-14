@@ -12,6 +12,9 @@ x-extra-hosts: &default-extra-hosts
     - "mitxonline.odl.local:host-gateway"
     - "kc.odl.local:host-gateway"
     - "api.learn.odl.local:host-gateway"
+    # A decision model server on the host, e.g. Ollama (see backend.local.example.env).
+    # Docker Desktop maps this name itself; Linux Docker Engine needs it here.
+    - "host.docker.internal:host-gateway"
 
 services:
   web:
