@@ -31,7 +31,7 @@ const CondensedResourceCard: React.FC<CondensedResourceCardProps> = ({
     <>
       <LearningResourceListCardCondensed
         resource={resource}
-        onClick={onClick}
+        onLinkClick={onClick}
         href={resource.learn_url}
         pushUrl={() => resourceDrawerPushUrl(resource)}
         onAddToLearningPathClick={handleAddToLearningPathClick}

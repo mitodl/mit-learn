@@ -112,8 +112,8 @@ describe("CondensedResourceCard", () => {
     ).toEqual(resource)
   })
 
-  test("Clicking the card body pushes the same URL as the title", async () => {
-    const { resource, location, view } = setup()
+  test("Clicking the card body pushes the same URL as the title and caches the resource", async () => {
+    const { resource, location, queryClient, view } = setup()
     const card = view.container.firstElementChild
     invariant(card instanceof HTMLElement)
 
@@ -123,6 +123,11 @@ describe("CondensedResourceCard", () => {
     expect(
       location.current.searchParams.get(RESOURCE_DRAWER_PARAMS.resource),
     ).toBe(String(resource.id))
+    expect(
+      queryClient.getQueryData(
+        learningResourceQueries.detail(resource.id).queryKey,
+      ),
+    ).toEqual(resource)
   })
 
   test("Learning path editors can add to a learning path or a user list", async () => {
