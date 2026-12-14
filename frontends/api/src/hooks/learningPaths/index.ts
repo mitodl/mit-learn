@@ -160,5 +160,4 @@ export {
   useLearningPathListItemMove,
   useIsLearningPathMember,
   useLearningPathMemberList,
-  learningPathQueries,
 }
