@@ -64,9 +64,9 @@ describe("Header with home-page-redesign", () => {
     renderWithProviders(<Header />)
     const header = screen.getByRole("banner")
     const expected = [
-      { name: "Explore", href: urlConstants.SEARCH_LEARNING_MATERIAL },
-      { name: "Learn", href: urlConstants.SEARCH_FREE_COURSE },
-      { name: "Earn", href: urlConstants.SEARCH_CERTIFICATE },
+      { name: "Explore", href: urlConstants.EXPLORE },
+      { name: "Learn", href: urlConstants.LEARN },
+      { name: "Earn", href: urlConstants.EARN },
     ]
     expected.forEach(({ name, href }) => {
       expect(within(header).getByRole("link", { name })).toHaveAttribute(
@@ -102,13 +102,13 @@ describe("Header with home-page-redesign", () => {
     },
   )
 
-  test("signed-in users get a link to their lists", async () => {
+  test("signed-in users get a link to the support page", async () => {
     setMockResponse.get(urls.userMe.get(), { is_authenticated: true })
     renderWithProviders(<Header />)
     const header = screen.getByRole("banner")
     expect(
-      await within(header).findByRole("link", { name: "My lists" }),
-    ).toHaveAttribute("href", urlConstants.MY_LISTS)
+      await within(header).findByRole("link", { name: "Support MIT Learn" }),
+    ).toHaveAttribute("href", urlConstants.SUPPORT)
   })
 
   test("signed-out visitors don't", async () => {
@@ -117,7 +117,7 @@ describe("Header with home-page-redesign", () => {
     const header = screen.getByRole("banner")
     await within(header).findAllByRole("link", { name: "Search" })
     expect(
-      within(header).queryByRole("link", { name: "My lists" }),
+      within(header).queryByRole("link", { name: "Support MIT Learn" }),
     ).not.toBeInTheDocument()
   })
 })

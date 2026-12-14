@@ -1,8 +1,8 @@
 import type { AppPageProps } from "@/common/searchParams"
 import React from "react"
 import type { Metadata } from "next"
-import HomePageFlagGate from "@/app-pages/HomePage/HomePageFlagGate"
-import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePage/carousels"
+import HomePageFlagGate from "@/app-pages/HomePageLegacy/HomePageFlagGate"
+import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePageLegacy/carousels"
 import { FeatureFlags, flagFallback } from "@/common/feature_flags"
 import { getServerFlags } from "@/common/serverFeatureFlags"
 import { getMetadataAsync, safeGenerateMetadata } from "@/common/metadata"
@@ -13,11 +13,13 @@ import {
 } from "api/hooks/learningResources"
 import { testimonialsQueries } from "api/hooks/testimonials"
 import { newsEventsQueries } from "api/hooks/newsEvents"
+import { learningPathQueries } from "api/hooks/learningPaths"
 import {
   EVENTS_PARAMS,
   NEWS_PARAMS,
   TESTIMONIALS_PARAMS,
   TOP_LEVEL_TOPICS_PARAMS,
+  featuredItemsParams,
 } from "@/app-pages/HomePage/queryParams"
 import { getQueryClient } from "@/app/getQueryClient"
 import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
@@ -40,6 +42,7 @@ const Page: React.FC<AppPageProps<"/">> = async ({ searchParams }) => {
     FeatureFlags.HomePageRedesign,
     await getServerFlags(),
   )
+  const featuredItems = redesign && featuredItemsParams()
 
   await Promise.all([
     prefetchDrawerResource(queryClient, searchParams),
@@ -49,6 +52,14 @@ const Page: React.FC<AppPageProps<"/">> = async ({ searchParams }) => {
         learningResourceQueries.featured({
           ...FEATURED_COMMON_PARAMS,
         }),
+      ),
+    // The redesign's pathway cards, so the server renders their items.
+    featuredItems &&
+      queryClient.prefetchInfiniteQuery(
+        learningPathQueries.infiniteItems(
+          featuredItems.learning_resource_id,
+          featuredItems,
+        ),
       ),
     // Browse by Topic
     queryClient.prefetchQuery(topicQueries.list(TOP_LEVEL_TOPICS_PARAMS)),

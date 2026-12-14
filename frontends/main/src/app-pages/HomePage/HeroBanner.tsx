@@ -1,21 +1,14 @@
 "use client"
 
-import React, { useState } from "react"
+import React from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { useRouter } from "next-nprogress-bar"
 import { Container, LinkAdapter, styled } from "ol-components"
-import { RiArrowRightLine, RiSearch2Line } from "@remixicon/react"
-import {
-  RECOMMENDER_QUERY_PARAM,
-  SEARCH,
-  TOPICS,
-  querifiedSearchUrl,
-} from "@/common/urls"
+import { RECOMMENDER_QUERY_PARAM, SEARCH, TOPICS } from "@/common/urls"
 import { analytics } from "@/common/analytics"
+import SearchBox from "@/page-components/SearchBox/SearchBox"
 import PathwayCards from "./PathwayCards"
-import UAIAnnouncementCard from "@/app-pages/HomePage/UAIAnnouncementCard"
-import AiRecommendationBotDrawer from "@/page-components/AiChat/AiRecommendationBotDrawer"
+import UAIAnnouncementCard from "./UAIAnnouncementCard"
 
 /**
  * Light gray, with a faded photo of the Great Dome in the top left corner
@@ -135,68 +128,6 @@ const Lead = styled.p(({ theme }) => ({
   margin: 0,
 }))
 
-const SearchForm = styled.form(({ theme }) => ({
-  display: "flex",
-  alignItems: "stretch",
-  backgroundColor: theme.custom.colors.white,
-  border: `2px solid ${theme.custom.colors.lightGray2}`,
-  borderRadius: "4px",
-  "&:focus-within": {
-    borderColor: theme.custom.colors.silverGrayLight,
-  },
-}))
-
-/** The search icon and the input. */
-const SearchField = styled.div(({ theme }) => ({
-  flex: "1 0 0",
-  minWidth: 0,
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  padding: "16px 24px",
-  color: theme.custom.colors.silverGrayDark,
-  svg: { width: "28px", height: "28px", flexShrink: 0 },
-  [theme.breakpoints.down("sm")]: {
-    padding: "12px 16px",
-    svg: { width: "24px", height: "24px" },
-  },
-}))
-
-const SearchInput = styled.input(({ theme }) => ({
-  flex: "1 0 0",
-  minWidth: 0,
-  border: "none",
-  outline: "none",
-  background: "transparent",
-  ...theme.typography.body1,
-  color: theme.custom.colors.darkGray2,
-  "&::placeholder": {
-    color: theme.custom.colors.silverGrayDark,
-    opacity: 1,
-  },
-}))
-
-const SearchButton = styled.button(({ theme }) => ({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: "16px",
-  margin: "-2px -2px -2px 0",
-  border: "none",
-  borderRadius: "0 4px 4px 0",
-  backgroundColor: theme.custom.colors.mitRed,
-  color: theme.custom.colors.white,
-  cursor: "pointer",
-  svg: { width: "28px", height: "28px" },
-  "&:hover": {
-    backgroundColor: theme.custom.colors.red,
-  },
-  [theme.breakpoints.down("sm")]: {
-    padding: "12px",
-    svg: { width: "24px", height: "24px" },
-  },
-}))
-
 /** "Browse by Topic | AskTIM | Explore all". */
 const Links = styled.div(({ theme }) => ({
   display: "flex",
@@ -248,42 +179,14 @@ const UniversalAICard = styled(UAIAnnouncementCard)(({ theme }) => ({
 }))
 
 /**
- * As the current page's AskTIM button: the param opens the recommendation
- * bot's drawer, which the banner renders.
+ * As the legacy page's AskTIM button: the param opens the recommendation
+ * bot's drawer, which the page renders.
  */
 const ASK_TIM_HREF = `?${RECOMMENDER_QUERY_PARAM}`
 
-const HeroSearchForm: React.FC = () => {
-  const [text, setText] = useState("")
-  const router = useRouter()
-  const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const query = text.trim()
-    analytics.siteSearched({ query })
-    router.push(query ? querifiedSearchUrl({ q: query }) : SEARCH)
-  }
-  return (
-    <SearchForm role="search" onSubmit={onSubmit}>
-      <SearchField>
-        <RiSearch2Line aria-hidden />
-        <SearchInput
-          type="search"
-          aria-label="Search for"
-          placeholder="What do you want to learn?"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      </SearchField>
-      <SearchButton type="submit" aria-label="Search">
-        <RiArrowRightLine aria-hidden />
-      </SearchButton>
-    </SearchForm>
-  )
-}
-
 /**
  * The top of the redesigned home page: the title and search, the Explore,
- * Learn and Earn cards, and the Universal AI card the current page has.
+ * Learn and Earn cards, and the Universal AI card the legacy page has too.
  */
 const HeroBanner: React.FC = () => (
   <Banner>
@@ -313,7 +216,7 @@ const HeroBanner: React.FC = () => (
           <Lead>
             Explore ideas, study free courses, and earn credentials from MIT.
           </Lead>
-          <HeroSearchForm />
+          <SearchBox />
           <Links>
             <p>
               Browse by{" "}
@@ -349,7 +252,6 @@ const HeroBanner: React.FC = () => (
       </Top>
       <PathwayCards />
       <UniversalAICard />
-      <AiRecommendationBotDrawer />
     </Content>
   </Banner>
 )

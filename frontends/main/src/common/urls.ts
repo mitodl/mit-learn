@@ -357,6 +357,16 @@ export const SEARCH_LEARNING_MATERIAL = querifiedSearchUrl({
   resource_type_group: "learning_material",
 })
 
+/**
+ * Explore: free learning materials. Explore, Learn and Earn are where the
+ * header's links and the home page's cards of those names go.
+ */
+export const EXPLORE = SEARCH_LEARNING_MATERIAL
+/** Learn: free courses. */
+export const LEARN = SEARCH_FREE_COURSE
+/** Earn: certificates and credentials. */
+export const EARN = SEARCH_CERTIFICATE
+
 export const LOGIN = `${MITOL_API_BASE_URL}/login`
 export const LOGOUT = `${MITOL_API_BASE_URL}/logout/`
 

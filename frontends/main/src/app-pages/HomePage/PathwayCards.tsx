@@ -1,6 +1,5 @@
 import React from "react"
 import Image from "next/image"
-import moment from "moment"
 import { LinkAdapter, Skeleton, styled } from "ol-components"
 import { RiAwardLine, RiPlayFill } from "@remixicon/react"
 import { ResourceTypeEnum, type LearningResource } from "api"
@@ -8,27 +7,18 @@ import { useLearningResourceDetailSetCache } from "api/hooks/learningResources"
 import { useInfiniteLearningPathItems } from "api/hooks/learningPaths"
 import {
   DEFAULT_RESOURCE_IMG,
-  formatDate,
   formatDurationHuman,
-  getLearningResourcePrices,
-  resourceContentFilesImageSrc,
   useImageWithFallback,
 } from "ol-utilities"
 import { resourceDrawerPushUrl } from "@/page-components/LearningResourceDrawer/resourceDrawerPushUrl"
-import { certificateType } from "@/page-components/ResourceCard/learningResourceCardContent"
-import { env } from "@/env"
+import { learningResourceCardContent } from "@/page-components/ResourceCard/learningResourceCardContent"
+import type { ResourceCardContent } from "@/page-components/ResourceCardView/ResourceCardView"
+import { EARN, EXPLORE, LEARN } from "@/common/urls"
 import CtaLink from "./CtaLink"
-import { EARN_HREF, EXPLORE_HREF, LEARN_HREF } from "./links"
+import { featuredItemsParams } from "./queryParams"
 
 /** Each card features two items. */
 const ITEM_COUNT = 2
-
-/**
- * One learning path holds every card's items, for editors to pick by hand;
- * its items are sorted into the cards below. Enough for all three cards with
- * room to spare.
- */
-export const FEATURED_ITEMS_LIMIT = 24
 
 /** Courses and programs: what Learn and Earn feature. */
 const isCourseOrProgram = (resource: LearningResource) =>
@@ -59,87 +49,59 @@ type Pathway = {
   dark?: boolean
 }
 
-const EXPLORE: Pathway = {
+const EXPLORE_CARD: Pathway = {
   eyebrow: "Explore",
   title: "Free learning materials",
   description:
     "Ideas from MIT teaching and research, in videos, articles, podcasts, and more.",
   linkLabel: "Explore learning materials",
-  href: EXPLORE_HREF,
+  href: EXPLORE,
 }
 
-const LEARN: Pathway = {
+const LEARN_CARD: Pathway = {
   eyebrow: "Learn",
   title: "Free MIT courses",
   description:
     "Study subjects in depth with free MIT courses, from approachable introductions to rigorous academic materials.",
   linkLabel: "Browse free courses",
-  href: LEARN_HREF,
+  href: LEARN,
 }
 
-const EARN: Pathway = {
+const EARN_CARD: Pathway = {
   eyebrow: "Earn",
   title: "Certificates and credentials",
   description:
     "Build practical expertise and earn an MIT certificate or credential through paid courses and programs.",
   linkLabel: "Browse certificates and credentials",
-  href: EARN_HREF,
+  href: EARN,
   dark: true,
 }
 
 /**
- * The start date of the resource's best run, if it's still to come. Past
- * starts aren't news.
+ * The line under the title: a video's length, a document's author, or a
+ * course's or program's start, length and format. The start and format are
+ * as on resource cards.
  */
-const upcomingStart = (resource: LearningResource) => {
-  const run = resource.runs?.find((r) => r.id === resource.best_run_id)
-  const start = run?.start_date
-  return start && moment(start).isAfter() ? start : null
-}
-
-/**
- * The line under the title: a video's length, a document's author, a free
- * course's pace, or a paid one's start, length and format.
- */
-const getDetail = (resource: LearningResource): string => {
+const getDetail = (
+  resource: LearningResource,
+  metadata: ResourceCardContent["metadata"],
+): React.ReactNode[] => {
   if (resource.resource_type === ResourceTypeEnum.Video) {
-    return formatDurationHuman(resource.video?.duration ?? "")
+    return [formatDurationHuman(resource.video?.duration ?? "")].filter(Boolean)
   }
   if (resource.resource_type === ResourceTypeEnum.Document) {
-    return (
+    return [
       resource.content_files?.find((file) => file.content_author)
-        ?.content_author ??
-      resource.offered_by?.name ??
-      ""
-    )
+        ?.content_author ?? resource.offered_by?.name,
+    ].filter(Boolean)
   }
-  if (resource.free) {
-    return resource.pace?.[0]?.name ?? ""
-  }
-  const start = upcomingStart(resource)
+  const starts = metadata.find((item) => item.label === "Starts")
+  const format = metadata.find((item) => item.label === "Format")
   return [
-    start && `Starts ${formatDate(start)}`,
+    starts && <>Starts: {starts.value}</>,
     resource.duration,
-    resource.delivery?.[0]?.name,
-  ]
-    .filter(Boolean)
-    .join(" · ")
-}
-
-const getPrice = (resource: LearningResource) => {
-  if (resource.free) {
-    return {
-      price: "Free",
-      badge: resource.license_cc ? "Open license" : null,
-      paid: false,
-    }
-  }
-  return {
-    price: getLearningResourcePrices(resource).course.display ?? "Paid",
-    // Labeled as on resource cards.
-    badge: resource.certification ? certificateType(resource) : null,
-    paid: true,
-  }
+    format?.value,
+  ].filter(Boolean)
 }
 
 const Cards = styled.div(({ theme }) => ({
@@ -157,7 +119,7 @@ const Cards = styled.div(({ theme }) => ({
  * Colors by card: the Earn card is dark. Set once here, read by the parts
  * below.
  */
-const Card = styled.section<{ $dark?: boolean }>(({ theme, $dark }) => {
+const Card = styled.div<{ $dark?: boolean }>(({ theme, $dark }) => {
   const { colors } = theme.custom
   return {
     "--card-bg": $dark ? colors.darkGray2 : colors.white,
@@ -330,14 +292,17 @@ const Price = styled.span(({ theme }) => ({
   color: "var(--card-text)",
 }))
 
-/** White on both card colors. */
-const Badge = styled.span<{ $paid?: boolean }>(({ theme, $paid }) => ({
+/**
+ * White on both card colors. A paid item's certificate is dark, with an icon,
+ * as on resource cards.
+ */
+const Badge = styled.span<{ $strong?: boolean }>(({ theme, $strong }) => ({
   display: "inline-flex",
   alignItems: "center",
   gap: "4px",
-  padding: $paid ? "4px 8px 4px 6px" : "4px 8px",
+  padding: $strong ? "4px 8px 4px 6px" : "4px 8px",
   ...theme.typography.subtitle3,
-  color: $paid
+  color: $strong
     ? theme.custom.colors.darkGray2
     : theme.custom.colors.silverGrayDark,
   backgroundColor: theme.custom.colors.white,
@@ -356,13 +321,12 @@ const LinkRow = styled.div({
 const FeaturedItem: React.FC<{ resource: LearningResource }> = ({
   resource,
 }) => {
-  const image = useImageWithFallback(
-    resource.image?.url ?? resourceContentFilesImageSrc(resource),
-    DEFAULT_RESOURCE_IMG,
-  )
+  // Image, price, certificate and start as on resource cards.
+  const { imageSrc, metadata, price } = learningResourceCardContent(resource)
+  const image = useImageWithFallback(imageSrc, DEFAULT_RESOURCE_IMG)
   const onClick = useLearningResourceDetailSetCache(resource)
-  const detail = getDetail(resource)
-  const { price, badge, paid } = getPrice(resource)
+  const detail = getDetail(resource, metadata)
+  const paid = price.tone === "dark"
   return (
     <Item>
       <Thumbnail>
@@ -395,16 +359,28 @@ const FeaturedItem: React.FC<{ resource: LearningResource }> = ({
               {resource.title}
             </ItemLink>
           </ItemTitle>
-          {detail && <ItemDetail>{detail}</ItemDetail>}
+          {detail.length > 0 && (
+            <ItemDetail>
+              {detail.map((part, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && " · "}
+                  {part}
+                </React.Fragment>
+              ))}
+            </ItemDetail>
+          )}
         </ItemHeading>
         <PriceRow>
-          <Price>{price}</Price>
-          {badge && (
-            <Badge $paid={paid}>
+          {price.primary && <Price>{price.primary}</Price>}
+          {price.certificate && (
+            <Badge $strong={paid}>
               {paid && <RiAwardLine aria-hidden />}
-              {badge}
+              {price.certificatePrice
+                ? `${price.certificate}: ${price.certificatePrice}`
+                : price.certificate}
             </Badge>
           )}
+          {price.license && <Badge>{price.license}</Badge>}
         </PriceRow>
       </ItemText>
     </Item>
@@ -427,12 +403,14 @@ const PathwayCard: React.FC<{
   resources: LearningResource[]
   isLoading: boolean
 }> = ({ pathway, resources, isLoading }) => {
-  const titleId = `pathway-${pathway.eyebrow.toLowerCase()}`
   return (
-    <Card $dark={pathway.dark} aria-labelledby={titleId}>
+    <Card
+      $dark={pathway.dark}
+      data-testid={`pathway-${pathway.eyebrow.toLowerCase()}`}
+    >
       <Intro>
         <Eyebrow>{pathway.eyebrow}</Eyebrow>
-        <CardTitle id={titleId}>{pathway.title}</CardTitle>
+        <CardTitle>{pathway.title}</CardTitle>
         <Description>{pathway.description}</Description>
       </Intro>
       <Featured>
@@ -458,14 +436,11 @@ const PathwayCard: React.FC<{
 
 /** Explore, Learn and Earn: three ways in, each with two featured items. */
 const PathwayCards: React.FC = () => {
-  const learningPathId = Number(
-    env("NEXT_PUBLIC_HOME_FEATURED_LIST_LEARNINGPATH_ID"),
-  )
-  const hasLearningPathId =
-    Number.isFinite(learningPathId) && learningPathId > 0
+  const params = featuredItemsParams()
+  // The route prefetches the same query.
   const { data, isLoading } = useInfiniteLearningPathItems(
-    { learning_resource_id: learningPathId, limit: FEATURED_ITEMS_LIMIT },
-    { enabled: hasLearningPathId },
+    params ?? { learning_resource_id: 0 },
+    { enabled: !!params },
   )
   const { explore, learn, earn } = sortIntoCards(
     data?.pages[0]?.results.map((item) => item.resource) ?? [],
@@ -473,12 +448,16 @@ const PathwayCards: React.FC = () => {
   return (
     <Cards>
       <PathwayCard
-        pathway={EXPLORE}
+        pathway={EXPLORE_CARD}
         resources={explore}
         isLoading={isLoading}
       />
-      <PathwayCard pathway={LEARN} resources={learn} isLoading={isLoading} />
-      <PathwayCard pathway={EARN} resources={earn} isLoading={isLoading} />
+      <PathwayCard
+        pathway={LEARN_CARD}
+        resources={learn}
+        isLoading={isLoading}
+      />
+      <PathwayCard pathway={EARN_CARD} resources={earn} isLoading={isLoading} />
     </Cards>
   )
 }

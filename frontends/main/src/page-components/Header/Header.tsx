@@ -22,10 +22,10 @@ import {
   SEARCH,
   ORGANIZATIONAL_LEARNING,
   DASHBOARD_HOME,
-  MY_LISTS,
-  SEARCH_CERTIFICATE,
-  SEARCH_FREE_COURSE,
-  SEARCH_LEARNING_MATERIAL,
+  SUPPORT,
+  EXPLORE,
+  LEARN,
+  EARN,
 } from "@/common/urls"
 import { useUserMe } from "api/hooks/user"
 import { analytics } from "@/common/analytics"
@@ -41,17 +41,17 @@ import { useFeatureFlag } from "@/common/useFeatureFlag"
 const REDESIGN_NAV_LINKS = [
   {
     label: "Explore",
-    href: SEARCH_LEARNING_MATERIAL,
+    href: EXPLORE,
     event: PostHogEvents.ClickedNavBrowseLearningMaterials,
   },
   {
     label: "Learn",
-    href: SEARCH_FREE_COURSE,
+    href: LEARN,
     event: PostHogEvents.ClickedNavBrowseFreeCourses,
   },
   {
     label: "Earn",
-    href: SEARCH_CERTIFICATE,
+    href: EARN,
     event: PostHogEvents.ClickedNavBrowseCertificate,
   },
 ]
@@ -198,11 +198,16 @@ const SearchButton: FunctionComponent = () => (
 
 const StyledHeartIcon = StyledSearchIcon.withComponent(RiHeartLine)
 
-/** The redesign's link to the user's lists, beside search. */
-const MyListsButton: FunctionComponent = () => (
-  <HeaderIconLink href={MY_LISTS} label="My lists">
-    <StyledHeartIcon aria-hidden />
-  </HeaderIconLink>
+/**
+ * The redesign's link to the support page, beside search. Desktop only: the
+ * mobile header has no room for it.
+ */
+const SupportButton: FunctionComponent = () => (
+  <DesktopOnly>
+    <HeaderIconLink href={SUPPORT} label="Support MIT Learn">
+      <StyledHeartIcon aria-hidden />
+    </HeaderIconLink>
+  </DesktopOnly>
 )
 
 const LoggedOutView: FunctionComponent = () => {
@@ -229,7 +234,7 @@ const LoggedInView: FunctionComponent<{ redesign?: boolean }> = ({
   return (
     <FlexContainer>
       <SearchButton />
-      {redesign && <MyListsButton />}
+      {redesign && <SupportButton />}
       <UserMenu />
       {!pathname.startsWith(DASHBOARD_HOME) ? (
         <DashboardLink variant="tertiary" href={DASHBOARD_HOME}>

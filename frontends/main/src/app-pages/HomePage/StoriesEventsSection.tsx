@@ -8,7 +8,7 @@ import type { EventFeedItem, NewsFeedItem } from "api/v0"
 import { LocalDate } from "ol-utilities"
 import { NEWS_LISTING } from "@/common/urls"
 // The queries the home page route prefetches, so nothing is fetched again.
-import { EVENTS_PARAMS, NEWS_PARAMS } from "@/app-pages/HomePage/queryParams"
+import { EVENTS_PARAMS, NEWS_PARAMS } from "./queryParams"
 
 /** The design lists five events; the shared query fetches six. */
 const EVENT_COUNT = 5
