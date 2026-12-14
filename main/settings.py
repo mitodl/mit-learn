@@ -842,6 +842,21 @@ QDRANT_QUERY_EMBEDDING_CACHE_TTL = get_int(
 QDRANT_BASE_COLLECTION_NAME = get_string(
     name="QDRANT_COLLECTION_NAME", default="resource_embeddings"
 )
+# The collection content-file search reads, which can be another collection, or
+# an alias, on another cluster, so moving search to a collection the data platform
+# writes (and back) is configuration. Learn's own writes and deletes always go to
+# the base collection's content_files, which stays current for a rollback. Unset,
+# search reads that collection too.
+QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME = get_string(
+    name="QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME", default=""
+)
+QDRANT_CONTENT_FILES_SEARCH_HOST = get_string(
+    name="QDRANT_CONTENT_FILES_SEARCH_HOST", default=""
+)
+# Defaults to QDRANT_API_KEY
+QDRANT_CONTENT_FILES_SEARCH_API_KEY = get_string(
+    name="QDRANT_CONTENT_FILES_SEARCH_API_KEY", default=""
+)
 QDRANT_DENSE_MODEL = get_string(name="QDRANT_DENSE_MODEL", default=None)
 QDRANT_SPARSE_MODEL = get_string(
     name="QDRANT_SPARSE_MODEL_V2", default="sklearn/hashing_vectorizer_sparse_model"

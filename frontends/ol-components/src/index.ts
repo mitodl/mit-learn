@@ -38,8 +38,6 @@ export type {
   BannerBackgroundProps,
 } from "./components/Banner/Banner"
 
-export { ListCard } from "./components/Card/ListCard"
-
 export { default as Chip } from "@mui/material/Chip"
 export type { ChipProps } from "@mui/material/Chip"
 
@@ -130,7 +128,6 @@ export { default as FormGroup } from "@mui/material/FormGroup"
 export { default as Slider } from "@mui/material/Slider"
 
 export * from "./components/BannerPage/BannerPage"
-export * from "./components/BaseLearningResourceCard/BaseLearningResourceCard"
 export * from "./components/Breadcrumbs/Breadcrumbs"
 export * from "./components/Card/Card"
 export * from "./components/Card/ListCardCondensed"
@@ -143,7 +140,6 @@ export * from "./components/ChoiceBox/ChoiceBoxField"
 export * from "./components/Dialog/Dialog"
 export * from "./components/FormDialog/FormDialog"
 export * from "./components/HubspotForm"
-export * from "./components/LearningResourceCard/LearningResourceCard"
 export * from "./components/LearningResourceCard/LearningResourceListCardCondensed"
 export * from "./components/LoadingSpinner/LoadingSpinner"
 export * from "./components/Logo/Logo"

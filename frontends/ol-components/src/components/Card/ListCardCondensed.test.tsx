@@ -1,43 +1,31 @@
 import { screen } from "@testing-library/react"
 import user from "@testing-library/user-event"
-import { ListCard } from "./ListCard"
+import { ListCardCondensed } from "./ListCardCondensed"
 import React from "react"
-import invariant from "tiny-invariant"
 import { renderWithTheme } from "../../test-utils"
 
-describe("ListCard", () => {
-  test("has class MitListCard-root on root element", () => {
-    const { container } = renderWithTheme(
-      <ListCard className="Foo">
-        <ListCard.Content>Hello world</ListCard.Content>
-      </ListCard>,
-    )
-    const card = container.firstChild
-
-    expect(card).toHaveClass("MitListCard-root")
-    expect(card).toHaveClass("Foo")
-  })
-
+describe("ListCardCondensed", () => {
   test.each([
-    { forwardClicksToLink: true, finalHref: "#woof" },
-    { forwardClicksToLink: false, finalHref: "" },
+    { forwardClicksToLink: true, draggable: false, finalHref: "#woof" },
+    { forwardClicksToLink: false, draggable: false, finalHref: "" },
+    { forwardClicksToLink: true, draggable: true, finalHref: "" },
   ])(
-    "The whole card is clickable as a link",
-    async ({ forwardClicksToLink, finalHref }) => {
+    "The whole card is clickable as a link if forwardClicksToLink ($forwardClicksToLink) and not draggable ($draggable)",
+    async ({ forwardClicksToLink, draggable, finalHref }) => {
       const href = "#woof"
       renderWithTheme(
-        <ListCard forwardClicksToLink={forwardClicksToLink}>
-          <ListCard.Title href={href}>Title</ListCard.Title>
-          <ListCard.Info>Info</ListCard.Info>
-          <ListCard.Footer>Footer</ListCard.Footer>
-          <ListCard.Actions>Actions</ListCard.Actions>
-        </ListCard>,
+        <ListCardCondensed
+          forwardClicksToLink={forwardClicksToLink}
+          draggable={draggable}
+        >
+          <ListCardCondensed.Title href={href}>Title</ListCardCondensed.Title>
+          <ListCardCondensed.Info>Info</ListCardCondensed.Info>
+          <ListCardCondensed.Footer>Footer</ListCardCondensed.Footer>
+          <ListCardCondensed.Actions>Actions</ListCardCondensed.Actions>
+        </ListCardCondensed>,
       )
-      // outermost wrapper is not actually clickable
-      const card = document.querySelector(".MitListCard-root > *")
-      invariant(card instanceof HTMLDivElement) // Sanity: Chceck it's not an anchor
 
-      await user.click(card)
+      await user.click(screen.getByText("Info"))
       expect(window.location.hash).toBe(finalHref)
     },
   )
@@ -51,26 +39,22 @@ describe("ListCard", () => {
       const onClick = jest.fn()
       const href = "#meow"
       renderWithTheme(
-        <ListCard forwardClicksToLink={forwardClicksToLink}>
-          <ListCard.Content>
+        <ListCardCondensed forwardClicksToLink={forwardClicksToLink}>
+          <ListCardCondensed.Content>
             <div>Hello!</div>
             <button onClick={onClick}>Button</button>
             <a data-card-link="true" href={href}>
               Link
             </a>
-          </ListCard.Content>
-        </ListCard>,
+          </ListCardCondensed.Content>
+        </ListCardCondensed>,
       )
       const button = screen.getByRole("button", { name: "Button" })
       await user.click(button)
       expect(onClick).toHaveBeenCalled()
       expect(window.location.hash).toBe("")
 
-      // outermost wrapper is not actually clickable
-      const card = document.querySelector(".MitListCard-root > *")
-      invariant(card instanceof HTMLDivElement) // Sanity: Chceck it's not an anchor
-
-      await user.click(card)
+      await user.click(screen.getByText("Hello!"))
       expect(window.location.hash).toBe(finalHref)
     },
   )
@@ -79,10 +63,10 @@ describe("ListCard", () => {
     const btnOnClick = jest.fn()
     const divOnClick = jest.fn()
     renderWithTheme(
-      <ListCard forwardClicksToLink>
-        <ListCard.Title href="#one">Title</ListCard.Title>
-        <ListCard.Info>Info</ListCard.Info>
-        <ListCard.Footer>
+      <ListCardCondensed forwardClicksToLink>
+        <ListCardCondensed.Title href="#one">Title</ListCardCondensed.Title>
+        <ListCardCondensed.Info>Info</ListCardCondensed.Info>
+        <ListCardCondensed.Footer>
           <button onClick={btnOnClick}>Button</button>
           <a href="#two">Link Two</a>
           {/*
@@ -91,8 +75,8 @@ describe("ListCard", () => {
           <div data-card-action onClick={divOnClick}>
             Interactive Div
           </div>
-        </ListCard.Footer>
-      </ListCard>,
+        </ListCardCondensed.Footer>
+      </ListCardCondensed>,
     )
     const button = screen.getByRole("button", { name: "Button" })
     screen.getByRole("link", { name: "Title" })
@@ -110,26 +94,15 @@ describe("ListCard", () => {
 
   test("Card title has heading role and aria-level set for screen reader navigation", async () => {
     renderWithTheme(
-      <ListCard>
-        <ListCard.Title role="heading" aria-level={2}>
+      <ListCardCondensed>
+        <ListCardCondensed.Title role="heading" aria-level={2}>
           Title
-        </ListCard.Title>
-      </ListCard>,
+        </ListCardCondensed.Title>
+      </ListCardCondensed>,
     )
     const titleHeading = screen.getByRole("heading", {
       name: "Title",
     })
     expect(titleHeading.getAttribute("aria-level")).toBe("2")
-  })
-
-  test("renders subtitle when provided", () => {
-    renderWithTheme(
-      <ListCard>
-        <ListCard.Title>Title</ListCard.Title>
-        <ListCard.Subtitle>Subtitle</ListCard.Subtitle>
-      </ListCard>,
-    )
-
-    screen.getByText("Subtitle")
   })
 })

@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react"
 import NiceModal from "@ebay/nice-modal-react"
-import type { LearningResourceCardProps } from "ol-components"
+import type { LearningResourceListCardCondensedProps } from "ol-components"
 import { RiBookmarkFill, RiBookmarkLine, RiMenuAddLine } from "@remixicon/react"
 import { MenuCheckIcon } from "./MenuCheckIcon"
 import {
@@ -37,7 +37,7 @@ export const useResourceCard = (resource?: LearningResource | null) => {
     setAnchorEl(null)
   }, [])
 
-  const handleAddToLearningPathClick: LearningResourceCardProps["onAddToLearningPathClick"] =
+  const handleAddToLearningPathClick: LearningResourceListCardCondensedProps["onAddToLearningPathClick"] =
     useMemo(() => {
       if (user?.is_authenticated && user?.is_learning_path_editor) {
         return (event, resourceId: number) => {
@@ -47,7 +47,7 @@ export const useResourceCard = (resource?: LearningResource | null) => {
       return null
     }, [user])
 
-  const handleAddToUserListClick: LearningResourceCardProps["onAddToUserListClick"] =
+  const handleAddToUserListClick: LearningResourceListCardCondensedProps["onAddToUserListClick"] =
     useMemo(() => {
       if (!user) {
         return null
@@ -87,7 +87,7 @@ const subheadingMap: Record<HeadingElement, HeadingLevel> = {
 }
 
 type ResourceIdCallback = NonNullable<
-  LearningResourceCardProps["onAddToUserListClick"]
+  LearningResourceListCardCondensedProps["onAddToUserListClick"]
 >
 
 type CardWithActionsProps = {
