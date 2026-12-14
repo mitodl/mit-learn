@@ -351,9 +351,9 @@ def ensure_resource_content_vector(client):
     Add the content chunk multivector (MaxSim) to the resources collection, or
     re-apply its settings if they drifted.
 
-    It only rescores, so it has no HNSW graph and lives on disk. Its quantized
-    copy stays on disk too: a per-vector Disabled would just inherit the
-    collection's in-RAM quantization.
+    It only rescores, so it has no HNSW graph and lives on disk as turbo4. Its
+    quantized copy stays on disk too: a per-vector Disabled would just inherit
+    the collection's in-RAM quantization.
     """
     vector_name = resource_content_vector_name()
     dim = resource_content_vector_dim()
@@ -369,6 +369,14 @@ def ensure_resource_content_vector(client):
                 dim,
             )
             return
+        if existing.datatype != _CONTENT_VECTOR_DATATYPE:
+            logger.warning(
+                "Content vector %s is stored as %s, not %s; delete it with "
+                "delete_vector_name to have it recreated",
+                vector_name,
+                existing.datatype,
+                _CONTENT_VECTOR_DATATYPE,
+            )
         if _content_vector_params_applied(existing):
             return
     else:
@@ -384,6 +392,9 @@ def ensure_resource_content_vector(client):
         },
     )
 
+
+# 4 bits per dimension; set at creation only (VectorParamsDiff has no datatype).
+_CONTENT_VECTOR_DATATYPE = models.VectorStorageDatatype.TURBO4
 
 _CONTENT_VECTOR_QUANTIZATION = models.BinaryQuantization(
     binary=models.BinaryQuantizationConfig(always_ram=False)
@@ -446,7 +457,7 @@ def _create_resource_content_vector(client, vector_name, dim):
                 multivector_config=models.MultiVectorConfig(
                     comparator=models.MultiVectorComparator.MAX_SIM
                 ),
-                datatype=models.VectorStorageDatatype.FLOAT16,
+                datatype=_CONTENT_VECTOR_DATATYPE,
             )
         ),
     )

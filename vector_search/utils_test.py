@@ -1818,6 +1818,7 @@ def test_ensure_resource_content_vector_creates_it(mocker):
     config = create_kwargs["vector_name_config"].dense
     assert config.size == vs_utils.resource_content_vector_dim()
     assert config.multivector_config.comparator == models.MultiVectorComparator.MAX_SIM
+    assert config.datatype == models.VectorStorageDatatype.TURBO4
     diff = client.update_collection.call_args.kwargs["vectors_config"][vector_name]
     assert diff.hnsw_config.m == 0
     assert diff.on_disk is True
@@ -1829,9 +1830,17 @@ _ON_DISK_BINARY = models.BinaryQuantization(
 )
 
 
-def _content_vector_params(mocker, *, m=0, on_disk=True, quantization=_ON_DISK_BINARY):
+def _content_vector_params(
+    mocker,
+    *,
+    m=0,
+    on_disk=True,
+    quantization=_ON_DISK_BINARY,
+    datatype=models.Datatype.TURBO4,
+):
     return mocker.Mock(
         size=vs_utils.resource_content_vector_dim(),
+        datatype=datatype,
         hnsw_config=models.HnswConfigDiff(m=m),
         on_disk=on_disk,
         quantization_config=quantization,
@@ -1849,6 +1858,25 @@ def test_ensure_resource_content_vector_keeps_existing(mocker):
 
     client.create_vector_name.assert_not_called()
     client.update_collection.assert_not_called()
+
+
+def test_ensure_resource_content_vector_warns_on_datatype(mocker):
+    """A content vector stored in another datatype is kept, with a warning"""
+    mock_log = mocker.patch("vector_search.utils.logger")
+    client = _collection_with_vectors(
+        mocker,
+        {
+            vs_utils.resource_content_vector_name(): _content_vector_params(
+                mocker, datatype=models.Datatype.FLOAT16
+            )
+        },
+    )
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    client.update_collection.assert_not_called()
+    assert "delete_vector_name" in mock_log.warning.call_args.args[0]
 
 
 @pytest.mark.parametrize(
