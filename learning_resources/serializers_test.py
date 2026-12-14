@@ -1163,6 +1163,40 @@ def test_instructors_display():
     )
 
 
+@pytest.mark.parametrize(
+    ("run_languages", "expected"),
+    [
+        ([None, []], None),
+        ([["el"]], ["el"]),
+        ([["el"], ["zh_HANS"]], ["el", "zh_HANS"]),
+        ([None, ["el"]], ["el", "en"]),
+        ([[], ["el"]], ["el", "en"]),
+        ([["en"], ["el"]], ["el", "en"]),
+    ],
+)
+def test_languages_display(run_languages, expected):
+    """
+    Run languages are combined, and once any run has languages, a run
+    without any counts as English
+    """
+    resource = LearningResourceFactory.create()
+    resource.runs.all().delete()
+    for languages in run_languages:
+        LearningResourceRunFactory.create(
+            learning_resource=resource,
+            published=True,
+            is_variant=False,
+            languages=languages,
+        )
+    resource = LearningResource.objects.get(id=resource.id)
+    serialized_resource = serializers.LearningResourceSerializer(resource).data
+    metadata_serializer = serializers.LearningResourceMetadataDisplaySerializer(
+        serialized_resource
+    )
+
+    assert metadata_serializer.data["languages"] == expected
+
+
 def test_metadata_display_serializer_all_runs_are_identical():
     learning_resource = _create_identical_runs_resource()
     identical_runs_resource = serializers.LearningResourceSerializer(

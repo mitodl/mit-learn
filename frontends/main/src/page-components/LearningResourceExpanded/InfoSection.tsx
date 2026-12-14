@@ -474,16 +474,17 @@ const INFO_ITEMS: InfoItemConfig = [
     label: "Languages:",
     Icon: RiTranslate2,
     selector: (resource: LearningResource) => {
-      const runLanguages: string[] = []
-      resource.runs?.forEach((run) => {
-        run.languages?.forEach((language) => {
-          runLanguages.push(language)
-        })
-      })
-      const uniqueLanguages = Array.from(new Set(runLanguages))
-      if (uniqueLanguages.length === 0) {
+      const runs = resource.runs ?? []
+      const runLanguages = runs.flatMap((run) => run.languages ?? [])
+      if (runLanguages.length === 0) {
         return null
       }
+      // A run's languages are left blank when it is in English, so once any
+      // run has languages, a run without any counts as English
+      if (runs.some((run) => !run.languages?.length)) {
+        runLanguages.unshift("en")
+      }
+      const uniqueLanguages = Array.from(new Set(runLanguages))
       const totalLanguages = uniqueLanguages.length
       return uniqueLanguages.map((language, index) => {
         return (

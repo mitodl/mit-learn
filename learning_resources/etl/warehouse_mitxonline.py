@@ -38,6 +38,7 @@ from learning_resources.etl.mitxonline import (
     OFFERED_BY,
     _learn_product_url_for_mitx_course,
     _learn_product_url_for_mitx_program,
+    _transform_languages,
     parse_certificate_type,
     parse_departments,
     parse_full_description,
@@ -179,6 +180,7 @@ def transform_run(row: dict, course_row: dict) -> dict:
         "published": bool(row["published"]),
         "b2b_only": bool(row["b2b_only"]),
         "is_variant": bool(row["is_variant"]),
+        "languages": _transform_languages(row.get("language")),
         # The API lists a run without a page, so the API ETL gives it no
         # description or image of its own
         "description": "",

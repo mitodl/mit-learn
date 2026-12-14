@@ -3,7 +3,7 @@
 import json
 
 # pylint: disable=redefined-outer-name
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -54,9 +54,18 @@ from learning_resources.etl.utils import (
     parse_string_to_int,
     strip_enrollment_modes,
 )
+from learning_resources.factories import (
+    LearningResourceFactory,
+    LearningResourceRunFactory,
+)
+from learning_resources.models import LearningResource
+from learning_resources.serializers import (
+    LearningResourceMetadataDisplaySerializer,
+    LearningResourceSerializer,
+)
 from learning_resources.test_utils import set_up_topics
 from main.test_utils import any_instance_of
-from main.utils import clean_data
+from main.utils import clean_data, now_in_utc
 
 pytestmark = pytest.mark.django_db
 
@@ -1505,6 +1514,97 @@ def test_transform_run_with_non_default_variant_is_unpublished(mocker):
     assert result["b2b_only"] is False
     assert result["is_variant"] is True
     assert result["published"] is False
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("en", None),
+        ("el", ["el"]),
+        ("zh_HANS", ["zh_HANS"]),
+    ],
+)
+def test_transform_run_languages(language, expected):
+    """A run's languages are its MITx Online language, left blank for English"""
+    course = {
+        "page": {"page_url": "/courses/test/", "live": True, "instructors": []},
+    }
+    run = {
+        "title": "Run",
+        "courseware_id": "course-v1:MITxT+TEST+1T2026",
+        "start_date": "2024-01-01T00:00:00Z",
+        "end_date": None,
+        "enrollment_start": None,
+        "enrollment_end": None,
+        "enrollment_modes": [],
+        "page": {},
+    }
+    if language is not None:
+        run["language"] = language
+
+    assert _transform_run(run, course)["languages"] == expected
+
+
+def test_course_with_english_and_greek_runs_lists_both_languages():
+    """
+    A course with a published English run and a published Greek run lists
+    both languages, and its best run is the English one
+    """
+    now = now_in_utc()
+    course = {
+        "readable_id": "course-v1:MITxT+TEST",
+        "page": {"page_url": "/courses/test/", "live": True, "instructors": []},
+    }
+    resource = LearningResourceFactory.create(
+        resource_type=LearningResourceType.course.name
+    )
+    resource.runs.all().delete()
+
+    runs = {}
+    # The Greek run starts first, so it would be the best run on dates alone
+    for language, starts_in_days in [("el", 1), ("en", 10)]:
+        run_data = _transform_run(
+            {
+                "title": f"Run in {language}",
+                "courseware_id": f"course-v1:MITxT+TEST+1T2027_{language}",
+                "start_date": (now + timedelta(days=starts_in_days)).isoformat(),
+                "end_date": (now + timedelta(days=starts_in_days + 90)).isoformat(),
+                "enrollment_start": (now - timedelta(days=1)).isoformat(),
+                "enrollment_end": (now + timedelta(days=30)).isoformat(),
+                "is_enrollable": True,
+                "enrollment_modes": [],
+                "language": language,
+                "page": {},
+            },
+            course,
+        )
+        assert run_data["published"] is True
+        runs[language] = LearningResourceRunFactory.create(
+            learning_resource=resource,
+            **{
+                field: run_data[field]
+                for field in (
+                    "run_id",
+                    "published",
+                    "is_variant",
+                    "languages",
+                    "start_date",
+                    "end_date",
+                    "enrollment_start",
+                    "enrollment_end",
+                )
+            },
+        )
+
+    resource = LearningResource.objects.get(id=resource.id)
+    metadata = LearningResourceMetadataDisplaySerializer(
+        LearningResourceSerializer(resource).data
+    ).data
+
+    assert metadata["languages"] == ["el", "en"]
+    assert resource.best_run == runs["en"]
 
 
 @pytest.mark.parametrize(
