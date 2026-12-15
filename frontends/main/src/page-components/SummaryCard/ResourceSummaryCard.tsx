@@ -1,8 +1,7 @@
 import React from "react"
-import { RiBookmarkFill, RiBookmarkLine, RiMenuAddLine } from "@remixicon/react"
 import type { LearningResource } from "api"
 import { useResourceCard } from "../ResourceCard/ResourceCard"
-import { MenuCheckIcon } from "../ResourceCard/MenuCheckIcon"
+import { resourceCardActions } from "../ResourceCard/resourceCardActions"
 import { resourceDrawerPushUrl } from "../LearningResourceDrawer/resourceDrawerPushUrl"
 import { SignupPopover } from "../SignupPopover/SignupPopover"
 import { SummaryCard, SummaryCardSkeleton } from "./SummaryCard"
@@ -56,37 +55,13 @@ const ResourceSummaryCard: React.FC<ResourceSummaryCardProps> = ({
   }
   if (!resource) return null
 
-  const actions: CardAction[] = []
-  if (handleAddToLearningPathClick) {
-    actions.push({
-      label: inLearningPath
-        ? `In a learning path: ${resource.title}`
-        : `Add to learning path: ${resource.title}`,
-      icon: inLearningPath ? (
-        <MenuCheckIcon aria-hidden />
-      ) : (
-        <RiMenuAddLine aria-hidden />
-      ),
-      pressed: !!inLearningPath,
-      popup: "dialog",
-      onClick: (event) => handleAddToLearningPathClick(event, resource.id),
-    })
-  }
-  if (handleAddToUserListClick) {
-    actions.push({
-      label: inUserList
-        ? `Bookmarked: ${resource.title}`
-        : `Bookmark: ${resource.title}`,
-      icon: inUserList ? (
-        <RiBookmarkFill aria-hidden />
-      ) : (
-        <RiBookmarkLine aria-hidden />
-      ),
-      pressed: !!inUserList,
-      popup: "dialog",
-      onClick: (event) => handleAddToUserListClick(event, resource.id),
-    })
-  }
+  const actions: CardAction[] = resourceCardActions({
+    resource,
+    inLearningPath,
+    inUserList,
+    onAddToLearningPathClick: handleAddToLearningPathClick,
+    onAddToUserListClick: handleAddToUserListClick,
+  })
 
   const content = learningResourceContent(resource)
   return (

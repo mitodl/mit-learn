@@ -44,12 +44,17 @@ type Price = {
   emphasis?: "subtle" | "strong"
 }
 
+/**
+ * A button on the card. Its label says its state ("Bookmark" or
+ * "Bookmarked"), not `aria-pressed`: pressing it opens a dialog rather than
+ * flipping that state.
+ */
 type CardAction = {
   /** The button's accessible name. */
   label: string
   icon: React.ReactNode
-  /** The action is in effect, e.g. the item is already saved. */
-  pressed?: boolean
+  /** The action is in effect, e.g. the item is saved. Colours the icon. */
+  filled?: boolean
   /** The button opens a dialog or menu. */
   popup?: "dialog" | "menu"
   onClick: React.MouseEventHandler<HTMLButtonElement>
@@ -171,43 +176,57 @@ const SPACING: Record<
   sm: { gutter: 16, block: 16, sectionGap: 8, columnGap: 16 },
 }
 
-/** Lines a title may take before it is cut off. */
-const TITLE_LINES: Record<"vertical" | "horizontal", Record<Size, number>> = {
-  vertical: { lg: 2, md: 1, sm: 2 },
-  horizontal: { lg: 2, md: 2, sm: 2 },
-}
+/** Lines a title may take before it is cut off, in every layout. */
+const TITLE_LINES = 2
 
 /** Where the price goes, or "none" when there is no price. */
 type PricePlacement = PriceStyle | "none"
-type GridKey = `${"vertical" | "horizontal"}-${PricePlacement}`
 
 /**
- * The text's grid. A row card's panel takes a column of its own on the right;
- * elsewhere the price sits below the details. Without a price, the actions
- * sit beside the details.
+ * The text's grid: a column for the text, one for the actions, and on a row
+ * card with a panel, one for the panel. A row card's panel runs down the
+ * right; elsewhere the price sits below the details, and without a price the
+ * actions sit beside the details. A card with no actions has no actions
+ * column, so no gap is spent on it.
  */
-const BODY_AREAS: Record<GridKey, string> = {
-  "vertical-inline": '"head head" "details details" "price actions"',
-  "vertical-panel": '"head head" "details actions" "price price"',
-  "vertical-none": '"head head" "details actions"',
-  "horizontal-inline": '"head head" "details details" "price actions"',
-  "horizontal-panel": '"head . price" "details actions price"',
-  "horizontal-none": '"head head" "details actions"',
-}
-
 const bodyGrid = (
   orientation: "vertical" | "horizontal",
   price: PricePlacement,
+  hasActions: boolean,
 ) => {
   const panelBeside = orientation === "horizontal" && price === "panel"
+  let columns = ["minmax(0, 1fr)", "auto"]
+  let rows: string[][]
+  if (panelBeside) {
+    columns.push(`${PANEL_WIDTH}px`)
+    rows = [
+      ["head", ".", "price"],
+      ["details", "actions", "price"],
+    ]
+  } else {
+    rows = [
+      ["head", "head"],
+      ["details", price === "inline" ? "details" : "actions"],
+    ]
+    if (price === "inline") rows.push(["price", "actions"])
+    if (price === "panel") rows.push(["price", "price"])
+  }
+  if (!hasActions) {
+    columns = columns.filter((_, i) => i !== 1)
+    rows = rows.map((row) => row.filter((_, i) => i !== 1))
+  }
   return {
-    gridTemplateAreas: BODY_AREAS[`${orientation}-${price}`],
-    gridTemplateColumns: panelBeside
-      ? `minmax(0, 1fr) auto ${PANEL_WIDTH}px`
-      : "minmax(0, 1fr) auto",
-    // The last row takes the slack, so a row card's details and price sit at
-    // its bottom, level with each other.
-    gridTemplateRows: panelBeside ? "auto 1fr" : undefined,
+    gridTemplateAreas: rows.map((row) => `"${row.join(" ")}"`).join(" "),
+    gridTemplateColumns: columns.join(" "),
+    gridTemplateRows: panelBeside
+      ? // The last row takes the slack, so a row card's details sit at its
+        // bottom, level with the bottom of its picture.
+        "auto 1fr"
+      : orientation === "vertical"
+        ? // The heading takes the slack, so in a row of stretched cards the
+          // details and prices line up whether a title takes one line or two.
+          "1fr"
+        : "auto",
     padding:
       orientation === "vertical" ? "var(--card-block) var(--card-gutter)" : 0,
   }
@@ -410,26 +429,30 @@ const PlaceholderValue = styled.span(({ theme }) => ({
   ...theme.typography.subtitle2,
 }))
 
+const BODY_PROPS = new Set(["size", "orientation", "price", "hasActions"])
+
 const Body = styled("div", {
-  shouldForwardProp: (prop) =>
-    prop !== "size" && prop !== "orientation" && prop !== "price",
-})<{ size: Size; orientation: Orientation; price: PricePlacement }>(
-  ({ size, orientation, price }) => [
-    {
-      display: "grid",
-      alignContent: "start",
-      rowGap: `${SPACING[size].sectionGap}px`,
-      columnGap: "16px",
-      minWidth: 0,
-    },
-    orientation === "horizontal" && bodyGrid("horizontal", price),
-    orientation !== "horizontal" && bodyGrid("vertical", price),
-    // A row card's sections are further apart than a vertical card's.
-    orientation === "auto" && {
-      [WIDE]: { ...bodyGrid("horizontal", price), rowGap: "16px" },
-    },
-  ],
-)
+  shouldForwardProp: (prop) => !BODY_PROPS.has(prop),
+})<{
+  size: Size
+  orientation: Orientation
+  price: PricePlacement
+  hasActions: boolean
+}>(({ size, orientation, price, hasActions }) => [
+  {
+    display: "grid",
+    alignContent: "start",
+    rowGap: `${SPACING[size].sectionGap}px`,
+    columnGap: "16px",
+    minWidth: 0,
+  },
+  orientation === "horizontal" && bodyGrid("horizontal", price, hasActions),
+  orientation !== "horizontal" && bodyGrid("vertical", price, hasActions),
+  // A row card's sections are further apart than a vertical card's.
+  orientation === "auto" && {
+    [WIDE]: { ...bodyGrid("horizontal", price, hasActions), rowGap: "16px" },
+  },
+])
 
 const Head = styled.div({
   gridArea: "head",
@@ -476,18 +499,15 @@ const Heading = styled(HeadingTag, {
  * clip the link's focus ring. Its `::after` stretches over the card, so the
  * whole card is the link's target.
  */
-const TitleLink = styled(LinkAdapter, {
-  shouldForwardProp: (prop) => prop !== "lines" && prop !== "wideLines",
-})<{ lines: number; wideLines?: number }>(({ lines, wideLines }) => ({
+const TitleLink = styled(LinkAdapter)({
   color: "inherit",
   textDecoration: "none",
   display: "-webkit-box",
   WebkitBoxOrient: "vertical",
-  WebkitLineClamp: lines,
+  WebkitLineClamp: TITLE_LINES,
   overflow: "hidden",
   "&::after": { content: '""', position: "absolute", inset: 0 },
-  ...(wideLines && { [WIDE]: { WebkitLineClamp: wideLines } }),
-}))
+})
 
 const SUBTITLE_TYPE = {
   lg: "body1Loose",
@@ -534,6 +554,7 @@ const Details = styled("dl", {
 const PriceLine = styled.div({
   gridArea: "price",
   alignSelf: "center",
+  minWidth: 0,
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
@@ -573,7 +594,11 @@ const BadgeChip = styled("span", {
     alignItems: "center",
     gap: "4px",
     padding: "3px 8px",
-    whiteSpace: "nowrap",
+    // A long badge, such as a credential with a price range, wraps rather
+    // than running past the card's edge.
+    boxSizing: "border-box",
+    maxWidth: "100%",
+    overflowWrap: "anywhere",
     border: `1px solid ${look.border}`,
     borderRadius: "4px",
     backgroundColor: look.bg,
@@ -646,8 +671,8 @@ const Actions = styled.div({
 })
 
 const ActionButton = styled("button", {
-  shouldForwardProp: (prop) => prop !== "pressed",
-})<{ pressed?: boolean }>(({ theme, pressed }) => ({
+  shouldForwardProp: (prop) => prop !== "filled",
+})<{ filled?: boolean }>(({ theme, filled }) => ({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -658,7 +683,7 @@ const ActionButton = styled("button", {
   borderRadius: "50%",
   backgroundColor: "transparent",
   cursor: "pointer",
-  color: pressed ? "var(--card-hover)" : "var(--card-ink)",
+  color: filled ? "var(--card-hover)" : "var(--card-ink)",
   svg: { width: "18px", height: "18px" },
   "&:hover": { color: "var(--card-hover)" },
   "&:focus-visible": {
@@ -666,6 +691,19 @@ const ActionButton = styled("button", {
     outlineOffset: "1px",
   },
 }))
+
+/**
+ * The picture's width, for choosing which image to download. A row's picture
+ * has a fixed width. An adaptive card's picture is never wider than 600px:
+ * from that container width it becomes a 220px column, and below it the whole
+ * card is narrower. `sizes` can't see the container, so on a wide screen a
+ * narrow adaptive card may still download the 600px image.
+ */
+const IMAGE_SIZES: Record<Orientation, (size: Size) => string> = {
+  horizontal: (size) => `${ROW_VISUAL_WIDTH[size]}px`,
+  auto: () => "(max-width: 600px) 100vw, 600px",
+  vertical: () => "(max-width: 680px) 100vw, 680px",
+}
 
 const VisualContent: React.FC<{
   visual: Visual
@@ -717,11 +755,7 @@ const VisualContent: React.FC<{
             alt=""
             width={680}
             height={412}
-            sizes={
-              orientation === "horizontal"
-                ? `${ROW_VISUAL_WIDTH[size]}px`
-                : "(max-width: 680px) 100vw, 680px"
-            }
+            sizes={IMAGE_SIZES[orientation](size)}
           />
           {visual.playable && (
             <PlayButton size={size} aria-hidden>
@@ -781,8 +815,6 @@ const SummaryCard: React.FC<SummaryCardProps> = ({
     .join(" ")
 
   const badges = price?.badges ?? []
-  const lines =
-    TITLE_LINES[orientation === "horizontal" ? "horizontal" : "vertical"][size]
   const card = (
     <Root
       className={classnames(ROOT_CLASS, orientation !== "auto" && className)}
@@ -802,7 +834,12 @@ const SummaryCard: React.FC<SummaryCardProps> = ({
           />
         </VisualFrame>
       )}
-      <Body size={size} orientation={orientation} price={pricePlacement}>
+      <Body
+        size={size}
+        orientation={orientation}
+        price={pricePlacement}
+        hasActions={actions.length > 0}
+      >
         <Head>
           {eyebrow && (
             <Eyebrow id={eyebrowId} size={size}>
@@ -815,12 +852,6 @@ const SummaryCard: React.FC<SummaryCardProps> = ({
               pushUrl={pushUrl}
               onClick={onLinkClick}
               aria-describedby={describedBy || undefined}
-              lines={lines}
-              wideLines={
-                orientation === "auto"
-                  ? TITLE_LINES.horizontal[size]
-                  : undefined
-              }
             >
               {title}
             </TitleLink>
@@ -885,9 +916,8 @@ const SummaryCard: React.FC<SummaryCardProps> = ({
                 key={index}
                 type="button"
                 aria-label={action.label}
-                aria-pressed={action.pressed}
                 aria-haspopup={action.popup}
-                pressed={action.pressed}
+                filled={action.filled}
                 onClick={action.onClick}
               >
                 {action.icon}
@@ -925,7 +955,12 @@ const SummaryCardSkeleton: React.FC<
       <VisualFrame size={size} orientation={orientation}>
         <Skeleton variant="rectangular" width="100%" height="100%" />
       </VisualFrame>
-      <Body size={size} orientation={orientation} price="none">
+      <Body
+        size={size}
+        orientation={orientation}
+        price="none"
+        hasActions={false}
+      >
         <Head>
           <Skeleton variant="text" width="30%" />
           <Skeleton variant="text" width="80%" />

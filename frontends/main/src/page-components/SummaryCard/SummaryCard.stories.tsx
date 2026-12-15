@@ -1,5 +1,5 @@
 import React from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { RiAwardLine, RiBookmarkFill, RiBookmarkLine } from "@remixicon/react"
 import { styled } from "ol-components"
 import { DEFAULT_RESOURCE_IMG } from "ol-utilities"
@@ -16,7 +16,7 @@ import type {
 const bookmark = (title: string, saved = false): CardAction => ({
   label: saved ? `Bookmarked: ${title}` : `Bookmark: ${title}`,
   icon: saved ? <RiBookmarkFill aria-hidden /> : <RiBookmarkLine aria-hidden />,
-  pressed: saved,
+  filled: saved,
   popup: "dialog",
   onClick: () => {},
 })
@@ -301,6 +301,95 @@ export const AdaptiveWidths: Story = {
           <SummaryCard {...full(PAID)} layout="row-adaptive" headingLevel={3} />
         </section>
       ))}
+    </Gallery>
+  ),
+}
+
+/** Three cards in a row, stretched to the tallest, as a carousel lays them out. */
+const Row = styled.div({
+  display: "grid",
+  gridTemplateColumns: "repeat(3, 300px)",
+  gap: "24px",
+  "> *": { height: "100%" },
+})
+
+const LONG_TITLE =
+  "Data, Economics, and Design of Policy: Foundations of Development Economics"
+
+const MICROMASTERS: Price = {
+  amount: "$1,250 – $3,500",
+  badges: [
+    {
+      text: "MicroMasters Credential: $1,250 – $3,500",
+      icon: <RiAwardLine aria-hidden />,
+      strong: true,
+    },
+  ],
+  emphasis: "strong",
+}
+
+/**
+ * Content that strains the layout: titles of one and two lines side by side,
+ * cards with no actions, and a credential with a price range.
+ */
+export const LongContent: Story = {
+  render: () => (
+    <Gallery>
+      <section>
+        <h2>One- and two-line titles in a row</h2>
+        <p>The details and prices line up across the row.</p>
+        <Row>
+          <SummaryCard
+            {...full()}
+            title="Ethics"
+            layout="medium"
+            headingLevel={3}
+          />
+          <SummaryCard
+            {...full(PAID)}
+            title={LONG_TITLE}
+            layout="medium"
+            headingLevel={3}
+          />
+          <SummaryCard
+            {...full()}
+            title="Supply Chain Analytics"
+            layout="medium"
+            headingLevel={3}
+          />
+        </Row>
+      </section>
+      <section>
+        <h2>No actions</h2>
+        <p>
+          Without actions, the text and price take the card&rsquo;s full width.
+        </p>
+        <Pair>
+          {(["medium", "row-adaptive", "row-compact"] as const).map(
+            (layout) => (
+              <SummaryCard
+                key={layout}
+                {...full(PAID)}
+                title={LONG_TITLE}
+                actions={undefined}
+                layout={layout}
+                headingLevel={3}
+              />
+            ),
+          )}
+        </Pair>
+      </section>
+      <section style={{ width: 340 }}>
+        <h2>A credential with a price range, at 340px</h2>
+        <p>The badge wraps inside the card.</p>
+        <SummaryCard
+          {...full(MICROMASTERS)}
+          title={LONG_TITLE}
+          details={undefined}
+          layout="row-compact"
+          headingLevel={3}
+        />
+      </section>
     </Gallery>
   ),
 }

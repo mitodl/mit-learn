@@ -26,7 +26,7 @@ const fullProps = (overrides: Partial<SummaryCardProps> = {}) => {
       {
         label: "Bookmark: Supply Chain Analytics",
         icon: <RiBookmarkLine aria-hidden />,
-        pressed: false,
+        filled: false,
         popup: "dialog",
         onClick: onSave,
       },
@@ -121,25 +121,28 @@ describe("SummaryCard", () => {
     },
   )
 
-  test("actions are buttons that report their state and don't follow the link", async () => {
-    const { props, onSave } = fullProps({
-      actions: [
-        {
-          ...fullProps().props.actions![0],
-          label: "Bookmarked: Supply Chain Analytics",
-          pressed: true,
-        },
-      ],
-    })
-    props.actions![0].onClick = onSave
+  test("actions say their state in their label and don't follow the link", async () => {
+    const onLinkClick = jest.fn((event: React.MouseEvent) =>
+      event.preventDefault(),
+    )
+    const { props, onSave } = fullProps({ onLinkClick })
+    props.actions = [
+      {
+        ...props.actions![0],
+        label: "Bookmarked: Supply Chain Analytics",
+        filled: true,
+      },
+    ]
     renderWithProviders(<SummaryCard {...props} />)
     const button = screen.getByRole("button", {
       name: "Bookmarked: Supply Chain Analytics",
     })
-    expect(button).toHaveAttribute("aria-pressed", "true")
+    // The button opens a dialog rather than toggling, so no aria-pressed.
+    expect(button).not.toHaveAttribute("aria-pressed")
     expect(button).toHaveAttribute("aria-haspopup", "dialog")
     await user.click(button)
     expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onLinkClick).not.toHaveBeenCalled()
   })
 
   test.each([1, 2, 4] as const)("renders an h%i title", (headingLevel) => {
