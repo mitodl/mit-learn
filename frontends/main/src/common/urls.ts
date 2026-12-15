@@ -91,6 +91,8 @@ const MITOL_API_BASE_URL = env("NEXT_PUBLIC_MITOL_API_BASE_URL")
 export const DASHBOARD_VIEW = "/dashboard/[tab]"
 const dashboardView = (tab: string) => generatePath(DASHBOARD_VIEW, { tab })
 
+export const CART_VIEW = "/cart"
+
 export const DASHBOARD_HOME = "/dashboard"
 export const DASHBOARD_MY_LEARNING_ID = "my-learning"
 export const DASHBOARD_MY_LEARNING = `${DASHBOARD_HOME}#${DASHBOARD_MY_LEARNING_ID}`
