@@ -13,7 +13,7 @@ import { notFound } from "next/navigation"
 import { bootstrapApiClients } from "@/bootstrap/api"
 import { getCacheSMaxageSeconds } from "@/common/config"
 import { showErrorToast } from "@/page-components/Toaster/toastStore"
-import { rejectedComplianceFields } from "@/page-components/EnrollmentDialogs/complianceFields"
+import { rejectedComplianceFields } from "@/page-components/ComplianceForm/complianceFields"
 // Type-only: augments `mutation.meta` (see api/src/mutations/mutationMeta.ts).
 import "api/mutation-meta"
 import type { MutationErrorMeta } from "api/mutation-meta"

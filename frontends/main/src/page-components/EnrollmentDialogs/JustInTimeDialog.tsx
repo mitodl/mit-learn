@@ -23,31 +23,31 @@ import {
 import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
 import {
   FIELD_SPECS,
-  JIT_FIELDS,
-  initialJitValues,
+  COMPLIANCE_FIELDS,
+  initialComplianceValues,
   isFieldRequired,
-  jitPatchPayload,
-  jitSchema,
+  compliancePatchPayload,
+  complianceSchema,
   postalCodeLabel,
   requiresSubdivision,
   subdivisionOptions,
   yearOfBirthOptions,
-} from "./complianceFields"
-import type { JitField } from "./complianceFields"
+} from "@/page-components/ComplianceForm/complianceFields"
+import type { ComplianceField } from "@/page-components/ComplianceForm/complianceFields"
 
 type JustInTimeDialogProps = {
-  rejectedFields?: JitField[]
+  rejectedFields?: ComplianceField[]
   /**
    * Retries the rejected action once the profile is saved, resolving with any
    * fields that are still rejected - the dialog stays open on those, and
    * closes once none are left. Must not reject: report a failed attempt as
    * fields to fix, or as none (closing the dialog) when nothing here can help.
    */
-  retry?: () => Promise<JitField[]>
+  retry?: () => Promise<ComplianceField[]>
 }
 
 /** Stable default, so the effect syncing `rejected` only runs on a real change. */
-const NO_REJECTED_FIELDS: JitField[] = []
+const NO_REJECTED_FIELDS: ComplianceField[] = []
 
 const SelectPlaceholder = styled("span")(({ theme }) => ({
   color: theme.custom.colors.silverGrayDark,
@@ -130,12 +130,12 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
     enableReinitialize: true,
     validateOnChange: false,
     validateOnBlur: false,
-    initialValues: initialJitValues(user.data),
-    validationSchema: jitSchema,
+    initialValues: initialComplianceValues(user.data),
+    validationSchema: complianceSchema,
     onSubmit: async (values) => {
       try {
         await updateUser.mutateAsync({
-          PatchedUserRequest: jitPatchPayload(
+          PatchedUserRequest: compliancePatchPayload(
             values,
             user.data?.user_profile?.year_of_birth,
             { keepPostalCode: rejected.includes("postal_code") },
@@ -158,7 +158,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
         }
         if (status && status < 500) {
           // Capture 4xx here, which this codebase otherwise leaves unreported.
-          // `jitSchema` validated this payload before it went out, and the
+          // `complianceSchema` validated this payload before it went out, and the
           // compliance gate fetched users/me moments earlier, so a rejection
           // means something upstream disagrees with us — not a learner typo.
           Sentry.captureMessage("JIT compliance dialog: save rejected", {
@@ -184,9 +184,9 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
     },
   })
 
-  const focusField = React.useCallback((field: JitField) => {
+  const focusField = React.useCallback((field: ComplianceField) => {
     const wrapper = fieldsRef.current?.querySelector(
-      `[data-jit-field="${field}"]`,
+      `[data-compliance-field="${field}"]`,
     )
     wrapper?.querySelector<HTMLElement>(FOCUSABLE_CONTROL)?.focus()
     // Bring the whole field into view, error text included - focusing only
@@ -200,7 +200,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
   const focusedSubmitCount = React.useRef(0)
   React.useEffect(() => {
     if (submitCount === focusedSubmitCount.current) return
-    const firstInvalid = JIT_FIELDS.find((field) => errors[field])
+    const firstInvalid = COMPLIANCE_FIELDS.find((field) => errors[field])
     if (!firstInvalid) return
     focusedSubmitCount.current = submitCount
     focusField(firstInvalid)
@@ -220,7 +220,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
   const showSubdivision = requiresSubdivision(formik.values.country)
   // The postal code is sent for every country, so one CyberSource rejected
   // must be shown even where it isn't normally collected.
-  const visibleFields = JIT_FIELDS.filter(
+  const visibleFields = COMPLIANCE_FIELDS.filter(
     (field) =>
       (field !== "state" && field !== "postal_code") ||
       showSubdivision ||
@@ -271,7 +271,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
     }
   }
 
-  const renderField = (field: JitField) => {
+  const renderField = (field: ComplianceField) => {
     const spec = FIELD_SPECS[field]
 
     const name = field
@@ -397,7 +397,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
       <Stack direction="column" gap="24px" ref={fieldsRef}>
         <Typography variant="body1">{intro}</Typography>
         {visibleFields.map((field) => (
-          <div key={field} data-jit-field={field}>
+          <div key={field} data-compliance-field={field}>
             {renderField(field)}
           </div>
         ))}

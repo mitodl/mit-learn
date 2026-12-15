@@ -11,11 +11,11 @@ import { checkEnrollmentEligibility } from "api/mitxonline-hooks/enrollment"
 import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
 import { JustInTimeDialog } from "@/page-components/EnrollmentDialogs/JustInTimeDialog"
 import {
-  editableJitFields,
+  editableComplianceFields,
   needsComplianceInfo,
   rejectedComplianceFields,
-} from "@/page-components/EnrollmentDialogs/complianceFields"
-import type { JitField } from "@/page-components/EnrollmentDialogs/complianceFields"
+} from "@/page-components/ComplianceForm/complianceFields"
+import type { ComplianceField } from "@/page-components/ComplianceForm/complianceFields"
 
 /**
  * Holds the single in-flight gated action for the whole tree: the compliance
@@ -182,7 +182,7 @@ const useComplianceGate = () => {
         onMutateResult?: TContext
         context: MutationFunctionContext
       } = { error: null, context: { client: queryClient, meta: undefined } }
-      const attempt = async (): Promise<JitField[]> => {
+      const attempt = async (): Promise<ComplianceField[]> => {
         try {
           await mutation.mutateAsync(variables, {
             ...options,
@@ -255,11 +255,11 @@ const useComplianceGate = () => {
         if (!(await checkCompliance())) return false
 
         // The fields to fix, or [] when there's nothing the dialog can fix.
-        const check = async (): Promise<JitField[]> => {
+        const check = async (): Promise<ComplianceField[]> => {
           try {
             const eligibility = await checkEnrollmentEligibility(target)
             return eligibility.reason_code === "CS_701"
-              ? editableJitFields(eligibility.missing_fields ?? [])
+              ? editableComplianceFields(eligibility.missing_fields ?? [])
               : []
           } catch {
             return []
