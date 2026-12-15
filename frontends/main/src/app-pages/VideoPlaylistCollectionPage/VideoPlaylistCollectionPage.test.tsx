@@ -549,6 +549,25 @@ describe("VideoPage", () => {
       )
     })
 
+    test("shows no license on a playlist that is not an OCW series", async () => {
+      const nonSeries = makePlaylist()
+      const playlist = {
+        ...nonSeries,
+        video_playlist: {
+          ...nonSeries.video_playlist!,
+          license: "https://creativecommons.org/licenses/by-nc/4.0/",
+        },
+      }
+      const episode = makeVideo({ title: "Episode One" })
+      setupApis({ playlistId: playlist.id, videos: [episode], playlist })
+
+      renderWithProviders(<VideoPage playlistId={playlist.id} />)
+
+      await screen.findByRole("heading", { name: playlist.title })
+      await screen.findAllByText(episode.title)
+      expect(screen.queryByText(/is licensed under/)).not.toBeInTheDocument()
+    })
+
     test("shows no license on a series without one", async () => {
       const playlist = makeSeriesPlaylist()
       const episode = makeVideo({ title: "Episode One" })
