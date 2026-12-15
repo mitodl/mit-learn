@@ -1,9 +1,6 @@
 import React from "react"
 import { makeRequest } from "api/test-utils"
-import {
-  urls as mitxUrls,
-  factories as mitxFactories,
-} from "api/mitxonline-test-utils"
+import { urls as mitxUrls } from "api/mitxonline-test-utils"
 import type { User } from "@mitodl/mitxonline-api-axios/v0"
 import {
   renderWithProviders,
@@ -14,6 +11,7 @@ import {
   within,
 } from "@/test-utils"
 import CartAddress, { useCartAddress } from "./CartAddress"
+import { UK_COUNTRIES, ukProfile } from "./test-utils"
 
 const target = { type: "course_run" as const, id: 5 }
 const eligibilityUrl = mitxUrls.enrollmentEligibility.courseRun(target.id)
@@ -24,7 +22,12 @@ const Harness: React.FC<{ onContinue?: () => void }> = ({
   const address = useCartAddress()
   return (
     <>
-      <CartAddress address={address} target={target} onContinue={onContinue} />
+      <CartAddress
+        address={address}
+        target={target}
+        busy={false}
+        onContinue={onContinue}
+      />
       <output aria-label="checked">{String(address.checked)}</output>
     </>
   )
@@ -38,25 +41,11 @@ const patchCalls = () =>
         request.method === "patch" && request.url === mitxUrls.userMe.get(),
     )
 
-/**
- * A profile in the UK, so the form shows no state or postal code. The profile
- * the API returns is the last one saved.
- */
+/** A UK profile. The profile the API returns is the last one saved. */
 const setupUser = (overrides: Partial<User> = {}) => {
-  let profile = mitxFactories.user.user({
-    legal_address: {
-      first_name: "Ada",
-      last_name: "Lovelace",
-      country: "GB",
-      street_address_1: "1 Main St",
-      city: "London",
-    },
-    ...overrides,
-  })
+  let profile = ukProfile(overrides)
   setMockResponse.get(mitxUrls.userMe.get(), () => profile)
-  setMockResponse.get(mitxUrls.countries.list(), [
-    { code: "GB", name: "United Kingdom", states: [] },
-  ])
+  setMockResponse.get(mitxUrls.countries.list(), UK_COUNTRIES)
   setMockResponse.patch(mitxUrls.userMe.get(), () => {
     const [request] = patchCalls().at(-1)!
     const body = request.body as Pick<User, "legal_address">

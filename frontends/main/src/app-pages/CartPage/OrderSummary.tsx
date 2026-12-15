@@ -12,8 +12,8 @@ import type {
   BasketWithProduct,
   DiscountResultEnum,
 } from "@mitodl/mitxonline-api-axios/v0"
-import { basketQueries, useAddDiscount } from "api/mitxonline-hooks/baskets"
-import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
+import { basketQueries } from "api/mitxonline-hooks/baskets"
+import type { useAddDiscount } from "api/mitxonline-hooks/baskets"
 import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
 import { CartCard, CartCardHeading } from "./CartCard"
 
@@ -83,16 +83,25 @@ const STATUS_COPY: Partial<Record<CodeOutcome, string>> = {
  */
 const INVALID_COPY = "This code isn't valid for this item."
 
-const DiscountCodeForm: React.FC = () => {
+type DiscountCodeProps = {
+  /** Held by the page, so checkout can wait for a code in flight. */
+  addDiscount: ReturnType<typeof useAddDiscount>
+  /** E.g. while checkout is in flight. */
+  disabled: boolean
+}
+
+const DiscountCodeForm: React.FC<DiscountCodeProps> = ({
+  addDiscount,
+  disabled,
+}) => {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
   const [outcome, setOutcome] = useState<CodeOutcome | null>(null)
-  const addDiscount = useAddDiscount({ meta: SILENCE_ERROR_TOAST })
   const trimmed = code.trim()
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
-    if (!trimmed || addDiscount.isPending) return
+    if (!trimmed || addDiscount.isPending || disabled) return
     setOutcome(null)
     addDiscount.mutate(trimmed, {
       onSuccess: (response) => {
@@ -136,7 +145,7 @@ const DiscountCodeForm: React.FC = () => {
                 type="submit"
                 variant="secondary"
                 size="small"
-                disabled={!trimmed || addDiscount.isPending}
+                disabled={!trimmed || addDiscount.isPending || disabled}
               >
                 Apply
               </Button>
@@ -156,7 +165,9 @@ const DiscountCodeForm: React.FC = () => {
 }
 
 /** The basket's price, discount and total, with the discount code field. */
-const OrderSummary: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
+const OrderSummary: React.FC<
+  { basket: BasketWithProduct } & DiscountCodeProps
+> = ({ basket, addDiscount, disabled }) => {
   const headingId = useId()
   const discount = Number(basket.total_price) - Number(basket.discounted_price)
   return (
@@ -178,7 +189,7 @@ const OrderSummary: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
           <dd>{formatMoney(basket.discounted_price)}</dd>
         </TotalRow>
       </Rows>
-      <DiscountCodeForm />
+      <DiscountCodeForm addDiscount={addDiscount} disabled={disabled} />
     </CartCard>
   )
 }

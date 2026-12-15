@@ -1,0 +1,516 @@
+import React from "react"
+import { makeRequest } from "api/test-utils"
+import { urls as mitxUrls, factories } from "api/mitxonline-test-utils"
+import type { CheckoutError, User } from "@mitodl/mitxonline-api-axios/v0"
+import { ErrorEnum } from "@mitodl/mitxonline-api-axios/v0"
+import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
+import {
+  act,
+  renderWithProviders,
+  screen,
+  setMockResponse,
+  setupLocationMock,
+  user,
+  waitFor,
+  within,
+} from "@/test-utils"
+import { legacyCartUrl } from "@/common/mitxonline"
+import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { DASHBOARD_MY_LEARNING } from "@/common/urls"
+import CartPage from "./CartPage"
+import {
+  getSummaryAmount,
+  setupCourseRunBasket,
+  UK_COUNTRIES,
+  ukProfile,
+} from "./test-utils"
+
+const requests = (method: string, url: string) =>
+  jest
+    .mocked(makeRequest)
+    .mock.calls.filter(
+      ([request]) => request.method === method && request.url === url,
+    )
+const checkoutCalls = () => requests("post", mitxUrls.baskets.checkout())
+
+/** A cart for a course run, for a learner with a complete UK profile. */
+const setupCart = ({ profile = {} }: { profile?: Partial<User> } = {}) => {
+  const cart = setupCourseRunBasket()
+  setMockResponse.get(mitxUrls.userMe.get(), ukProfile(profile))
+  setMockResponse.get(mitxUrls.countries.list(), UK_COUNTRIES)
+  setMockResponse.patch(mitxUrls.userMe.get(), null)
+  setEligibility({})
+  return cart
+}
+
+const eligibilityUrl = (runId: number) =>
+  mitxUrls.enrollmentEligibility.courseRun(runId)
+const setEligibility = (
+  response: { reason_code?: string; missing_fields?: string[] },
+  code = 200,
+) =>
+  setMockResponse.post(
+    expect.stringMatching(
+      /\/api\/v3\/course_runs\/\d+\/enrollment-eligible\/$/,
+    ),
+    {
+      enrollable: !response.reason_code,
+      reason_code: response.reason_code ?? null,
+      missing_fields: response.missing_fields ?? [],
+    },
+    { code },
+  )
+
+const setCheckout = (body: unknown, code = 200) =>
+  setMockResponse.post(mitxUrls.baskets.checkout(), body, { code })
+
+const refuseCheckout = (
+  overrides: Partial<CheckoutError> | (() => Partial<CheckoutError>),
+  code = 400,
+) =>
+  setCheckout(
+    typeof overrides === "function"
+      ? () => factories.baskets.checkoutError(overrides())
+      : factories.baskets.checkoutError(overrides),
+    code,
+  )
+
+/** A response body that arrives `ms` after each request, for what waits on it. */
+const later =
+  <T,>(body: T, ms = 50) =>
+  () =>
+    new Promise<T>((resolve) => setTimeout(() => resolve(body), ms))
+
+const continueButton = () =>
+  screen.findByRole("button", { name: "Continue to payment" })
+
+const clickContinue = async () => user.click(await continueButton())
+
+const DECLINED = "We can't complete your enrollment. Error code: CS_700."
+
+describe("CartPage payment", () => {
+  setupLocationMock()
+  const assign = () => jest.mocked(window.location.assign)
+
+  test("Continue checks the address, then goes to Stripe", async () => {
+    const { run } = setupCart()
+    const payload = factories.baskets.checkoutPayload()
+    setCheckout(payload)
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
+    const calls = jest.mocked(makeRequest).mock.calls.map(([r]) => r.url)
+    const checkIndex = calls.indexOf(eligibilityUrl(run.id))
+    expect(checkIndex).toBeGreaterThanOrEqual(0)
+    expect(checkIndex).toBeLessThan(calls.indexOf(mitxUrls.baskets.checkout()))
+  })
+
+  test("Continue doesn't check again an address that passed on Save", async () => {
+    const { run } = setupCart()
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    await clickContinue()
+
+    await waitFor(() => expect(checkoutCalls()).toHaveLength(1))
+    expect(requests("post", eligibilityUrl(run.id))).toHaveLength(1)
+  })
+
+  test("the incomplete profile's Continue to payment saves, checks once and goes to Stripe", async () => {
+    const { run } = setupCart({
+      profile: { compliance_missing_fields: ["city"] },
+    })
+    const payload = factories.baskets.checkoutPayload()
+    setCheckout(payload)
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
+    expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(1)
+    expect(requests("post", eligibilityUrl(run.id))).toHaveLength(1)
+  })
+
+  test("Edit hides Continue to payment until the form is closed", async () => {
+    setupCart()
+    renderWithProviders(<CartPage />)
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+
+    expect(
+      screen.queryByRole("button", { name: "Continue to payment" }),
+    ).not.toBeInTheDocument()
+  })
+
+  test("a non-Stripe gateway hands the learner to MITx Online's cart", async () => {
+    const { basket } = setupCart()
+    setCheckout(
+      factories.baskets.checkoutPayload({
+        method: "POST",
+        url: "https://testsecureacceptance.cybersource.com/pay",
+      }),
+    )
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await waitFor(() =>
+      expect(assign()).toHaveBeenCalledWith(legacyCartUrl(basket.id)),
+    )
+  })
+
+  test("a free order goes to the dashboard's enrolled alert, with its enrollments refetched", async () => {
+    setupCart()
+    const payload = factories.baskets.checkoutPayload({ no_checkout: true })
+    setCheckout(payload)
+    const { location: router, queryClient } = renderWithProviders(<CartPage />)
+    const enrollments = enrollmentKeys.courseRunEnrollmentsList()
+    queryClient.setQueryData(enrollments, [])
+
+    await clickContinue()
+
+    await waitFor(() => expect(router.current.pathname).toBe("/dashboard"))
+    expect(queryClient.getQueryState(enrollments)?.isInvalidated).toBe(true)
+    expect(router.current.searchParams.get("order_status")).toBe("fulfilled")
+    expect(router.current.searchParams.get("order_id")).toBe(
+      String(payload.order_id),
+    )
+  })
+
+  test("profile-incomplete reopens the form on the missing fields", async () => {
+    setupCart()
+    refuseCheckout({
+      error: ErrorEnum.ProfileIncomplete,
+      missing_fields: ["last_name", "email"],
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    const lastName = await screen.findByRole("textbox", { name: "Last Name" })
+    await waitFor(() => expect(lastName).toHaveFocus())
+    expect(lastName).toHaveAttribute("aria-invalid", "true")
+    screen.getByText(
+      "We couldn't verify some of your details. Please check the highlighted fields and try again.",
+    )
+    expect(
+      screen.queryByRole("button", { name: "Cancel" }),
+    ).not.toBeInTheDocument()
+  })
+
+  test("profile-incomplete naming only fields the form doesn't collect sends the learner to support", async () => {
+    setupCart()
+    refuseCheckout({
+      error: ErrorEnum.ProfileIncomplete,
+      missing_fields: ["email"],
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    const alert = await screen.findByRole("alert")
+    within(alert).getByText(
+      "We couldn't start checkout because your account is missing some details.",
+    )
+    within(alert).getByRole("link", { name: "Contact Support" })
+    expect(
+      screen.queryByRole("textbox", { name: "First Name" }),
+    ).not.toBeInTheDocument()
+  })
+
+  test("a compliance decline shows the final message and no payment", async () => {
+    setupCart()
+    refuseCheckout({
+      error: ErrorEnum.EnrollComplianceDeclined,
+      reason_code: "CS_700",
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(DECLINED)
+    expect(
+      screen.queryByRole("button", { name: "Continue to payment" }),
+    ).not.toBeInTheDocument()
+  })
+
+  test("discount-invalid refreshes the summary and says the price changed", async () => {
+    const { basket, setBasket } = setupCart()
+    // A discount stops applying between the cart's last load and checkout.
+    refuseCheckout(() => {
+      setBasket({ ...basket, discounted_price: "999.00" })
+      return { error: ErrorEnum.DiscountInvalid }
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(
+      "Your price changed. Please review your order summary, then continue to payment.",
+    )
+    await waitFor(() =>
+      expect(getSummaryAmount("Total")).toBe(formatMoney("999.00")),
+    )
+  })
+
+  test.each([
+    {
+      error: ErrorEnum.EnrollBlocked,
+      message:
+        "We're sorry, your country is currently blocked from enrolling in this course.",
+    },
+    {
+      error: ErrorEnum.PaymentPendingProcessing,
+      message:
+        "Your payment is being processed. Your enrollment will be updated once it is complete.",
+    },
+  ])("$error says so", async ({ error, message }) => {
+    setupCart()
+    refuseCheckout({ error })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(message)
+  })
+
+  test("enroll-duplicated says the learner is already enrolled, with links to My Learning and support", async () => {
+    setupCart()
+    refuseCheckout({ error: ErrorEnum.EnrollDuplicated })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    const alert = await screen.findByRole("alert")
+    await waitFor(() =>
+      expect(alert).toHaveTextContent(
+        "You are already enrolled in this course. Go to My Learning. Contact Support for assistance.",
+      ),
+    )
+    expect(
+      within(alert).getByRole("link", { name: "Go to My Learning" }),
+    ).toHaveAttribute("href", DASHBOARD_MY_LEARNING)
+    within(alert).getByRole("link", { name: "Contact Support" })
+  })
+
+  test("course-non-upgradable says the upgrade deadline has passed", async () => {
+    setupCart()
+    refuseCheckout({ error: ErrorEnum.CourseNonUpgradable })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(
+      "The upgrade deadline for a course in your cart has passed. You can retake and pay for this course the next time it runs.",
+    )
+  })
+
+  test("any other refusal asks the learner to try again, focused and announced", async () => {
+    setupCart()
+    refuseCheckout({ error: ErrorEnum.PaymentError }, 502)
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    const alert = await screen.findByRole("alert")
+    await within(alert).findByText(
+      "We couldn't start checkout. Please try again.",
+    )
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toContainElement(alert)
+    expect(await continueButton()).toBeEnabled()
+  })
+
+  test("basket-empty shows the empty cart", async () => {
+    setupCart()
+    // The basket empties between Continue's refetch and the checkout POST.
+    refuseCheckout(() => {
+      setMockResponse.get(mitxUrls.baskets.current(), [])
+      return { error: ErrorEnum.BasketEmpty }
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText("Your cart is empty.")
+  })
+
+  test("a basket that can't be refetched asks the learner to try again", async () => {
+    setupCart()
+    renderWithProviders(<CartPage />)
+    await continueButton()
+    setMockResponse.get(mitxUrls.baskets.current(), null, { code: 500 })
+
+    await clickContinue()
+
+    await screen.findByText("We couldn't start checkout. Please try again.")
+    expect(await continueButton()).toBeEnabled()
+    expect(checkoutCalls()).toHaveLength(0)
+  })
+
+  test("a Stripe payload whose URL isn't https asks the learner to try again", async () => {
+    setupCart()
+    setCheckout(
+      factories.baskets.checkoutPayload({ url: "javascript:alert(1)" }),
+    )
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText("We couldn't start checkout. Please try again.")
+    expect(assign()).not.toHaveBeenCalled()
+  })
+
+  test("Continue's check reopens the form on rejected fields without checking out", async () => {
+    setupCart()
+    setEligibility({ reason_code: "CS_701", missing_fields: ["last_name"] })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    const lastName = await screen.findByRole("textbox", { name: "Last Name" })
+    await waitFor(() => expect(lastName).toHaveFocus())
+    expect(checkoutCalls()).toHaveLength(0)
+  })
+
+  test("Continue's check declining (CS_700) shows the final message without checking out", async () => {
+    setupCart()
+    setEligibility({ reason_code: "CS_700" })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(DECLINED)
+    expect(checkoutCalls()).toHaveLength(0)
+  })
+
+  test("a check that can't answer on Continue (throttled) lets checkout decide", async () => {
+    setupCart()
+    setEligibility({}, 429)
+    const payload = factories.baskets.checkoutPayload()
+    setCheckout(payload)
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
+  })
+
+  test("a basket repriced since it loaded is shown instead of paid for", async () => {
+    const { basket, setBasket } = setupCart()
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+    await continueButton()
+    const repriced = factories.baskets.basket()
+    setBasket({ ...basket, discounted_price: repriced.discounted_price })
+
+    await clickContinue()
+
+    await screen.findByText(
+      "Your cart changed since this page loaded. Please review it, then continue to payment.",
+    )
+    expect(getSummaryAmount("Total")).toBe(
+      formatMoney(repriced.discounted_price),
+    )
+    expect(checkoutCalls()).toHaveLength(0)
+  })
+
+  test("while checkout is in flight, Edit and Apply wait", async () => {
+    setupCart()
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Discount code" }),
+      "SAVE",
+    )
+
+    await clickContinue()
+
+    expect(await continueButton()).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled()
+  })
+
+  test("while a discount code is being applied, Continue waits", async () => {
+    const { basket } = setupCart()
+    setMockResponse.post(
+      mitxUrls.baskets.addDiscount("SAVE"),
+      later(factories.baskets.addDiscountResponse(basket)),
+    )
+    renderWithProviders(<CartPage />)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Discount code" }),
+      "SAVE",
+    )
+
+    await user.click(screen.getByRole("button", { name: "Apply" }))
+
+    expect(await continueButton()).toBeDisabled()
+    await waitFor(async () => expect(await continueButton()).toBeEnabled())
+  })
+
+  test("leaving the cart while Continue's check runs doesn't check out", async () => {
+    setupCart()
+    setMockResponse.post(
+      expect.stringMatching(
+        /\/api\/v3\/course_runs\/\d+\/enrollment-eligible\/$/,
+      ),
+      later({ enrollable: true, reason_code: null, missing_fields: [] }),
+    )
+    setCheckout(factories.baskets.checkoutPayload())
+    const { view } = renderWithProviders(<CartPage />)
+    await clickContinue()
+
+    view.unmount()
+
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(checkoutCalls()).toHaveLength(0)
+    expect(assign()).not.toHaveBeenCalled()
+  })
+
+  test("double-clicking Continue checks out once", async () => {
+    setupCart()
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+
+    await user.dblClick(await continueButton())
+
+    await waitFor(() => expect(assign()).toHaveBeenCalled())
+    expect(checkoutCalls()).toHaveLength(1)
+  })
+
+  test("returning from Stripe through the back/forward cache leaves Continue usable", async () => {
+    setupCart()
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+    await clickContinue()
+    await waitFor(() => expect(assign()).toHaveBeenCalled())
+    expect(await continueButton()).toBeDisabled()
+
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: true }),
+      )
+    })
+
+    expect(await continueButton()).toBeEnabled()
+  })
+
+  test("Stripe's back arrow shows the cancelled notice and clears the param", async () => {
+    setupCart()
+    const replaceState = jest.spyOn(window.history, "replaceState")
+    renderWithProviders(<CartPage />, { url: "/cart?order_status=canceled" })
+
+    await screen.findByText("Your payment was cancelled.")
+    expect(screen.queryByText(/Payment Error/)).not.toBeInTheDocument()
+    expect(replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      expect.not.stringContaining("order_status"),
+    )
+  })
+})
