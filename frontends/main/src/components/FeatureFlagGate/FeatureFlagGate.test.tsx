@@ -5,7 +5,7 @@ import { notFound } from "next/navigation"
 import { allowConsoleErrors } from "ol-test-utilities"
 import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
 import { FeatureFlags } from "@/common/feature_flags"
-import SupportFlagGate from "./SupportFlagGate"
+import FeatureFlagGate from "./FeatureFlagGate"
 
 jest.mock("@/common/useFeatureFlagsSettled", () => ({
   useFeatureFlagsSettled: jest.fn(),
@@ -17,14 +17,14 @@ const mockUseFeatureFlag = jest.mocked(useFeatureFlag)
 const mockUseFeatureFlagsSettled = jest.mocked(useFeatureFlagsSettled)
 const mockNotFound = jest.mocked(notFound)
 
-describe("SupportFlagGate", () => {
+describe("FeatureFlagGate", () => {
   test("renders children when the feature flag is enabled", () => {
     mockUseFeatureFlagsSettled.mockReturnValue(true)
     mockUseFeatureFlag.mockReturnValue(true)
     renderWithProviders(
-      <SupportFlagGate>
+      <FeatureFlagGate flag={FeatureFlags.SupportPage}>
         <div data-testid="gated-content">Gated content</div>
-      </SupportFlagGate>,
+      </FeatureFlagGate>,
     )
     expect(screen.getByTestId("gated-content")).toBeInTheDocument()
     expect(mockUseFeatureFlag).toHaveBeenCalledWith(FeatureFlags.SupportPage)
@@ -35,9 +35,9 @@ describe("SupportFlagGate", () => {
     mockUseFeatureFlagsSettled.mockReturnValue(false)
     mockUseFeatureFlag.mockReturnValue(false)
     renderWithProviders(
-      <SupportFlagGate>
+      <FeatureFlagGate flag={FeatureFlags.SupportPage}>
         <div data-testid="gated-content">Gated content</div>
-      </SupportFlagGate>,
+      </FeatureFlagGate>,
     )
     expect(screen.queryByTestId("gated-content")).not.toBeInTheDocument()
     expect(mockNotFound).not.toHaveBeenCalled()
@@ -52,9 +52,9 @@ describe("SupportFlagGate", () => {
     mockUseFeatureFlag.mockReturnValue(false)
     expect(() =>
       renderWithProviders(
-        <SupportFlagGate>
+        <FeatureFlagGate flag={FeatureFlags.SupportPage}>
           <div data-testid="gated-content">Gated content</div>
-        </SupportFlagGate>,
+        </FeatureFlagGate>,
       ),
     ).toThrow("NEXT_NOT_FOUND")
     expect(mockNotFound).toHaveBeenCalled()

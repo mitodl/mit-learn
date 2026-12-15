@@ -20,6 +20,11 @@ export enum FeatureFlags {
   CyberSaleBanner = "cyber-sale-banner",
   /** The redesigned home page and its header. Off: the current ones. */
   HomePageRedesign = "home-page-redesign",
+  /**
+   * Paid enrollments check out on Learn's `/cart`. Off: MITx Online's cart,
+   * and `/cart` is not found.
+   */
+  LearnCart = "learn-cart",
 }
 
 /** Flag values the Next.js server evaluated for this document. */
