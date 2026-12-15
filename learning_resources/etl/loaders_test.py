@@ -4740,6 +4740,36 @@ def test_load_learning_materials_practice_problems_reloaded(mocker, settings):
 
 
 @pytest.mark.django_db
+def test_load_learning_materials_practice_problems_topics(
+    mocker, settings, no_decision_model_topics
+):
+    """A new problem gets its topics from the decision model, once"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    LearningResourceTopicFactory.create(name="Physics", parent=None)
+    no_decision_model_topics.return_value = ["Physics"]
+    run, content_file = _practice_problem_setup()
+    mocker.patch("learning_resources.etl.loaders.update_index")
+
+    loaders.load_learning_materials(run, [content_file.id])
+
+    problems = PracticeProblem.objects.filter(content_file=content_file)
+    assert problems.count() == no_decision_model_topics.call_count == 2
+    for problem in problems:
+        assert [topic.name for topic in problem.learning_resource.topics.all()] == [
+            "Physics"
+        ]
+    assert no_decision_model_topics.call_args.args[0] == {
+        "title": "Problem Set 1: Problem 2",
+        "description": problems.get(number="2").learning_resource.description,
+        "full_description": None,
+    }
+
+    # loading again keeps the problems' topics without asking the model
+    loaders.load_learning_materials(run, [content_file.id])
+    assert no_decision_model_topics.call_count == 2
+
+
+@pytest.mark.django_db
 def test_load_learning_materials_practice_problems_sections(mocker, settings):
     """Problems sharing a printed number are told apart by their section"""
     settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True

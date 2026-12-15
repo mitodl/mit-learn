@@ -1500,6 +1500,10 @@ def load_practice_problems(
             # the problem's own figure, else none: cards show the problem's
             # details instead of a generic image
             load_image(learning_resource, problem.figure)
+        # topics from the decision model, asked once per problem rather than on
+        # every load, and outside the transaction since it is a network call
+        if created or not learning_resource.topics.exists():
+            load_topics(learning_resource, similar_topics_action(learning_resource))
 
         update_index(learning_resource, created)
         resource_ids.append(learning_resource.id)
