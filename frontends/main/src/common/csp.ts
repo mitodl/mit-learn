@@ -19,7 +19,9 @@ import { env } from "@/env"
  * `(embed)` serves exactly two paths — /video/embed/<id> and
  * /podcast/embed/<id> — which ShareDialog hands to users as a copy-paste
  * <iframe> snippet for arbitrary third-party sites. Its layout loads none of
- * the site's analytics vendors, so its script-src is much smaller (D8).
+ * the site's marketing vendors (GTM, HubSpot, Appzi, reCAPTCHA), so its
+ * script-src is much smaller (D8). PostHog is the exception: it initialises
+ * from instrumentation-client.ts on every page, embeds included.
  */
 export type RouteGroup = "site" | "embed"
 
@@ -186,8 +188,10 @@ const appziSource = (): string[] => {
 }
 
 /**
- * PostHog's host, from NEXT_PUBLIC_POSTHOG_API_HOST (site only — the provider
- * is mounted from (site)/SiteProviders.tsx and nowhere else).
+ * PostHog's host, from NEXT_PUBLIC_POSTHOG_API_HOST, on BOTH groups.
+ * instrumentation-client.ts calls bootstrapPostHog() before hydration on every
+ * page load, so posthog-js initialises inside (embed) documents too, even
+ * though the React provider is mounted only from (site)/SiteProviders.tsx.
  *
  * This is a SCRIPT host, not only a connect-src one, and the mechanism rather
  * than any one feature is the reason: every external dependency posthog-js
@@ -197,7 +201,7 @@ const appziSource = (): string[] => {
  *
  * Do not re-derive this from a feature list. The unconditional one is the
  * remote config posthog-js fetches at init (/array/<token>/config.js); session
- * recording is pinned OFF by the `defaults` date in ConfiguredPostHogProvider,
+ * recording is pinned OFF by the `defaults` date in bootstrap/posthog.ts,
  * and the toolbar loads only for a signed-in PostHog editor. An audit that
  * reasoned from those two would drop a host that is loaded on every page view.
  *
@@ -289,7 +293,10 @@ const directives = (group: RouteGroup): Record<string, string[]> => {
 
   return {
     "default-src": [SELF],
-    "base-uri": [SELF],
+    // 'none', not 'self': nothing in either document emits a <base> element,
+    // and a same-origin <base> would still repoint every relative URL on the
+    // page. base-uri does not fall back to default-src. (RFC 0007 D3.)
+    "base-uri": [NONE],
     "object-src": [NONE],
     "form-action": [SELF],
     /**
@@ -309,9 +316,10 @@ const directives = (group: RouteGroup): Record<string, string[]> => {
      * survive the Fastly page cache, where one HTML body is served to every
      * viewer. See D3 and mitodl/hq#14083 — this is not an XSS fix.
      *
-     * The embed group gets 'self' plus YouTube only. Its layout loads no GTM,
-     * no Appzi, no HubSpot, no reCAPTCHA and no PostHog, and nothing may add
-     * them (D8's invariant, locked by a test).
+     * The embed group gets 'self', YouTube and PostHog only. Its layout loads
+     * no GTM, no Appzi, no HubSpot and no reCAPTCHA, and nothing may add them
+     * (D8's invariant, locked by a test). PostHog is on both groups because
+     * instrumentation-client.ts initialises it on every page load.
      */
     "script-src": isSite
       ? [
@@ -326,7 +334,7 @@ const directives = (group: RouteGroup): Record<string, string[]> => {
           ...appziSource(),
           ...posthogSource(),
         ]
-      : [SELF, UNSAFE_INLINE, YOUTUBE],
+      : [SELF, UNSAFE_INLINE, YOUTUBE, ...posthogSource()],
     // Emotion and MUI inject <style> and inline style=; MITLearnGlobalStyles is
     // in the embed layout too, and the root layout loads the typekit stylesheet
     // for both groups.
@@ -341,8 +349,11 @@ const directives = (group: RouteGroup): Record<string, string[]> => {
       : [SELF, "https:"],
     "media-src": [SELF, "https:", "blob:"],
     "worker-src": [SELF, "blob:"],
+    // blob: on (site) is certificate printing: CertificatePage fetches the PDF,
+    // wraps it in URL.createObjectURL(), and prints it from a hidden <iframe>.
+    // Too rare a path to trust the soak to report it before 4b enforces.
     "frame-src": isSite
-      ? [SELF, ...SITE_FRAME_SOURCES, ...RECAPTCHA_FRAME]
+      ? [SELF, "blob:", ...SITE_FRAME_SOURCES, ...RECAPTCHA_FRAME]
       : [SELF, YOUTUBE],
   }
 }

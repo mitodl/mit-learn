@@ -154,10 +154,11 @@ describe("contentSecurityPolicy", () => {
   /**
    * D8's invariant. The embed document runs in Learn's origin on pages nobody
    * here watches, and its layout loads none of these. An invariant that exists
-   * only in prose gets broken, so it is asserted: nothing may add an analytics
-   * vendor to the (embed) layout without this failing.
+   * only in prose gets broken, so it is asserted: nothing may add a marketing
+   * vendor to the (embed) layout without this failing. PostHog is the one
+   * exception, because instrumentation-client.ts initialises it on every page.
    */
-  test("embed script-src trusts no analytics vendor", () => {
+  test("embed script-src trusts no marketing vendor", () => {
     const scriptSrc = policyFor("embed")["script-src"].join(" ")
     for (const host of [
       "googletagmanager",
@@ -169,8 +170,6 @@ describe("contentSecurityPolicy", () => {
       "hs-scripts",
       "recaptcha",
       "gstatic",
-      "posthog",
-      "ph.ol.mit.edu",
     ]) {
       expect(scriptSrc).not.toContain(host)
     }
@@ -178,7 +177,25 @@ describe("contentSecurityPolicy", () => {
       "'self'",
       "'unsafe-inline'",
       "https://www.youtube.com",
+      "https://ph.ol.mit.edu",
     ])
+  })
+
+  /**
+   * Nothing in either document emits a <base> element, and a same-origin
+   * <base> would still repoint every relative URL, so 'self' is not enough.
+   */
+  test.each(GROUPS)("%s policy sets base-uri 'none'", (group) => {
+    expect(policyFor(group)["base-uri"]).toEqual(["'none'"])
+  })
+
+  /**
+   * Certificate printing loads the PDF from a blob: URL into a hidden iframe.
+   * Few learners print, so the soak may never report this before 4b enforces.
+   */
+  test("site frame-src allows blob: for certificate printing", () => {
+    expect(policyFor("site")["frame-src"]).toContain("blob:")
+    expect(policyFor("embed")["frame-src"]).not.toContain("blob:")
   })
 
   /**
@@ -261,14 +278,24 @@ describe("contentSecurityPolicy", () => {
      * toolbar) as <script> from the configured host, so this is a script host
      * and not only a connect-src one. It appears nowhere in this repo as a
      * literal — the value is an env var and the loads happen inside the
-     * library — which is exactly why it was missed the first time.
+     * library — which is exactly why it was missed the first time. Both
+     * groups need it: instrumentation-client.ts initialises posthog-js on
+     * every page load, embed pages included.
      */
-    test("site script-src carries the PostHog host, and embed does not", () => {
-      expect(policyFor("site")["script-src"]).toContain("https://ph.ol.mit.edu")
-      expect(policyFor("embed")["script-src"]).not.toContain(
-        "https://ph.ol.mit.edu",
-      )
+    test.each(GROUPS)("%s script-src carries the PostHog host", (group) => {
+      expect(policyFor(group)["script-src"]).toContain("https://ph.ol.mit.edu")
     })
+
+    test.each(GROUPS)(
+      "%s policy names no PostHog host when it is unset",
+      (group) => {
+        delete process.env.NEXT_PUBLIC_POSTHOG_API_HOST
+        expect(contentSecurityPolicy(group)).not.toContain("undefined")
+        expect(policyFor(group)["script-src"]).not.toContain(
+          "https://ph.ol.mit.edu",
+        )
+      },
+    )
 
     /**
      * The host is the component that needs checking, and the one an earlier
