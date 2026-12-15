@@ -1741,10 +1741,10 @@ class RunProfile(TimestampedModel):
 
 class ProfileClaim(models.Model):
     """
-    One claim of a run profile: a unit's claim, a context claim, or an item of
-    the run extraction (its summary, an audience, main topic, learning outcome,
-    inferred preparation or coverage limitation), which cites the unit and
-    context claims it rests on
+    One claim of a run profile: a unit's claim or summary, a context claim, or
+    an item of the run extraction (its summary, an audience, main topic,
+    learning outcome, inferred preparation or coverage limitation), which
+    cites the unit and context claims it rests on
     """
 
     class Level(models.TextChoices):
@@ -1758,7 +1758,8 @@ class ProfileClaim(models.Model):
         ASSESSMENT = "assessment", "Assessment expectation"
         # the context unit's claims
         CONTEXT = "context", "Context"
-        # the run extraction's items
+        # the run extraction's items; a unit's summary is a summary too, at the
+        # unit level
         SUMMARY = "summary", "Summary"
         AUDIENCE = "audience", "Audience"
         TOPIC = "topic", "Main topic"
@@ -1774,7 +1775,8 @@ class ProfileClaim(models.Model):
     # "r:91be07aa13cd:summary:0" for a run claim
     uid = models.CharField(max_length=64)
     # the id the run step cites it by: "U03:a4", "ctx:prereq:0"; run claims
-    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0"
+    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0";
+    # a unit's summary is "U03:summary"
     display_id = models.CharField(max_length=32)
     level = models.CharField(max_length=16, choices=Level.choices)
     kind = models.CharField(max_length=16, choices=Kind.choices)
