@@ -190,6 +190,9 @@ OCW_INSTRUCTOR_INSIGHTS_TAG = "Instructor Insights"
 CC_LICENSES_URL = "https://creativecommons.org/licenses/"
 # The license OCW gives a resource that has none of its own
 OCW_DEFAULT_LICENSE = f"{CC_LICENSES_URL}by-nc-sa/4.0/"
+# The two non-Creative Commons licenses OCW Studio offers
+CC0_LICENSE = "https://creativecommons.org/publicdomain/zero/1.0/"
+ALL_RIGHTS_RESERVED_LICENSE = "https://en.wikipedia.org/wiki/All_rights_reserved"
 
 VIDEO_SHORT_RESOURCE_CATEGORY = "Video Short"
 

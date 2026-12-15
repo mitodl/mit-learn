@@ -36,6 +36,8 @@ from pypdf import PdfReader
 from tika import parser as tika_parser
 
 from learning_resources.constants import (
+    ALL_RIGHTS_RESERVED_LICENSE,
+    CC0_LICENSE,
     CC_LICENSES_URL,
     CONTENT_TYPE_FILE,
     CONTENT_TYPE_PDF,
@@ -1225,24 +1227,28 @@ def enough_youtube_matches(matched: int, total: int) -> bool:
 
 def most_restrictive_license(license_urls: Iterable[str]) -> str:
     """
-    Return the most restrictive of the given Creative Commons licenses, the way
-    OCW picks a course's license from its resources: one with every condition
-    (by, nc, sa) that any of them has.
+    Return the most restrictive of the given licenses, the way OCW picks a
+    course's license from its resources: All Rights Reserved if any has it,
+    else a Creative Commons license with every condition (by, nc, sa) that any
+    of them has, else public domain.
 
     Args:
-        license_urls (Iterable of str): Creative Commons license URLs
+        license_urls (Iterable of str): license URLs from OCW Studio
 
     Returns:
         str: the license URL, or "" if none was given
     """
+    licenses = set(filter(None, license_urls))
+    if ALL_RIGHTS_RESERVED_LICENSE in licenses:
+        return ALL_RIGHTS_RESERVED_LICENSE
     conditions = set()
-    for url in filter(None, license_urls):
+    for url in licenses - {CC0_LICENSE}:
         slug = url.removeprefix(CC_LICENSES_URL).split("/")[0]
         conditions.update(slug.split("-"))
-    if not conditions:
-        return ""
-    slug = "-".join(c for c in ("by", "nc", "sa") if c in conditions)
-    return f"{CC_LICENSES_URL}{slug}/4.0/"
+    if conditions:
+        slug = "-".join(c for c in ("by", "nc", "sa") if c in conditions)
+        return f"{CC_LICENSES_URL}{slug}/4.0/"
+    return CC0_LICENSE if licenses else ""
 
 
 def most_common_topics(
