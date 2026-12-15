@@ -1,6 +1,7 @@
 """Management command to fill in the license of OCW video content files"""
 
 import boto3
+from botocore.exceptions import ClientError
 from django.conf import settings
 from django.core.management import BaseCommand
 
@@ -35,11 +36,20 @@ class Command(BaseCommand):
             published=True,
             license="",
         )
-        count = 0
+        count = skipped = 0
         for content_file in content_files.iterator():
             key = f"{content_file.key}data.json"
-            data = safe_load_json(get_s3_object_and_read(bucket.Object(key)), key)
+            try:
+                body = get_s3_object_and_read(bucket.Object(key))
+            except ClientError as error:
+                self.stderr.write(f"Skipped {key}: {error}")
+                skipped += 1
+                continue
+            data = safe_load_json(body, key)
             content_file.license = data.get("license") or OCW_DEFAULT_LICENSE
             content_file.save(update_fields=["license"])
             count += 1
-        self.stdout.write(f"Filled in the license of {count} OCW video content files")
+        self.stdout.write(
+            f"Filled in the license of {count} OCW video content files, "
+            f"skipped {skipped} without a readable data.json"
+        )

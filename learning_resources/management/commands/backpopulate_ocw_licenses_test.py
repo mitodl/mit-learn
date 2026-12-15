@@ -1,6 +1,7 @@
 """Tests for the backpopulate_ocw_licenses management command"""
 
 import json
+from io import StringIO
 
 import boto3
 import pytest
@@ -71,6 +72,25 @@ def test_backpopulate_ocw_licenses(ocw_files):
     assert ocw_files["lecture-1"].license == BY_NC
     assert ocw_files["lecture-2"].license == OCW_DEFAULT_LICENSE
     assert ocw_files["notes"].license == ""
+
+
+def test_backpopulate_ocw_licenses_missing_data_json(ocw_files):
+    """A video whose data.json is gone is skipped and named, the rest filled in"""
+    removed = ContentFileFactory.create(
+        run=ocw_files["lecture-1"].run,
+        key="courses/18-s997/resources/removed/",
+        youtube_id="vid-removed",
+        license="",
+    )
+    stderr = StringIO()
+
+    call_command("backpopulate_ocw_licenses", stderr=stderr)
+
+    removed.refresh_from_db()
+    ocw_files["lecture-1"].refresh_from_db()
+    assert removed.license == ""
+    assert ocw_files["lecture-1"].license == BY_NC
+    assert f"{removed.key}data.json" in stderr.getvalue()
 
 
 def test_backpopulate_ocw_licenses_warehouse_owned(ocw_files):
