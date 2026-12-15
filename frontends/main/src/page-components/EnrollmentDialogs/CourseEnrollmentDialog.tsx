@@ -218,7 +218,9 @@ const NumericPriceDisplay: React.FC<{
 const CertificateUpsell: React.FC<{
   course?: CourseWithCourseRunsSerializerV2
   courseRun?: CourseRunV2
-}> = ({ course, courseRun }) => {
+  /** Called as the learner is sent to the cart. */
+  onCheckout: () => void
+}> = ({ course, courseRun, onCheckout }) => {
   const product = courseRun?.products[0]
   const financialAidUrl = course?.page?.financial_assistance_form_url ?? ""
   const enrollmentType = getEnrollmentType(courseRun?.enrollment_modes)
@@ -321,6 +323,7 @@ const CertificateUpsell: React.FC<{
             replaceBasketItem.mutate(
               product.id,
               courseRun ? { type: "course_run", id: courseRun.id } : undefined,
+              { onRedirect: onCheckout },
             )
           }}
         />
@@ -435,7 +438,11 @@ const CourseEnrollmentDialogInner: React.FC<CourseEnrollmentDialogProps> = ({
           onChange={(e) => setChosenRun(e.target.value)}
           fullWidth
         />
-        <CertificateUpsell course={course} courseRun={run} />
+        <CertificateUpsell
+          course={course}
+          courseRun={run}
+          onCheckout={() => modal.hide()}
+        />
         {createEnrollment.isError && (
           <div ref={(el) => el?.scrollIntoView()}>
             <Alert severity="error">
