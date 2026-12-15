@@ -1,6 +1,29 @@
 Release Notes
 =============
 
+Version 0.89.7
+--------------
+
+- Revert litellm to 1.100.4 to fix 500s on search cache hits (#4474)
+- Pull learning resource view counts from the warehouse (#4445)
+- chore: remove the ocw-next netlify cors origins from app_vars.sh (#4457)
+- Keep learners' program certificates when their email changes or differs in case (#4449)
+- Add featured lists: named slots that point pages at learning paths (#4455)
+- Use Wagtail SEO title and description on product pages (#4461)
+- Keep a translated course's transcript in its own language (#4453)
+- Bump ol-llm to 0.0.22 and wire the Azure decision endpoint (#4454)
+- Handle DOMPurify's null fragment and Celery 5.7's empty-group chain (#4462)
+- Carry pytest's test settings in pytest.ini instead of CI (#4459)
+- Fixes for problem figure cropping (#4433)
+- feat(security): send nosniff and Referrer-Policy on learn.mit.edu, drop X-Powered-By (#4165)
+- Fix figure crop offsets on PDFs with a cropped page box (#4448)
+- Rename Inactive to Not active (#4463)
+- hubspot page tracker (#4432)
+- Bump smoot-design to 6.44.2 so Contact Us keeps the learner's email after filing (#4447)
+- Bump smoot-design to 6.44.1 (#4444)
+- Prepare the content summarizer for gpt-6-luna (#4435)
+- Announce the learner count in the Courses menu and toggle courses with Space (#4440)
+
 Version 0.89.4
 --------------
 
