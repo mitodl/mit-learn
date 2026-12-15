@@ -106,7 +106,8 @@ def is_enabled(
 
     Args:
         name (str): feature flag name
-        default (bool): default value if not set in settings
+        default (bool): value when neither PostHog nor settings.FEATURES has
+            one. None falls back to MITOL_FEATURES_DEFAULT.
         unique_id (str):
             person identifier passed back to posthog which is the display value for
             person. For logged-in users this should be the Keycloak global id
@@ -143,10 +144,10 @@ def is_enabled(
 
     durable_cache.set(cache_key, value) if value is not None else None
 
-    return (
-        value
-        if value is not None
-        else settings.FEATURES.get(name, default or settings.MITOL_FEATURES_DEFAULT)
+    if value is not None:
+        return value
+    return settings.FEATURES.get(
+        name, settings.MITOL_FEATURES_DEFAULT if default is None else default
     )
 
 
@@ -157,7 +158,8 @@ def if_feature_enabled(name: str, *, default: bool | None = None):
 
     Args:
         name (str): Feature flag name
-        default (bool): default value if not set in settings
+        default (bool): passed to is_enabled; None falls back to
+            MITOL_FEATURES_DEFAULT
     """  # noqa: D401
 
     def if_feature_enabled_inner(func):
