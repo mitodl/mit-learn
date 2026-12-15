@@ -93,6 +93,8 @@ RESOURCE_TYPE_GROUP_CHOICES = [
 
 PROGRAM_COURSE_CACHE_KEY_TEST_MODE = "program_course_resource_cache_with_test_mode"
 PROGRAM_COURSE_CACHE_KEY_PUBLISHED = "program_course_resource_cache_published_only"
+# Serializer context key for program_relationships_by_parent's result
+PROGRAM_RELATIONSHIPS_CONTEXT_KEY = "program_relationships"
 
 
 class OfferedBy(ExtendedEnum):

@@ -524,6 +524,9 @@ SOURCE_EXCLUDED_FIELDS = [
     # Indexed by dynamic mapping until the serializer stopped emitting it;
     # excluded so existing indices stop returning the raw feed XML in hits.
     "podcast_episode.rss",
+    # Same for the relationship list the serializer used to emit, which runs to
+    # hundreds of entries for courses with learning materials.
+    "children",
     *[f"content_files.{field}" for field in CONTENT_FILE_LARGE_FIELDS],
 ]
 

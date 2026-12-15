@@ -19,6 +19,7 @@ from qdrant_client import AsyncQdrantClient, QdrantClient, models
 from learning_resources.constants import (
     CONTENT_FILE_LARGE_FIELDS,
     PROGRAM_COURSE_CACHE_KEY_TEST_MODE,
+    PROGRAM_RELATIONSHIPS_CONTEXT_KEY,
 )
 from learning_resources.models import (
     ASSESSMENT_Q,
@@ -31,6 +32,7 @@ from learning_resources.serializers import (
     ContentFileSerializer,
     LearningResourceMetadataDisplaySerializer,
     LearningResourceSerializer,
+    program_relationships_by_parent,
 )
 from learning_resources.utils import (
     html_to_markdown,
@@ -665,14 +667,18 @@ def _chunk_markdown_documents(text, metadata):
     return split_docs
 
 
-def _metadata_serializer_context():
+def _metadata_serializer_context(serialized_resources=()):
     """
     Context for the metadata display serializer, including the per-batch
-    cache the program course lookups populate.
+    cache the program course lookups populate and the relationships of the
+    programs among serialized_resources, loaded in one query.
     """
     return {
         PROGRAM_COURSE_CACHE_KEY_TEST_MODE: {},
         "include_test_mode_children": True,
+        PROGRAM_RELATIONSHIPS_CONTEXT_KEY: program_relationships_by_parent(
+            serialized_resources
+        ),
     }
 
 
@@ -842,7 +848,8 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
     ids = []
     encoder_dense = dense_encoder()
     encoder_sparse = sparse_encoder()
-    serializer_context = _metadata_serializer_context()
+    serialized_resources = list(serialized_resources)
+    serializer_context = _metadata_serializer_context(serialized_resources)
 
     content_chunks = []
     content_texts = []
@@ -1335,7 +1342,8 @@ def _embed_course_metadata_as_contentfile(serialized_resources):
     client = qdrant_client(CONTENT_FILES_COLLECTION_NAME)
     encoder_dense = dense_encoder()
     encoder_sparse = sparse_encoder()
-    serializer_context = _metadata_serializer_context()
+    serialized_resources = list(serialized_resources)
+    serializer_context = _metadata_serializer_context(serialized_resources)
     metadata = []
     ids = []
     docs = []

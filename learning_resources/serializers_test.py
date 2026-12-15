@@ -5,6 +5,8 @@ import datetime
 from decimal import Decimal
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from channels.factories import (
     ChannelDepartmentDetailFactory,
@@ -16,6 +18,7 @@ from learning_resources import factories, serializers
 from learning_resources.constants import (
     CURRENCY_USD,
     LEARNING_MATERIAL_RESOURCE_TYPE_GROUP,
+    PROGRAM_RELATIONSHIPS_CONTEXT_KEY,
     Availability,
     CertificationType,
     Format,
@@ -396,9 +399,6 @@ def test_learning_resource_serializer(  # noqa: PLR0913
         "languages": resource.languages,
         "last_modified": drf_datetime(resource.last_modified),
         "require_summaries": resource.require_summaries,
-        "children": serializers.LearningResourceRelationshipChildField(
-            resource.children.all(), many=True
-        ).data,
         "offered_by": serializers.LearningResourceOfferorSerializer(
             instance=resource.offered_by
         ).data,
@@ -1640,6 +1640,105 @@ def test_get_program_courses_ignores_non_program_relations():
 
     assert len(result) == 1
     assert result[0]["title"] == "Program Course"
+
+
+def test_get_program_courses_follows_relationship_position():
+    """program_courses lists a program's courses by relationship position, not id"""
+    first, second = (
+        CourseFactory.create(learning_resource__title=title).learning_resource
+        for title in ("First", "Second")
+    )
+    program_lr = ProgramFactory.create(courses=[]).learning_resource
+    for position, course in [(1, second), (0, first)]:
+        LearningResourceRelationship.objects.create(
+            parent=program_lr,
+            child=course,
+            position=position,
+            relation_type=LearningResourceRelationTypes.PROGRAM_COURSES,
+        )
+
+    metadata = serializers.LearningResourceMetadataDisplaySerializer(
+        serializers.LearningResourceSerializer(program_lr).data
+    )
+
+    assert [r["title"] for r in metadata.data["program_courses"]] == [
+        "First",
+        "Second",
+    ]
+
+
+def test_program_relationships_by_parent(django_assert_num_queries):
+    """Every program's course and program relationships load in one query, by position"""
+    first, second = (
+        CourseFactory.create(learning_resource__title=title).learning_resource
+        for title in ("First", "Second")
+    )
+    program_lr = ProgramFactory.create(courses=[]).learning_resource
+    for position, course in [(1, second), (0, first)]:
+        LearningResourceRelationship.objects.create(
+            parent=program_lr,
+            child=course,
+            position=position,
+            relation_type=LearningResourceRelationTypes.PROGRAM_COURSES,
+        )
+    LearningResourceRelationship.objects.create(
+        parent=program_lr,
+        child=CourseFactory.create().learning_resource,
+        relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS,
+    )
+    empty_program_lr = ProgramFactory.create(courses=[]).learning_resource
+    serialized = serializers.LearningResourceSerializer(
+        [program_lr, empty_program_lr, CourseFactory.create().learning_resource],
+        many=True,
+    ).data
+
+    with django_assert_num_queries(1):
+        relationships = serializers.program_relationships_by_parent(serialized)
+
+    assert relationships == {
+        program_lr.id: [
+            {
+                "child": first.id,
+                "relation_type": LearningResourceRelationTypes.PROGRAM_COURSES,
+                "position": 0,
+            },
+            {
+                "child": second.id,
+                "relation_type": LearningResourceRelationTypes.PROGRAM_COURSES,
+                "position": 1,
+            },
+        ],
+        empty_program_lr.id: [],
+    }
+
+
+def test_get_program_courses_reads_relationships_from_context():
+    """Relationships passed in the context save get_program_courses its own query"""
+    course_lr = CourseFactory.create(
+        learning_resource__title="Program Course"
+    ).learning_resource
+    program_lr = ProgramFactory.create(courses=[course_lr]).learning_resource
+    serialized = serializers.LearningResourceSerializer(program_lr).data
+
+    def render(context):
+        with CaptureQueriesContext(connection) as queries:
+            program_courses = serializers.LearningResourceMetadataDisplaySerializer(
+                serialized, context=context
+            ).data["program_courses"]
+        return program_courses, len(queries)
+
+    courses_without, queries_without = render({})
+    courses_with, queries_with = render(
+        {
+            PROGRAM_RELATIONSHIPS_CONTEXT_KEY: serializers.program_relationships_by_parent(
+                [serialized]
+            )
+        }
+    )
+
+    assert [course["title"] for course in courses_with] == ["Program Course"]
+    assert courses_with == courses_without
+    assert queries_with == queries_without - 1
 
 
 def test_get_program_courses_recursive_ignores_non_program_relations():
