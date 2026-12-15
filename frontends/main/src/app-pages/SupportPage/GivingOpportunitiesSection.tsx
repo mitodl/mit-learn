@@ -14,6 +14,7 @@ import {
   RiStackLine,
 } from "@remixicon/react"
 import { Section, SectionInner, SectionTitle } from "./SectionLayout"
+import TextLink from "./TextLink"
 import { ONE_PAGER_URLS, OPEN_LEARNING_GIVE_URL } from "./links"
 
 const Inner = styled(SectionInner)(({ theme }) => ({
@@ -179,21 +180,6 @@ const Supports = styled.ul({
   paddingLeft: "16px",
 })
 
-const LearnMore = styled.a(({ theme }) => ({
-  ...theme.typography.subtitle2,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  color: theme.custom.colors.mitRed,
-  svg: {
-    width: "18px",
-    height: "18px",
-  },
-  "&:hover": {
-    textDecoration: "underline",
-  },
-}))
-
 type Opportunity = {
   id: string
   title: string
@@ -296,7 +282,7 @@ const GivingOpportunitiesSection: React.FC = () => (
                   <li key={text}>{text}</li>
                 ))}
               </Supports>
-              <LearnMore
+              <TextLink
                 href={item.href}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -304,7 +290,7 @@ const GivingOpportunitiesSection: React.FC = () => (
               >
                 Learn more
                 <RiArrowRightLine aria-hidden />
-              </LearnMore>
+              </TextLink>
             </Details>
           </Item>
         ))}

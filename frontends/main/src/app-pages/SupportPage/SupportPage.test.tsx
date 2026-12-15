@@ -69,7 +69,7 @@ const OPPORTUNITIES = [
 
 /** An opportunity's expand/collapse button, named by its title and summary. */
 const opportunityButton = (title: string) =>
-  screen.getByRole("button", { name: new RegExp(`^${title}`) })
+  screen.getByRole("button", { name: (name) => name.startsWith(title) })
 
 describe("SupportPage", () => {
   beforeEach(() => {
@@ -364,6 +364,25 @@ describe("SupportPage", () => {
       await findQuote()
       await user.click(previous)
       await findQuote("Another quote.")
+    })
+
+    test("falls back to the first story when a refetch drops the selected one", async () => {
+      const other = factories.testimonial({
+        attestant_name: "Someone Else",
+        quote: "Another quote.",
+      })
+      mockTestimonials([FREESIA, other])
+      const { queryClient } = renderWithProviders(<SupportPage />)
+      await findQuote()
+      await user.click(screen.getByRole("button", { name: "Show next story" }))
+      await findQuote("Another quote.")
+
+      mockTestimonials([FREESIA])
+      await queryClient.refetchQueries()
+      await findQuote()
+      expect(
+        screen.queryByRole("group", { name: "More stories" }),
+      ).not.toBeInTheDocument()
     })
 
     test("shows the hardcoded details for a known attestant", async () => {

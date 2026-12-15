@@ -1,6 +1,7 @@
 import React, { useState } from "react"
 import Image from "next/image"
 import { Skeleton, styled } from "ol-components"
+import { initials } from "ol-utilities"
 import { ActionButton } from "@mitodl/smoot-design"
 import { RiArrowLeftLine, RiArrowRightLine } from "@remixicon/react"
 import { useQuery } from "@tanstack/react-query"
@@ -11,6 +12,7 @@ import { env } from "@/env"
 import { Section, SectionInner, SectionTitle } from "./SectionLayout"
 import { FREESIA_STORY_URL } from "./links"
 import { FEATURED_TESTIMONIAL_PARAMS } from "./queryParams"
+import TextLink from "./TextLink"
 
 /** The design's avatar row fits six beside the arrows. */
 export const MAX_TESTIMONIALS = 6
@@ -90,7 +92,7 @@ const Content = styled.div(({ theme }) => ({
   },
 }))
 
-/** 520×640 at the design width: the photo, with the share prompt below it. */
+/** 520px wide at the design width: the photo, with the share prompt below it. */
 const Left = styled.div(({ theme }) => ({
   flex: "0 1 520px",
   minWidth: 0,
@@ -159,21 +161,6 @@ const Summary = styled.p(({ theme }) => ({
   margin: 0,
   [theme.breakpoints.down("sm")]: {
     ...theme.typography.body2Loose,
-  },
-}))
-
-const TextLink = styled.a(({ theme }) => ({
-  ...theme.typography.subtitle2,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  color: theme.custom.colors.mitRed,
-  svg: {
-    width: "18px",
-    height: "18px",
-  },
-  "&:hover": {
-    textDecoration: "underline",
   },
 }))
 
@@ -259,14 +246,6 @@ const ContentSkeleton = styled(Skeleton)(({ theme }) => ({
 
 const newTab = { target: "_blank", rel: "noopener noreferrer" }
 
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-
 const TestimonialAvatar: React.FC<{ attestation: Attestation }> = ({
   attestation,
 }) => {
@@ -286,11 +265,16 @@ const TestimonialContent: React.FC<{
   attestations: Attestation[]
   shareStoryUrl?: string
 }> = ({ attestations, shareStoryUrl }) => {
-  const [selected, setSelected] = useState(0)
+  const [selectedIndex, setSelected] = useState(0)
+  const count = attestations.length
+  // A refetch can return fewer stories than the visitor's selection; fall back
+  // to the first.
+  const inRange = (i: number) => (i < count ? i : 0)
+  const selected = inRange(selectedIndex)
   const attestation = attestations[selected]
   const extras = TESTIMONIAL_EXTRAS[attestation.attestant_name]
-  const count = attestations.length
-  const step = (by: number) => setSelected((i) => (i + by + count) % count)
+  const step = (by: number) =>
+    setSelected((i) => (inRange(i) + by + count) % count)
 
   const hasLeft = Boolean(attestation.cover || shareStoryUrl)
 
