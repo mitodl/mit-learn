@@ -144,24 +144,12 @@ def parse_date(text_date: str) -> datetime:
     return dt_utc
 
 
-def convert_to_utc(dt: datetime, known_tz: str) -> datetime:
-    """
-    Convert a datetime object to UTC timezone. If its
-    orignal timezone is not known, assume it is in US/Eastern.
-
-    Args:
-        dt (datetime): The datetime object to convert
-        known_tz (str): The timezone string if known
-
-    Returns:
-        datetime: The datetime object in UTC timezone
-    """
-    if not dt:
-        return None
-    if not known_tz:
-        # Assume it is in US/Eastern where MIT is
-        dt = dt.replace(tzinfo=ZoneInfo("US/Eastern"))
-    return dt.astimezone(UTC)
+# Assume US/Eastern (where MIT is) when no timezone is given, always return UTC
+DATEPARSER_SETTINGS = {
+    "TIMEZONE": "US/Eastern",
+    "RETURN_AS_TIMEZONE_AWARE": True,
+    "TO_TIMEZONE": "UTC",
+}
 
 
 def format_time(matched_time: re.Match) -> FormattedTime:
@@ -178,7 +166,7 @@ def format_time(matched_time: re.Match) -> FormattedTime:
     ampm_tz_regex = re.compile(r"(am|pm)\s*([A-Za-z]{2,3})?", re.IGNORECASE)
     ampm, tz = "", ""
     hour = matched_time.group(1) or ""
-    minute = matched_time.group(2) or (":00" if hour else "")
+    minute = (matched_time.group(2) or (":00" if hour else "")).replace(".", ":")
     ampm_and_tz_match = re.search(ampm_tz_regex, matched_time.group(3) or "")
     if ampm_and_tz_match:
         ampm = ampm_and_tz_match.group(1) or ""
@@ -217,7 +205,8 @@ def parse_date_time_range(
     # Try to split the string into start and end times
     split_times = list(
         re.finditer(
-            re.compile(r"(\d{1,2})(:\d{2})?(\D*)", re.IGNORECASE), time_range_str or ""
+            re.compile(r"(\d{1,2})([:.]\d{2})?(\D*)", re.IGNORECASE),
+            time_range_str or "",
         )
     )
     if split_times:
@@ -256,17 +245,22 @@ def parse_date_time_range(
     # Ignore time range and use default time range if dates aren't parsable with it
     start_date = dateparser.parse(
         f"{start_date_str} {start_time.hour}{start_time.minute} "
-        f"{start_time.ampm} {start_time.tz}"
-    ) or dateparser.parse(f"{start_date_str} {default_time_str}")
+        f"{start_time.ampm} {start_time.tz}",
+        settings=DATEPARSER_SETTINGS,
+    ) or dateparser.parse(
+        f"{start_date_str} {default_time_str}", settings=DATEPARSER_SETTINGS
+    )
     end_date = dateparser.parse(
-        f"{end_date_str} {end_time.hour}{end_time.minute} {end_time.ampm} {end_time.tz}"
-    ) or dateparser.parse(f"{end_date_str} {default_time_str}")
+        f"{end_date_str} {end_time.hour}{end_time.minute} "
+        f"{end_time.ampm} {end_time.tz}",
+        settings=DATEPARSER_SETTINGS,
+    ) or dateparser.parse(
+        f"{end_date_str} {default_time_str}", settings=DATEPARSER_SETTINGS
+    )
 
     if end_date and start_date and end_date < start_date:
         # This is nonsensical, so just set the end date to the start date
         end_date = start_date
     if not start_date:
         log.error("Failed to parse start date %s", start_date_str)
-    return convert_to_utc(start_date, start_time.tz), convert_to_utc(
-        end_date, end_time.tz
-    )
+    return start_date, end_date
