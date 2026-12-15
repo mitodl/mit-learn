@@ -78,3 +78,10 @@ def _reset_content_vector_caches():
     yield
     _encoder_dim.cache_clear()
     views._content_vectors_checked.clear()  # noqa: SLF001
+
+
+@pytest.fixture(autouse=True)
+def _content_arms_off(settings):
+    """Both content search arms default on; tests turn on the ones they check"""
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0
+    settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = 0

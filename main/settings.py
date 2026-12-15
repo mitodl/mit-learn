@@ -956,14 +956,20 @@ VECTOR_SEARCH_PAGE_MAX_LIMIT = get_int("VECTOR_SEARCH_PAGE_MAX_LIMIT", 200)
 # content vectors in the same upsert, so a re-embedded resource stays findable
 # by its attachments. Search skips an arm whose vector the collection lacks.
 #
+# Kept low so content is a modest boost: ranking 1st in both content arms must
+# add less than the gap between 1st and 2nd in both metadata arms, or a strong
+# transcript match overtakes an exact title match. Qdrant scores an arm as
+# 1/(rank/weight + k - 1), k=2, so 0.15 and 0.1 add at most 0.22 against a gap
+# of 0.33. Raising k narrows that gap faster than it shrinks the boost.
+#
 # Content chunk rescore (MaxSim); it reorders candidates, it can't add them.
 VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = get_float(
-    name="VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", default=0.5
+    name="VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", default=0.15
 )
 
 # Keyword search over full content text; it can add candidates.
 VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = get_float(
-    name="VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", default=0.3
+    name="VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", default=0.1
 )
 
 # Minimum best-chunk similarity for a content rank; without it RRF would rank
@@ -972,13 +978,23 @@ VECTOR_SEARCH_CONTENT_MIN_SCORE = get_float(
     name="VECTOR_SEARCH_CONTENT_MIN_SCORE", default=0.3
 )
 
+# Minimum sparse score for a content keyword rank (0 = off). RRF ranks a match on
+# one common word however weak it is, and this drops those. Off by default:
+# BM25 scores are unbounded and vary by query, so tune it against the deployed
+# sparse encoder; a value found with SparseHashEncoder locally won't carry over.
+VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE = get_float(
+    name="VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE", default=0
+)
+
 # Max content chunks embedded per resource, sampled evenly (0 = off).
 QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = get_int(
     name="QDRANT_RESOURCE_CONTENT_MAX_CHUNKS", default=64
 )
 
 # Content chunk vectors are truncated to this size (Matryoshka encoders only;
-# 0 = full). Changing it requires deleting the content vector (delete_vector_name).
+# 0 = full). To change it: set VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT to 0, delete
+# the content vector (delete_vector_name), run create_qdrant_collections, then
+# re-embed. Until then indexing and search skip the vector of the old size.
 QDRANT_RESOURCE_CONTENT_VECTOR_DIM = get_int(
     name="QDRANT_RESOURCE_CONTENT_VECTOR_DIM", default=512
 )

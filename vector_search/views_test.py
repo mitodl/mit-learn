@@ -43,13 +43,6 @@ from vector_search.views import (
 )
 
 
-@pytest.fixture(autouse=True)
-def _no_content_rescore(settings):
-    """Turn off the content arms; they are tested in utils_test.py"""
-    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0
-    settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = 0
-
-
 @pytest.fixture
 def content_file_viewer(client, django_user_model):
     """Log in a user permitted to view content-file search results."""

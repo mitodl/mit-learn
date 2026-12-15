@@ -232,8 +232,6 @@ EMBEDDING_EXCLUDED_METADATA_FIELDS = (
     "free",
     "price",
     "extra_price_info",
-    "certification",
-    "platform",
 )
 
 # Suffix of the resource content vectors' names, after the encoder's name.

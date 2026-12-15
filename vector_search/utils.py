@@ -846,6 +846,7 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
 
     content_chunks = []
     content_texts = []
+    content_vectors = None
 
     for doc in serialized_resources:
         embedding_context = _learning_resource_embedding_context(
@@ -857,14 +858,16 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
             # vector it still holds.
             continue
         content_text = _resource_content_text(doc)
+        if content_text and content_vectors is None:
+            content_vectors = _writable_content_vectors()
         # Set before the gate so both branches persist it: the skip branch
         # overwrites the whole payload, and the value it writes is the one
         # already stored (that is why it is skipping).
         doc[RESOURCE_EMBEDDING_CHECKSUM_FIELD] = resource_embedding_checksum(
-            embedding_context, content_text
+            embedding_context, content_text, content_vectors
         )
         if not should_generate_resource_embeddings(
-            doc, embedding_context, content_text
+            doc, embedding_context, content_text, content_vectors
         ):
             update_learning_resource_payload(doc)
             if refreshed_point_ids is not None and doc.get("id") is not None:
@@ -874,10 +877,15 @@ def _process_resource_embeddings(serialized_resources, refreshed_point_ids=None)
         ids.append(vector_point_id(vector_point_key(doc)))
         docs.append(embedding_context)
         # Chunk only what is being re-embedded; the gate needs just the text.
+        stored = content_vectors or ()
         content_chunks.append(
-            _resource_content_chunks(doc) if dense_content_vectors_supported() else []
+            _resource_content_chunks(doc)
+            if resource_content_vector_name() in stored
+            else []
         )
-        content_texts.append(content_text)
+        content_texts.append(
+            content_text if resource_content_sparse_vector_name() in stored else ""
+        )
     if len(docs) > 0:
         embeddings = encoder_dense.embed_documents(docs)
         sparse_embeddings = encoder_sparse.embed_documents(docs)
@@ -954,6 +962,55 @@ def dense_content_vectors_supported():
     return not dense_encoder().requires_cloud_inferencing
 
 
+def supported_content_vectors():
+    """Return the names of the content vectors the encoders can produce."""
+    names = {resource_content_sparse_vector_name()}
+    if dense_content_vectors_supported():
+        names.add(resource_content_vector_name())
+    return frozenset(names)
+
+
+def usable_content_vectors(collection_params):
+    """
+    Return the content vectors that can be queried and written, given the
+    resources collection's params: those that exist and, for the dense one, are
+    the configured size. Qdrant rejects a query or upsert that names any other.
+    """
+    vectors = collection_params.vectors
+    sparse_vectors = collection_params.sparse_vectors
+    usable = set()
+    for name in supported_content_vectors():
+        if name == resource_content_vector_name():
+            existing = vectors.get(name) if isinstance(vectors, dict) else None
+            if existing is not None and existing.size == resource_content_vector_dim():
+                usable.add(name)
+        elif name in (sparse_vectors or {}):
+            usable.add(name)
+    return frozenset(usable)
+
+
+def _writable_content_vectors():
+    """
+    Return the content vectors resource points can carry right now.
+
+    Read from the collection rather than cached: ensure_qdrant_collections runs
+    once per process, so a vector deleted since then would not be recreated and
+    every upsert naming it would fail.
+    """
+    usable = usable_content_vectors(
+        qdrant_client(RESOURCES_COLLECTION_NAME)
+        .get_collection(RESOURCES_COLLECTION_NAME)
+        .config.params
+    )
+    if unusable := supported_content_vectors() - usable:
+        logger.warning(
+            "Embedding resources without %s: missing from the collection, or "
+            "not the configured size",
+            ", ".join(sorted(unusable)),
+        )
+    return usable
+
+
 def resource_content_vector_dim():
     """Return the configured content vector size if below the encoder's."""
     encoder_dim = _encoder_dim(dense_encoder())
@@ -978,6 +1035,19 @@ def content_vector(vector):
     return values.tolist()
 
 
+def _embedding_request_size():
+    """
+    Return how many chunks to embed per request, to stay under OpenAI's limits:
+    300,000 tokens per request, max array size 2048
+    (https://platform.openai.com/docs/guides/rate-limits).
+
+    The 0.9 factor leaves headroom: markdown header prefixes are prepended
+    after the chunk-size split, so real chunks can exceed the nominal size.
+    """
+    chunk_size = settings.CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE or 512
+    return max(1, min(2048, int(300000 * 0.9 / chunk_size)))
+
+
 def _embed_content_chunks(chunk_lists):
     """
     Embed each resource's content chunks into its content multivector.
@@ -991,18 +1061,7 @@ def _embed_content_chunks(chunk_lists):
     if not flat or not dense_content_vectors_supported():
         return [None] * len(chunk_lists)
     encoder_dense = dense_encoder()
-    # Stay under the embedding API's per-request limits
-    request_size = max(
-        1,
-        min(
-            2048,
-            int(
-                300000
-                * 0.9
-                / (settings.CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE or 512)
-            ),
-        ),
-    )
+    request_size = _embedding_request_size()
     vectors = []
     for start in range(0, len(flat), request_size):
         vectors.extend(
@@ -1131,16 +1190,18 @@ def _set_payload(points, document, param_map, collection_name):
         )
 
 
-def _content_vectors_signature():
+def _content_vectors_signature(content_vectors):
     """
-    Return the settings that, with the content text, determine a resource's
-    content vectors: how the text is chunked, how many chunks are kept, their
-    vector size, and the sparse term cap.
+    Return what, with the content text, determines a resource's content
+    vectors: which of them are stored, how the text is chunked, how many chunks
+    are kept, their vector size, and the sparse term cap.
     """
     return "\x1f".join(
         str(value)
         for value in (
-            dense_content_vectors_supported() and resource_content_vector_dim(),
+            resource_content_vector_name() in content_vectors
+            and resource_content_vector_dim(),
+            resource_content_sparse_vector_name() in content_vectors,
             settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS,
             settings.CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE,
             settings.CONTENT_FILE_EMBEDDING_CHUNK_OVERLAP,
@@ -1150,12 +1211,18 @@ def _content_vectors_signature():
     )
 
 
-def resource_embedding_checksum(embedding_context, content_text=""):
+def resource_embedding_checksum(
+    embedding_context, content_text="", content_vectors=None
+):
     """
     Checksum the text a resource point's vectors were generated from: the
     metadata context and the content text, with the settings that turn the
     content text into vectors. Chunks follow from those, so the embed gate
     never has to chunk a resource it then skips.
+
+    content_vectors names the content vectors being stored (default: all the
+    encoders support). One skipped because the collection can't take it changes
+    the checksum, so the resource is re-embedded once the collection can.
 
     Stored alongside the point under RESOURCE_EMBEDDING_CHECKSUM_FIELD so the
     embed gate can compare what was actually embedded against what we would
@@ -1167,19 +1234,22 @@ def resource_embedding_checksum(embedding_context, content_text=""):
     """
     text = f"{RESOURCE_EMBEDDING_VERSION}\n{embedding_context}"
     if content_text:
-        text += f"\n\x1f{_content_vectors_signature()}\x1e{content_text}"
+        if content_vectors is None:
+            content_vectors = supported_content_vectors()
+        signature = _content_vectors_signature(content_vectors)
+        text += f"\n\x1f{signature}\x1e{content_text}"
     return checksum_for_content(text)
 
 
 def should_generate_resource_embeddings(
-    serialized_document, embedding_context, content_text=""
+    serialized_document, embedding_context, content_text="", content_vectors=None
 ):
     """
     Determine if we should generate embeddings for a learning resource
 
-    embedding_context and content_text are what the caller is about to embed
-    -- rendering them is not cheap, so the caller passes the ones it already
-    has.
+    embedding_context, content_text and content_vectors are what the caller is
+    about to embed -- rendering them is not cheap, so the caller passes the
+    ones it already has.
 
     Points embedded before the checksum existed carry no stored value and are
     re-embedded once, which is what pulls the existing catalog onto a new
@@ -1196,7 +1266,7 @@ def should_generate_resource_embeddings(
         return True
     stored_checksum = (response[0].payload or {}).get(RESOURCE_EMBEDDING_CHECKSUM_FIELD)
     return stored_checksum != resource_embedding_checksum(
-        embedding_context, content_text
+        embedding_context, content_text, content_vectors
     )
 
 
@@ -1346,22 +1416,7 @@ def _generate_content_file_points(serialized_content, stored_payloads):
     encoder_dense = dense_encoder()
     encoder_sparse = sparse_encoder()
 
-    """
-    Break up requests according to chunk size to stay under openai limits
-    300,000 tokens per request
-    max array size: 2048
-    see: https://platform.openai.com/docs/guides/rate-limits
-
-    The 0.9 factor leaves headroom: markdown header prefixes are prepended
-    after the chunk-size split, so real chunks can exceed the nominal size.
-    """
-    request_chunk_size = max(
-        1,
-        min(
-            2048,
-            int(300000 * 0.9 / settings.CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE),
-        ),
-    )
+    request_chunk_size = _embedding_request_size()
 
     for doc in serialized_content:
         embedding_context = _content_file_embedding_context(doc)

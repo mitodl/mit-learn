@@ -43,7 +43,6 @@ from vector_search.utils import (
     check_missing_content_file_ids,
     collection_param_map,
     content_vector,
-    dense_content_vectors_supported,
     dense_encoder,
     order_by_query,
     qdrant_query_conditions,
@@ -53,6 +52,7 @@ from vector_search.utils import (
     score_formula_overrides,
     score_formula_query,
     sparse_encoder,
+    usable_content_vectors,
 )
 
 log = logging.getLogger(__name__)
@@ -77,7 +77,7 @@ async def _available_content_vectors():
     most every CONTENT_VECTORS_CHECK_SECONDS.
 
     Querying a vector the collection lacks (before update_qdrant_indexes adds
-    it, or with a cloud-inference encoder) is a Qdrant error, not empty results.
+    it), or one of another size, is a Qdrant error, not empty results.
     """
     wanted = (resource_content_vector_name(), resource_content_sparse_vector_name())
     now = time.monotonic()
@@ -88,20 +88,16 @@ async def _available_content_vectors():
         collection = await async_qdrant_client(
             RESOURCES_COLLECTION_NAME
         ).get_collection(RESOURCES_COLLECTION_NAME)
+        # Off the event loop: the size check can ask the encoder its size
+        available = await db_sync_to_async(usable_content_vectors)(
+            collection.config.params
+        )
     except Exception:
         log.exception("Could not read the content vectors of the resources collection")
         return frozenset()
-    params = collection.config.params
-    names = set()
-    for vectors in (params.vectors, params.sparse_vectors):
-        if isinstance(vectors, dict):
-            names.update(vectors)
-    if not dense_content_vectors_supported():
-        names.discard(wanted[0])
-    available = frozenset(name for name in wanted if name in names)
     if missing := set(wanted) - available:
         log.warning(
-            "Resources collection has no %s; skipping those content arms",
+            "Resources collection has no usable %s; skipping those content arms",
             ", ".join(sorted(missing)),
         )
     _content_vectors_checked[wanted] = (now, available)
@@ -340,31 +336,33 @@ class QdrantView(AsyncAPIView):
                 )
                 or identity_formula_query
             )
+
+            def arm(formula, query, using, min_score=None):
+                """
+                Search one vector, then rescore its candidates by formula.
+                min_score applies to the raw score, before any boosts.
+                """
+                return models.Prefetch(
+                    query=formula,
+                    limit=prefetch_limit,
+                    prefetch=[
+                        models.Prefetch(
+                            filter=search_filter,
+                            query=query,
+                            using=using,
+                            limit=prefetch_limit,
+                            score_threshold=min_score,
+                        )
+                    ],
+                )
+
             prefetch_params = [
-                models.Prefetch(
-                    query=sparse_formula_query,
-                    limit=prefetch_limit,
-                    prefetch=[
-                        models.Prefetch(
-                            filter=search_filter,
-                            query=sparse_query,
-                            using=encoder_sparse.model_short_name(),
-                            limit=prefetch_limit,
-                        )
-                    ],
+                arm(
+                    sparse_formula_query,
+                    sparse_query,
+                    encoder_sparse.model_short_name(),
                 ),
-                models.Prefetch(
-                    query=dense_formula_query,
-                    limit=prefetch_limit,
-                    prefetch=[
-                        models.Prefetch(
-                            filter=search_filter,
-                            query=dense_query,
-                            using=encoder_dense.model_short_name(),
-                            limit=prefetch_limit,
-                        )
-                    ],
-                ),
+                arm(dense_formula_query, dense_query, encoder_dense.model_short_name()),
             ]
             fusion_weights = [1.0, 1.0]
             content_keyword_weight, content_weight = await _content_arm_weights(
@@ -374,17 +372,13 @@ class QdrantView(AsyncAPIView):
                 # Keyword search over full content text; can find resources
                 # the metadata arms missed.
                 prefetch_params.append(
-                    models.Prefetch(
-                        query=sparse_formula_query,
-                        limit=prefetch_limit,
-                        prefetch=[
-                            models.Prefetch(
-                                filter=search_filter,
-                                query=sparse_query,
-                                using=resource_content_sparse_vector_name(),
-                                limit=prefetch_limit,
-                            )
-                        ],
+                    arm(
+                        sparse_formula_query,
+                        sparse_query,
+                        resource_content_sparse_vector_name(),
+                        # None, not 0: hashed sparse scores can be negative
+                        min_score=settings.VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE
+                        or None,
                     )
                 )
                 fusion_weights.append(content_keyword_weight)
