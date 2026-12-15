@@ -13,16 +13,18 @@ import {
   useComplianceForm,
 } from "@/page-components/ComplianceForm/ComplianceForm"
 import type { ComplianceField } from "@/page-components/ComplianceForm/complianceFields"
+import type { ComplianceCheckResult } from "@/page-components/ComplianceForm/complianceCheck"
 
 type JustInTimeDialogProps = {
   rejectedFields?: ComplianceField[]
   /**
-   * Retries the rejected action once the profile is saved, resolving with any
-   * fields that are still rejected - the dialog stays open on those, and
-   * closes once none are left. Must not reject: report a failed attempt as
-   * fields to fix, or as none (closing the dialog) when nothing here can help.
+   * Retries the rejected action once the profile is saved. The dialog stays
+   * open on any fields still to fix, and otherwise closes as saved - after a
+   * decline too, which is left to checkout, since it runs the same check.
+   * Must not reject: report a failed attempt as fields to fix, or as
+   * `eligible` (closing the dialog) when nothing here can help.
    */
-  retry?: () => Promise<ComplianceField[]>
+  retry?: () => Promise<ComplianceCheckResult>
 }
 
 /**
@@ -49,16 +51,8 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
   }
   const form = useComplianceForm({
     rejectedFields,
-    retry:
-      retry &&
-      (async () => {
-        const fields = await retry()
-        return fields.length > 0
-          ? { kind: "fields", fields }
-          : { kind: "eligible" }
-      }),
+    retry,
     onSaved,
-    // `retry` never reports a decline here.
     onDeclined: onSaved,
   })
   const { busy } = form

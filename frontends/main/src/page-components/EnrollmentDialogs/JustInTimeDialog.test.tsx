@@ -17,6 +17,7 @@ import type { PartialDeep } from "type-fest"
 import NiceModal from "@ebay/nice-modal-react"
 import { getDescriptionFor } from "ol-test-utilities"
 import * as Sentry from "@sentry/nextjs"
+import type { ComplianceCheckResult } from "@/page-components/ComplianceForm/complianceCheck"
 import { JustInTimeDialog } from "./JustInTimeDialog"
 
 jest.mock("@sentry/nextjs", () => ({
@@ -131,7 +132,7 @@ describe("JustInTimeDialog", () => {
     renderWithProviders(null)
     const retry = jest
       .fn()
-      .mockResolvedValue(["last_name"])
+      .mockResolvedValue({ kind: "fields", fields: ["last_name"] })
     await act(async () => {
       NiceModal.show(JustInTimeDialog, {
         rejectedFields: ["postal_code"],
@@ -180,8 +181,8 @@ describe("JustInTimeDialog", () => {
     })
     const retry = jest
       .fn()
-      .mockResolvedValueOnce(["postal_code"])
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ kind: "fields", fields: ["postal_code"] })
+      .mockResolvedValueOnce({ kind: "eligible" })
     renderWithProviders(null)
     let result: Promise<unknown> = Promise.resolve()
     await act(async () => {
@@ -236,9 +237,12 @@ describe("JustInTimeDialog", () => {
       legal_address: legalAddress,
       user_profile: { year_of_birth: 1990 },
     })
-    let finishRetry: (fields: never[]) => void = () => {}
+    let finishRetry: (result: ComplianceCheckResult) => void = () => {}
     const retry = jest.fn(
-      () => new Promise<never[]>((resolve) => (finishRetry = resolve)),
+      () =>
+        new Promise<ComplianceCheckResult>(
+          (resolve) => (finishRetry = resolve),
+        ),
     )
     renderWithProviders(null)
     let result: Promise<unknown> = Promise.resolve()
@@ -277,7 +281,7 @@ describe("JustInTimeDialog", () => {
     await user.keyboard("{Escape}")
     expect(dialog).toBeInTheDocument()
 
-    await act(async () => finishRetry([]))
+    await act(async () => finishRetry({ kind: "eligible" }))
     await expect(result).resolves.toBe(true)
   })
 
