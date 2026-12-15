@@ -28,6 +28,10 @@ import CourseEnrollmentDialog from "./CourseEnrollmentDialog"
 import { faker } from "@faker-js/faker/locale/en"
 import invariant from "tiny-invariant"
 import { mitxonlineLegacyUrl } from "@/common/mitxonline"
+import { FeatureFlags } from "@/common/feature_flags"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
+
+jest.mock("@/common/useFeatureFlag")
 import * as routes from "@/common/urls"
 import { trackAddToCart, trackBeginCheckout } from "@/common/analytics/gtm"
 
@@ -108,6 +112,7 @@ describe("CourseEnrollmentDialog", () => {
   setupLocationMock()
 
   beforeEach(() => {
+    jest.mocked(useFeatureFlag).mockReturnValue(false)
     // Enrolling and adding to cart both consult the MITx Online profile through
     // the compliance gate. The factory default has nothing missing, so it passes
     // straight through; see JustInTimeDialog tests for the blocked case.
@@ -435,6 +440,34 @@ describe("CourseEnrollmentDialog", () => {
           body: { run_id: run.id },
         })
       })
+    })
+
+    test("with learn-cart on, Add to Cart closes the dialog as it opens Learn's cart", async () => {
+      jest
+        .mocked(useFeatureFlag)
+        .mockImplementation((flag) => flag === FeatureFlags.LearnCart)
+      const run = upgradeableRun()
+      const product = run.products[0]
+      invariant(product, "Upgradeable run must have a product")
+      setMockResponse.delete(mitxUrls.baskets.clear(), undefined)
+      setMockResponse.post(
+        mitxUrls.baskets.createFromProduct(product.id),
+        mitxFactories.baskets.basket(),
+      )
+      const { location } = renderWithProviders(<div />)
+      await openDialog(mitxFactories.courses.course({ courseruns: [run] }))
+
+      await user.click(
+        screen.getByRole("button", {
+          name: /Add to Cart.*to get a Certificate/i,
+        }),
+      )
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      )
+      expect(location.current.pathname).toBe(routes.CART_VIEW)
+      expect(window.location.assign).not.toHaveBeenCalled()
     })
 
     test("Clicking upgrade link adds product to basket and redirects to cart", async () => {

@@ -64,7 +64,8 @@ const DIALOG_BUSY = Symbol("dialog busy")
  * should abandon the action **silently** — a cancel is not an error, so callers
  * must not surface a failure message for it.
  *
- * Paid and checkout paths are gated centrally inside `useReplaceBasketItem`.
+ * Paid and checkout paths are checked centrally behind `useReplaceBasketItem`:
+ * by this gate, or with `learn-cart` on, by Learn's `/cart`.
  *
  * The profile can also be complete yet still unusable: CyberSource refuses
  * some values (e.g. a last name of "."), and MITx Online then rejects the

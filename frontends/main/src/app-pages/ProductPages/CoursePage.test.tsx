@@ -162,7 +162,11 @@ const waitForCoursePageToSettle = async (pageTitle: string) => {
 
 describe("CoursePage", () => {
   beforeEach(() => {
-    mockedUseFeatureFlag.mockReturnValue(true)
+    // Paid enrollment here goes to MITx Online's cart; with learn-cart on it
+    // goes to Learn's, which useReplaceBasketItem's tests cover.
+    mockedUseFeatureFlag.mockImplementation(
+      (flag) => flag !== FeatureFlags.LearnCart,
+    )
   })
 
   test("Page has expected headings", async () => {
