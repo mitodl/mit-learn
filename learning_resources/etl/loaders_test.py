@@ -2842,6 +2842,86 @@ def test_load_podcast_no_episodes(mock_upsert_tasks, podcast_platform):
     mock_upsert_tasks.batch_deindex_resources.assert_called_once()
 
 
+def _episode_data(learning_resource_offeror, topics):
+    """Build transformed data for a new podcast episode with these topic names"""
+    episode = LearningResourceFactory.build(is_podcast_episode=True)
+    data = model_to_dict(episode, exclude=non_transformable_attributes)
+    data["image"] = {"url": episode.image.url}
+    data["offered_by"] = {"name": learning_resource_offeror.name}
+    data["topics"] = [{"name": name} for name in topics]
+    return data
+
+
+@pytest.mark.parametrize(
+    ("model_topics", "expected_topics"),
+    [(["Biology"], {"Biology"}), ([], {"History"})],
+)
+def test_load_podcast_episode_topics_from_decision_model(  # noqa: PLR0913
+    mocker,
+    learning_resource_offeror,
+    podcast_platform,
+    no_decision_model_topics,
+    model_topics,
+    expected_topics,
+):
+    """A new episode gets the model's topics, or the podcast's if the model has none"""
+    for name in ("Biology", "History"):
+        LearningResourceTopicFactory.create(name=name, parent=None)
+    no_decision_model_topics.return_value = model_topics
+
+    episode = load_podcast_episode(
+        _episode_data(learning_resource_offeror, ["History"])
+    )
+
+    assert {topic.name for topic in episode.topics.all()} == expected_topics
+    no_decision_model_topics.assert_called_once()
+
+
+def test_load_podcast_episode_keeps_its_topics(
+    learning_resource_offeror, podcast_platform, no_decision_model_topics
+):
+    """An episode that already has topics is not asked about again"""
+    biology = LearningResourceTopicFactory.create(name="Biology", parent=None)
+    LearningResourceTopicFactory.create(name="History", parent=None)
+    data = _episode_data(learning_resource_offeror, ["History"])
+    existing = LearningResourceFactory.create(
+        is_podcast_episode=True,
+        readable_id=data["readable_id"],
+        platform=podcast_platform,
+        topics=[biology],
+    )
+
+    episode = load_podcast_episode(data)
+
+    assert episode.id == existing.id
+    assert [topic.name for topic in episode.topics.all()] == ["Biology"]
+    no_decision_model_topics.assert_not_called()
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_load_podcast_topics(
+    learning_resource_offeror, podcast_platform, no_decision_model_topics, configured
+):
+    """A podcast keeps its configured topics, and gets the model's if it has none"""
+    for name in ("Biology", "History"):
+        LearningResourceTopicFactory.create(name=name, parent=None)
+    no_decision_model_topics.return_value = ["Biology"]
+    podcast = PodcastFactory.build(episodes=[]).learning_resource
+    podcast_data = model_to_dict(podcast, exclude=non_transformable_attributes)
+    podcast_data["image"] = {"url": podcast.image.url}
+    podcast_data["offered_by"] = {"name": learning_resource_offeror.name}
+    podcast_data["topics"] = [{"name": "History"}] if configured else []
+    podcast_data["episodes"] = [_episode_data(learning_resource_offeror, [])]
+
+    result = load_podcast(podcast_data)
+
+    assert [topic.name for topic in result.topics.all()] == (
+        ["History"] if configured else ["Biology"]
+    )
+    # the episode is always asked, the podcast only when it has no topics
+    assert no_decision_model_topics.call_count == (1 if configured else 2)
+
+
 @pytest.mark.parametrize("podcast_exists", [True, False])
 @pytest.mark.parametrize("is_published", [True, False])
 def test_load_podcast(  # noqa: PLR0913

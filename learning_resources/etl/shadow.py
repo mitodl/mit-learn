@@ -426,7 +426,13 @@ def _resource_changes(
         skip=_IDENTITY | (_RUN_DERIVED if has_runs else set()),
     )
     topics = data.get("topics")
-    if topics is not None and (topics or resource_type != DOCUMENT):
+    # The decision model picks the topics of an item that has none (documents,
+    # podcasts) and of every podcast episode, so those can't be predicted here.
+    if (
+        topics is not None
+        and resource_type != PODCAST_EPISODE
+        and (topics or resource_type not in {DOCUMENT, PODCAST})
+    ):
         _note(
             changes,
             "topics",

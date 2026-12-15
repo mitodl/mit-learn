@@ -1684,7 +1684,13 @@ def load_podcast_episode(episode_data: dict) -> LearningResource:
             learning_resource=learning_resource, defaults=episode_model_data
         )
     load_image(learning_resource, image_data)
-    load_topics(learning_resource, topics_data)
+    # An episode gets its own topics from the decision model, falling back to the
+    # podcast's when the model has none. Once it has topics it keeps them, so the
+    # model is asked about each episode once rather than on every load.
+    if created or not learning_resource.topics.exists():
+        load_topics(
+            learning_resource, similar_topics_action(learning_resource) or topics_data
+        )
     load_offered_by(learning_resource, offered_bys_data)
     load_departments(learning_resource, departments_data)
 
@@ -1748,9 +1754,14 @@ def load_podcast(podcast_data: dict) -> LearningResource | None:
             learning_resource=learning_resource, defaults=podcast_model_data
         )
         load_image(learning_resource, image_data)
-        load_topics(learning_resource, topics_data)
+        if topics_data:
+            load_topics(learning_resource, topics_data)
         load_offered_by(learning_resource, offered_by_data)
         load_departments(learning_resource, departments_data)
+    if not topics_data:
+        # a podcast without configured topics gets them from the decision model,
+        # outside the transaction since it is a network call
+        load_topics(learning_resource, similar_topics_action(learning_resource))
 
     episode_ids = []
     if learning_resource.published:
