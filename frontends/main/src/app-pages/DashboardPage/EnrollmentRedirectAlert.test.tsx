@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@/test-utils"
 import EnrollmentRedirectAlert from "./EnrollmentRedirectAlert"
-import { DASHBOARD_MY_LEARNING } from "@/common/urls"
+import { DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { trackCheckoutCompleted } from "@/common/analytics/gtm"
 import { capturePostHog } from "@/common/analytics/posthog"
@@ -320,6 +320,45 @@ describe("EnrollmentRedirectAlert", () => {
         /Your certificate track enrollment is confirmed/i,
       ),
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: "View your receipt" }),
+    ).toHaveAttribute("href", receiptView(18))
+  })
+
+  test("links the paid alert to the order's receipt", async () => {
+    setMockResponse.get(
+      mitxonline.urls.orders.receipt(17),
+      mitxonline.factories.orders.order(),
+    )
+
+    renderWithProviders(<EnrollmentRedirectAlert />, {
+      url: "/dashboard?order_status=fulfilled&order_id=17",
+    })
+
+    expect(
+      await screen.findByRole("link", { name: "View your receipt" }),
+    ).toHaveAttribute("href", receiptView(17))
+  })
+
+  test("links the processing alert to the order's receipt when the order is named", async () => {
+    renderWithProviders(<EnrollmentRedirectAlert />, {
+      url: "/dashboard?order_status=pending&order_id=17",
+    })
+
+    expect(
+      await screen.findByRole("link", { name: "View your receipt" }),
+    ).toHaveAttribute("href", receiptView(17))
+  })
+
+  test("shows no receipt link for a processing alert without an order", async () => {
+    renderWithProviders(<EnrollmentRedirectAlert />, {
+      url: "/dashboard?order_status=pending",
+    })
+
+    await screen.findByText(/Your payment is being processed/)
+    expect(
+      screen.queryByRole("link", { name: "View your receipt" }),
+    ).not.toBeInTheDocument()
   })
 
   test.each(["pending", "review"])(
