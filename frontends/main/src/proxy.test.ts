@@ -255,11 +255,34 @@ describe("proxy", () => {
       expect(response.headers.get("Surrogate-Key")).toBeNull()
     })
 
-    test("leaves non-page routes alone — CSP only governs documents", () => {
-      for (const pathname of ["/healthcheck", "/images/hero/hero-1.png"]) {
+    test("leaves Next.js internals and the healthcheck alone", () => {
+      for (const pathname of ["/healthcheck", "/_next/static/chunk.js"]) {
         expect(proxy(makeRequest(pathname)).headers.get(CSP_HEADER)).toBeNull()
       }
     })
+
+    /**
+     * isPageRoute() treats an asset-like suffix as a static file, which is
+     * right for caching but would leave these documents without a policy:
+     * /video/embed/abc.js renders the embed not-found page and
+     * /games/arithmix/<x>.js matches the game's catch-all page. A page that
+     * sends no policy reports no violations, so the gap would be invisible.
+     */
+    test.each([
+      ["/video/embed/abc.js", "embed"],
+      ["/games/arithmix/example.js", "site"],
+    ] as const)(
+      "serves a policy on %s despite its asset-like suffix",
+      (pathname, group) => {
+        const response = proxy(makeRequest(pathname))
+        expect(response.headers.get(CSP_HEADER)).toBe(
+          contentSecurityPolicy(group),
+        )
+        // Caching is still decided by isPageRoute(), unchanged.
+        expect(response.headers.get("Cache-Control")).toBeNull()
+        expect(response.headers.get("Surrogate-Key")).toBeNull()
+      },
+    )
 
     test("does not disturb Cache-Control or Surrogate-Key on embed routes", () => {
       const response = proxy(makeRequest("/video/embed/123"))
