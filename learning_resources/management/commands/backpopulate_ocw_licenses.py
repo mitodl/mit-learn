@@ -30,10 +30,10 @@ class Command(BaseCommand):
             aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
         ).Bucket(settings.OCW_LIVE_BUCKET)
-        content_files = ContentFile.objects.filter(
+        # the files the YouTube ETL matches videos to
+        content_files = ContentFile.objects.visible().filter(
             run__learning_resource__etl_source=ETLSource.ocw.name,
             youtube_id__isnull=False,
-            published=True,
             license="",
         )
         count = skipped = 0
