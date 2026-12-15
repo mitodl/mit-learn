@@ -1,7 +1,6 @@
 """API for general search-related functionality"""
 
 import logging
-import math
 import re
 from collections import Counter
 from datetime import UTC, datetime
@@ -1048,61 +1047,47 @@ def _topic_decision_model():
     return ol_llm.build_model(decision_use_case("resource-topics", profile="batch"))
 
 
-# How much of a resource's text the decision model judges. Every topic is its own
-# question about the same text, so the text's length is paid once per topic.
+# How much of a resource's text the decision model judges
 DECISION_TOPICS_MAX_CHARS = 4000
 
 
 def _topic_probabilities(text: str, topic_names: list[str]) -> dict[str, float]:
     """
-    Ask the decision model how likely the text is about each topic.
+    Ask the decision model which of the topics the text is about.
 
-    Each topic is one yes/no question. A System One server caps the questions in
-    one request (Ollama at 64), so the topics go in batches of at most
-    DECISION_TOPICS_MAX_QUESTIONS. Their sizes differ by at most one, so no batch
-    is a single topic (with a cap of 3 or more), which the model can't answer as
-    a list of options.
+    One pick-one question with every topic as an option: the model reads the
+    text once and answers with a probability for each topic, summing to one.
 
     Returns:
-        dict: the probability of yes for each topic name
+        dict: the probability of each topic name
     """
     from pydantic import Field, create_model
     from pydantic_ai import Agent
 
-    model = _topic_decision_model()
-    probabilities = {}
-    count = len(topic_names)
-    batch_count = math.ceil(count / settings.DECISION_TOPICS_MAX_QUESTIONS)
-    for index in range(batch_count):
-        batch = tuple(
-            topic_names[
-                index * count // batch_count : (index + 1) * count // batch_count
-            ]
-        )
-        output_type = create_model(
-            "ResourceTopics",
-            topics=(
-                list[Literal[batch]],
-                Field(description="The subject topics this resource covers"),
-            ),
-        )
-        agent = Agent(
-            model,
-            output_type=output_type,
-            instructions="Which subject topics is this MIT learning resource about?",
-        )
-        result = agent.run_sync(text)
-        probabilities |= result.response.provider_details["probabilities"]["topics"]
-    return probabilities
+    output_type = create_model(
+        "ResourceTopic",
+        topic=(
+            Literal[tuple(topic_names)],
+            Field(description="The main subject topic of this resource"),
+        ),
+    )
+    agent = Agent(
+        _topic_decision_model(),
+        output_type=output_type,
+        instructions="Which subject topic is this MIT learning resource about?",
+    )
+    result = agent.run_sync(text)
+    return result.response.provider_details["probabilities"]["topic"]
 
 
 def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str]:
     """
     Get the topics a resource is about, as judged by a decision model.
 
-    Every topic is offered to the model (OL_LLM_DECISION_MODEL) as a yes/no
-    question about the resource's text. The topics it is likeliest about are
-    returned, if at least DECISION_TOPICS_MIN_PROBABILITY likely.
+    The model (OL_LLM_DECISION_MODEL) is asked which of the leaf topics, those
+    with no subtopics, the resource's text is about. load_topics adds each
+    topic's parents. The likeliest topics are returned, if at least
+    DECISION_TOPICS_MIN_PROBABILITY likely.
 
     Args:
         value_doc (dict):
@@ -1119,11 +1104,13 @@ def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str]:
         if value
     )[:DECISION_TOPICS_MAX_CHARS]
     topic_names = list(
-        LearningResourceTopic.objects.values_list("name", flat=True)
+        LearningResourceTopic.objects.filter(learningresourcetopic__isnull=True)
+        .values_list("name", flat=True)
         .distinct()
         .order_by("name")
     )
-    if not text or not topic_names:
+    # a pick-one needs at least two options
+    if not text or len(topic_names) < 2:  # noqa: PLR2004
         return []
     try:
         probabilities = _topic_probabilities(text, topic_names)

@@ -4714,42 +4714,35 @@ def test_get_similar_topics_decision_no_text(mocker, topic_names):
     mock_probabilities.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    ("topic_count", "max_questions", "expected_sizes"),
-    [(7, 3, [2, 2, 3]), (109, 64, [54, 55]), (65, 64, [32, 33]), (4, 64, [4])],
-)
-def test_topic_probabilities_batches_questions(
-    mocker, settings, topic_count, max_questions, expected_sizes
-):
-    """Topics are asked in even batches of at most DECISION_TOPICS_MAX_QUESTIONS"""
-    settings.DECISION_TOPICS_MAX_QUESTIONS = max_questions
-    names = [f"Topic {i}" for i in range(topic_count)]
+def test_topic_probabilities(mocker):
+    """All topics are offered as one pick-one question"""
     mocker.patch("learning_resources_search.api._topic_decision_model")
     mock_agent = mocker.patch("pydantic_ai.Agent")
-    offered = []
+    probabilities = {"A": 0.1, "B": 0.6, "C": 0.3}
+    mock_agent.return_value.run_sync.return_value = MagicMock(
+        response=MagicMock(provider_details={"probabilities": {"topic": probabilities}})
+    )
 
-    def run_sync(_text):
-        batch = get_args(
-            get_args(
-                mock_agent.call_args.kwargs["output_type"]
-                .model_fields["topics"]
-                .annotation
-            )[0]
-        )
-        offered.append(list(batch))
-        return MagicMock(
-            response=MagicMock(
-                provider_details={
-                    "probabilities": {"topics": dict.fromkeys(batch, 0.7)}
-                }
-            )
-        )
+    assert _topic_probabilities("Title: x", ["A", "B", "C"]) == probabilities
+    mock_agent.return_value.run_sync.assert_called_once_with("Title: x")
+    output_type = mock_agent.call_args.kwargs["output_type"]
+    assert get_args(output_type.model_fields["topic"].annotation) == ("A", "B", "C")
 
-    mock_agent.return_value.run_sync.side_effect = run_sync
 
-    assert _topic_probabilities("Title: x", names) == dict.fromkeys(names, 0.7)
-    assert [len(batch) for batch in offered] == expected_sizes
-    assert [name for batch in offered for name in batch] == names
+@pytest.mark.django_db
+def test_get_similar_topics_decision_offers_leaf_topics(mocker, topic_names):
+    """Only topics without subtopics are offered; load_topics adds the parents"""
+    science = LearningResourceTopicFactory.create(name="Science & Math")
+    LearningResourceTopic.objects.filter(name__in=["Biology", "Chemistry"]).update(
+        parent=science
+    )
+    mock_probabilities = mocker.patch(
+        "learning_resources_search.api._topic_probabilities", return_value={}
+    )
+
+    get_similar_topics_decision({"title": "Something"}, 2)
+
+    assert mock_probabilities.call_args.args[1] == sorted(topic_names)
 
 
 def test_get_similar_resources_qdrant_passes_filter_params(mocker):
