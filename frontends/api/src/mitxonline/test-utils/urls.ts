@@ -147,6 +147,10 @@ const products = {
 }
 
 const baskets = {
+  current: () => `${getApiBaseUrl()}/api/v0/baskets/`,
+  addDiscount: (discountCode: string) =>
+    `${getApiBaseUrl()}/api/v0/baskets/add_discount/${queryify({ discount_code: discountCode })}`,
+  checkout: () => `${getApiBaseUrl()}/api/v0/baskets/checkout/`,
   createFromProduct: (productId: number) =>
     `${getApiBaseUrl()}/api/v0/baskets/create_from_product/${productId}/`,
   clear: () => `${getApiBaseUrl()}/api/v0/baskets/clear/`,
