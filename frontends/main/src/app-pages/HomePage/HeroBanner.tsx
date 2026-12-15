@@ -106,9 +106,16 @@ const Title = styled.h1(({ theme }) => ({
     letterSpacing: "-2px",
   },
   [theme.breakpoints.down("sm")]: {
-    fontSize: theme.typography.pxToRem(52),
-    lineHeight: theme.typography.pxToRem(52),
-    letterSpacing: "-1.5px",
+    fontSize: theme.typography.pxToRem(40),
+    lineHeight: theme.typography.pxToRem(40),
+    letterSpacing: "normal",
+  },
+}))
+
+/** Breaks the title in two, except on phones, where it fits on one line. */
+const TitleBreak = styled.br(({ theme }) => ({
+  [theme.breakpoints.down("sm")]: {
+    display: "none",
   },
 }))
 
@@ -128,7 +135,10 @@ const Lead = styled.p(({ theme }) => ({
   margin: 0,
 }))
 
-/** "Browse by Topic | AskTIM | Explore all". */
+/**
+ * "Browse by Topic | AskTIM | Explore all". Closer together on phones, so
+ * the row fits on one line at 375px.
+ */
 const Links = styled.div(({ theme }) => ({
   display: "flex",
   alignItems: "center",
@@ -137,6 +147,9 @@ const Links = styled.div(({ theme }) => ({
   ...theme.typography.subtitle2,
   color: theme.custom.colors.silverGrayDark,
   p: { margin: 0 },
+  [theme.breakpoints.down("sm")]: {
+    gap: "16px",
+  },
 }))
 
 const Separator = styled.span({
@@ -207,8 +220,7 @@ const HeroBanner: React.FC = () => (
           <Rule aria-hidden />
           <Institute>Massachusetts Institute of Technology</Institute>
           <Title>
-            Learn
-            <br />
+            Learn <TitleBreak />
             with MIT
           </Title>
         </TitleBlock>
