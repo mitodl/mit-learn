@@ -50,6 +50,10 @@ interface SearchInputProps {
   onSubmit: SearchSubmitHandler
   size?: InputProps["size"]
   fullWidth?: boolean
+  /** Before the text, e.g. a search icon when the button shows another. */
+  startAdornment?: React.ReactNode
+  /** The submit button's icon. A search icon by default. */
+  submitIcon?: React.ReactNode
 }
 
 const muiInputProps = { "aria-label": "Search for" }
@@ -82,6 +86,7 @@ const SearchInput: React.FC<SearchInputProps> = (props) => {
       value={props.value}
       onChange={props.onChange}
       onKeyDown={onInputKeyDown}
+      startAdornment={props.startAdornment}
       endAdornment={
         <>
           {props.value && (
@@ -98,7 +103,7 @@ const SearchInput: React.FC<SearchInputProps> = (props) => {
             className={props.classNameSearch}
             onClick={() => onSubmit(event, { isEnter: false })}
           >
-            <RiSearch2Line fontSize="inherit" />
+            {props.submitIcon ?? <RiSearch2Line fontSize="inherit" />}
           </AdornmentButton>
         </>
       }
