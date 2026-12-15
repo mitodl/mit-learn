@@ -2,10 +2,6 @@ import React from "react"
 import { setMockResponse } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
 import type { BasketWithProduct } from "@mitodl/mitxonline-api-axios/v0"
-import type {
-  CourseRunV2,
-  CourseWithCourseRunsSerializerV2,
-} from "@mitodl/mitxonline-api-axios/v2"
 import { DiscountResultEnum } from "@mitodl/mitxonline-api-axios/v0"
 import {
   renderWithProviders,
@@ -15,58 +11,25 @@ import {
   within,
 } from "@/test-utils"
 import * as urls from "@/common/urls"
-import { formatPrice } from "@/common/mitxonline"
+import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
 import CartPage from "./CartPage"
+import { getSummaryAmount, setupCourseRunBasket } from "./test-utils"
 
 const { factories } = mitxonline
 const mitxUrls = mitxonline.urls
 
-const money = (amount: string) => formatPrice(amount, { avoidCents: false })
-
 const daysFromNow = (days: number) =>
   new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
-
-/** A basket for a run of `course`, and the course's response. */
-const setupCourseRunBasket = ({
-  run = factories.courses.courseRun(),
-  course = factories.courses.course({ courseruns: [run] }),
-  prices = {},
-}: {
-  run?: CourseRunV2
-  course?: CourseWithCourseRunsSerializerV2
-  prices?: Partial<Pick<BasketWithProduct, "total_price" | "discounted_price">>
-} = {}) => {
-  const basket = factories.baskets.basket({
-    ...prices,
-    basket_items: [
-      factories.baskets.basketItem({
-        product: factories.baskets.product({
-          purchasable_object: factories.baskets.courseRunPurchasable({
-            id: run.id,
-            course: { id: course.id, title: course.title, page: null },
-          }),
-        }),
-      }),
-    ],
-  })
-  setMockResponse.get(mitxUrls.baskets.current(), [basket])
-  setMockResponse.get(mitxUrls.courses.coursesList({ id: [course.id] }), {
-    count: 1,
-    next: null,
-    previous: null,
-    results: [course],
-  })
-  return { basket, course, run }
-}
 
 const setupBasket = (basket: BasketWithProduct) =>
   setMockResponse.get(mitxUrls.baskets.current(), [basket])
 
-const getSummary = () => screen.getByRole("region", { name: "Order summary" })
+beforeEach(() => {
+  setMockResponse.get(mitxUrls.userMe.get(), factories.user.user())
+  setMockResponse.get(mitxUrls.countries.list(), [])
+})
 
-/** The amount in the summary row labeled `label`. */
-const getSummaryAmount = (label: string) =>
-  within(getSummary()).getByText(label).nextElementSibling?.textContent
+const getSummary = () => screen.getByRole("region", { name: "Order summary" })
 
 describe("CartPage product", () => {
   test("shows the course run with the card's labels and the basket's price", async () => {
@@ -85,7 +48,7 @@ describe("CartPage product", () => {
     await within(product).findByText("Course")
     within(product).getByText("Certificate")
     within(product).getByText("Starts: Mar 4, 2030")
-    within(product).getByText(money(basket.basket_items[0].product.price))
+    within(product).getByText(formatMoney(basket.basket_items[0].product.price))
   })
 
   test("shows 'Starts: Anytime' for a self-paced run already underway", async () => {
@@ -152,11 +115,11 @@ describe("CartPage order summary", () => {
     renderWithProviders(<CartPage />)
 
     await screen.findByRole("region", { name: "Order summary" })
-    expect(getSummaryAmount("Price")).toBe(money("1000.00"))
-    expect(getSummaryAmount("Discount")).toBe(`-${money("250.00")}`)
-    expect(getSummaryAmount("Total")).toBe(money("750.00"))
+    expect(getSummaryAmount("Price")).toBe(formatMoney("1000.00"))
+    expect(getSummaryAmount("Discount")).toBe(`-${formatMoney("250.00")}`)
+    expect(getSummaryAmount("Total")).toBe(formatMoney("750.00"))
     const product = screen.getByRole("region", { name: course.title })
-    within(product).getByText(money(basket.basket_items[0].product.price))
+    within(product).getByText(formatMoney(basket.basket_items[0].product.price))
   })
 
   test("shows no discount row for an undiscounted basket", async () => {
@@ -189,7 +152,7 @@ describe("CartPage discount code", () => {
     await applyCode("SAVE")
 
     await screen.findByText("Discount code applied.")
-    expect(getSummaryAmount("Total")).toBe(money("1.00"))
+    expect(getSummaryAmount("Total")).toBe(formatMoney("1.00"))
   })
 
   test.each([

@@ -3,28 +3,11 @@ import type { MutationHookOptions } from "api/mutation-meta"
 import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
 import type { BasketWithProduct } from "@mitodl/mitxonline-api-axios/v0"
 import { useRouter } from "next-nprogress-bar"
-import { mitxonlineLegacyUrl } from "@/common/mitxonline"
+import { legacyCartUrl } from "@/common/mitxonline"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { CART_VIEW } from "@/common/urls"
 import { useComplianceGate } from "./useComplianceGate"
-
-/**
- * MITxOnline's cart is reached through its session-reset endpoint rather than
- * directly (hq#12763). Learn and MITxOnline keep separate APISIX gateway
- * sessions on separate parent domains, so a browser that switched users on
- * Learn can still be carrying the previous user's MITxOnline session - long
- * enough to be shown, and to check out with, someone else's cart. The bounce
- * discards that session so the cart page authenticates as the current user.
- *
- * `basket_id` names the basket we just filled, over an API call made on Learn's
- * own domain where the session is known to be right. MITxOnline compares it
- * against the basket its session actually owns and bounces back through the
- * reset if they disagree, so the hand-off fails safe even if the reset above
- * does not take.
- */
-const cartUrl = (basketId: number) =>
-  mitxonlineLegacyUrl(`/switch-session/?next=/cart/&basket_id=${basketId}`)
 
 /**
  * Replaces the basket's contents with a single product and sends the user to
@@ -58,7 +41,7 @@ const useReplaceBasketItem = (opts: MutationHookOptions = {}) => {
       onRedirect?.()
       router.push(CART_VIEW)
     } else {
-      window.location.assign(cartUrl(basket.id))
+      window.location.assign(legacyCartUrl(basket.id))
     }
   }
 

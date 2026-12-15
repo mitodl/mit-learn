@@ -143,9 +143,10 @@ const addressLines = (user: User, countries: Country[] = []): string => {
     .join("\n")
 }
 
-const AddressSummary: React.FC<{ address: CartAddressState }> = ({
-  address,
-}) => {
+const AddressSummary: React.FC<{
+  address: CartAddressState
+  busy: boolean
+}> = ({ address, busy }) => {
   const user = useQuery(mitxUserQueries.me())
   const countries = useQuery(mitxUserQueries.countries())
   const editRef = useRef<HTMLButtonElement>(null)
@@ -162,6 +163,7 @@ const AddressSummary: React.FC<{ address: CartAddressState }> = ({
         variant="secondary"
         size="small"
         onClick={address.edit}
+        disabled={busy}
       >
         Edit
       </Button>
@@ -193,18 +195,21 @@ const RejectionNotice: React.FC<{ onlyHiddenField: boolean }> = ({
 
 const AddressForm: React.FC<{
   address: CartAddressState
-  target: EnrollmentTarget
+  target: EnrollmentTarget | null
+  busy: boolean
   onContinue: () => void
-}> = ({ address, target, onContinue }) => {
+}> = ({ address, target, busy, onContinue }) => {
   const editing = address.view === "edit"
   const form = useComplianceForm({
     rejectedFields: address.rejectedFields,
-    retry: () => {
-      // The saved address changed, so it is unchecked until this check
-      // passes, even if the learner then cancels.
-      address.setChecked(false)
-      return checkEnrollmentCompliance(target)
-    },
+    retry: target
+      ? () => {
+          // The saved address changed, so it is unchecked until this check
+          // passes, even if the learner then cancels.
+          address.setChecked(false)
+          return checkEnrollmentCompliance(target)
+        }
+      : undefined,
     onSaved: () => {
       address.showSummary({ checked: true, focusEdit: editing })
       if (!editing) onContinue()
@@ -254,7 +259,7 @@ const AddressForm: React.FC<{
           <Button
             variant="primary"
             type="submit"
-            disabled={form.busy}
+            disabled={form.busy || busy}
             endIcon={spinner}
           >
             Continue to payment
@@ -283,17 +288,22 @@ const DeclinedMessage: React.FC = () => {
 /**
  * The learner's legal name and address: a summary with Edit once the profile
  * is complete, otherwise the compliance form. Saving runs the export
- * compliance check for `target`.
+ * compliance check for `target`, if the item has one.
  */
 const CartAddress: React.FC<{
   address: CartAddressState
-  target: EnrollmentTarget
+  target: EnrollmentTarget | null
   /**
-   * Called once the `complete` form has saved and its check came back
+   * Checkout, or a discount code, is in flight: Edit and "Continue to payment"
+   * wait for it.
+   */
+  busy: boolean
+  /**
+   * Called once the `complete` form has saved and its check, if any, came back
    * eligible.
    */
   onContinue: () => void
-}> = ({ address, target, onContinue }) => {
+}> = ({ address, target, busy, onContinue }) => {
   const headingId = useId()
   const user = useQuery(mitxUserQueries.me())
   const content = () => {
@@ -310,12 +320,13 @@ const CartAddress: React.FC<{
       case "declined":
         return <DeclinedMessage />
       case "summary":
-        return <AddressSummary address={address} />
+        return <AddressSummary address={address} busy={busy} />
       default:
         return (
           <AddressForm
             address={address}
             target={target}
+            busy={busy}
             onContinue={onContinue}
           />
         )
