@@ -92,6 +92,11 @@ const schema = yup.object().shape({
   NEXT_PUBLIC_PODCASTS_FEATURED_LIST_LEARNINGPATH_ID: yup
     .string()
     .matches(/^\d+$/, { excludeEmptyString: true }),
+  // The learning path whose items the redesigned home page's Explore, Learn
+  // and Earn cards feature. Unset, the cards show no items.
+  NEXT_PUBLIC_HOME_FEATURED_LIST_LEARNINGPATH_ID: yup
+    .string()
+    .matches(/^\d+$/, { excludeEmptyString: true }),
   GOOGLE_MAPS_API_KEY: yup.string(),
 })
 

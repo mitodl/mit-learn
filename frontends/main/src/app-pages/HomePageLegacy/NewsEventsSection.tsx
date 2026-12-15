@@ -9,7 +9,7 @@ import {
   TypographyProps,
 } from "ol-components"
 import { useNewsEventsList } from "api/hooks/newsEvents"
-import { EVENTS_PARAMS, NEWS_PARAMS } from "./queryParams"
+import { EVENTS_PARAMS, NEWS_PARAMS } from "@/app-pages/HomePage/queryParams"
 import { ButtonLink } from "@mitodl/smoot-design"
 import type { NewsFeedItem, EventFeedItem } from "api/v0"
 import { LocalDate } from "ol-utilities"

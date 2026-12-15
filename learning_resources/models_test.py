@@ -111,6 +111,158 @@ def test_best_run_and_published_runs_ignore_variant_runs():
     assert b2b_run not in serialized_resource.published_runs
 
 
+def _enrollable_run(resource, *, languages, starts_in_days):
+    """Create a published run, open for enrollment, in the given languages"""
+    now = now_in_utc()
+    return LearningResourceRunFactory.create(
+        learning_resource=resource,
+        published=True,
+        is_variant=False,
+        languages=languages,
+        start_date=now + timedelta(days=starts_in_days),
+        end_date=now + timedelta(days=starts_in_days + 90),
+        enrollment_start=now - timedelta(days=1),
+        enrollment_end=now + timedelta(days=30),
+    )
+
+
+def _upcoming_run(resource, *, languages, starts_in_days):
+    """
+    Create a published run, not open for enrollment yet, in the given
+    languages. starts_in_days must be more than 7.
+    """
+    start = now_in_utc() + timedelta(days=starts_in_days)
+    return LearningResourceRunFactory.create(
+        learning_resource=resource,
+        published=True,
+        is_variant=False,
+        languages=languages,
+        start_date=start,
+        end_date=start + timedelta(days=90),
+        enrollment_start=start - timedelta(days=7),
+        enrollment_end=start + timedelta(days=7),
+    )
+
+
+def _archived_run(resource, *, languages, started_days_ago):
+    """
+    Create a published run, over and closed for enrollment, in the given
+    languages. started_days_ago must be more than 90.
+    """
+    start = now_in_utc() - timedelta(days=started_days_ago)
+    return LearningResourceRunFactory.create(
+        learning_resource=resource,
+        published=True,
+        is_variant=False,
+        languages=languages,
+        start_date=start,
+        end_date=start + timedelta(days=90),
+        enrollment_start=start - timedelta(days=30),
+        enrollment_end=start + timedelta(days=7),
+    )
+
+
+def _course_without_runs():
+    """Create a course with no runs"""
+    resource = LearningResourceFactory.create(
+        resource_type=LearningResourceType.course.name
+    )
+    resource.runs.all().delete()
+    return resource
+
+
+def _load(resource, *, prefetched):
+    """Load the resource again, with or without its runs prefetched"""
+    return (
+        LearningResource.objects.for_serialization()
+        if prefetched
+        else LearningResource.objects
+    ).get(id=resource.id)
+
+
+@pytest.mark.parametrize("prefetched", [True, False])
+@pytest.mark.parametrize("english_languages", [None, [], ["en"], ["en", "es"]])
+def test_best_run_prefers_english_runs(prefetched, english_languages):
+    """
+    Among runs open for enrollment, a run in another language loses to an
+    English run that would otherwise lose
+    """
+    resource = _course_without_runs()
+    _enrollable_run(resource, languages=["el"], starts_in_days=1)
+    english_run = _enrollable_run(
+        resource, languages=english_languages, starts_in_days=10
+    )
+
+    assert _load(resource, prefetched=prefetched).best_run == english_run
+
+
+@pytest.mark.parametrize("prefetched", [True, False])
+@pytest.mark.parametrize("tier", ["upcoming", "archived"])
+def test_best_run_prefers_english_runs_among_upcoming_and_archived_runs(
+    prefetched, tier
+):
+    """
+    Among upcoming runs, and among archived runs, a run in another language
+    loses to an English run that would otherwise lose
+    """
+    resource = _course_without_runs()
+    if tier == "upcoming":
+        # The sooner upcoming run would win on dates alone
+        _upcoming_run(resource, languages=["el"], starts_in_days=30)
+        english_run = _upcoming_run(resource, languages=None, starts_in_days=60)
+    else:
+        # The most recent archived run would win on dates alone
+        _archived_run(resource, languages=["el"], started_days_ago=200)
+        english_run = _archived_run(resource, languages=None, started_days_ago=400)
+
+    assert _load(resource, prefetched=prefetched).best_run == english_run
+
+
+@pytest.mark.parametrize("prefetched", [True, False])
+@pytest.mark.parametrize(
+    ("translated_tier", "english_tier"),
+    [
+        ("enrollable", "upcoming"),
+        ("enrollable", "archived"),
+        ("upcoming", "archived"),
+    ],
+)
+def test_best_run_prefers_a_translated_run_in_an_earlier_tier(
+    prefetched, translated_tier, english_tier
+):
+    """
+    The English preference applies within a tier, not across tiers: a run in
+    another language that is open for enrollment beats an upcoming or
+    archived English run, and an upcoming one beats an archived English run
+    """
+    resource = _course_without_runs()
+    make_run = {
+        "enrollable": lambda languages: _enrollable_run(
+            resource, languages=languages, starts_in_days=1
+        ),
+        "upcoming": lambda languages: _upcoming_run(
+            resource, languages=languages, starts_in_days=30
+        ),
+        "archived": lambda languages: _archived_run(
+            resource, languages=languages, started_days_ago=200
+        ),
+    }
+    translated_run = make_run[translated_tier](["el"])
+    make_run[english_tier](None)
+
+    assert _load(resource, prefetched=prefetched).best_run == translated_run
+
+
+@pytest.mark.parametrize("prefetched", [True, False])
+def test_best_run_picks_another_language_when_there_is_no_other_run(prefetched):
+    """With only runs in other languages, the best run is picked from them"""
+    resource = _course_without_runs()
+    first_run = _enrollable_run(resource, languages=["el"], starts_in_days=1)
+    _enrollable_run(resource, languages=["zh_HANS"], starts_in_days=10)
+
+    assert _load(resource, prefetched=prefetched).best_run == first_run
+
+
 def test_learning_resources_views_count():
     """Test that views count is correct"""
     course = CourseFactory.create()
