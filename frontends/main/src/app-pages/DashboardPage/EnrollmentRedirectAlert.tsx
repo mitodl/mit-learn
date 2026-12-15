@@ -7,7 +7,7 @@ import { Alert } from "@mitodl/smoot-design"
 import { Link, Skeleton, styled } from "ol-components"
 import { orderQueries } from "api/mitxonline-hooks/orders"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
-import { DASHBOARD_MY_LEARNING } from "@/common/urls"
+import { DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
 import { analytics } from "@/common/analytics"
 import {
   ENROLLMENT_STATUS_PARAM,
@@ -37,7 +37,7 @@ type AlertRequest =
   | { kind: "free"; title: string }
   | { kind: "b2b"; title: string; orgId: number }
   | { kind: "paid"; orderId: number }
-  | { kind: "paymentProcessing" }
+  | { kind: "paymentProcessing"; orderId?: number }
   | { kind: "paymentError"; copy: ErrorAlertCopy }
 
 /**
@@ -93,6 +93,20 @@ const B2bSuccessCopy: React.FC<{ title: string; orgName: string }> = ({
   </>
 )
 
+/**
+ * The receipt is there even while the order is pending, e.g. when Stripe
+ * returns the learner before its webhook arrives.
+ */
+const ReceiptLink: React.FC<{ orderId?: number }> = ({ orderId }) =>
+  orderId === undefined ? null : (
+    <>
+      {" "}
+      <UnderlinedLink color="red" href={receiptView(orderId)}>
+        View your receipt
+      </UnderlinedLink>
+    </>
+  )
+
 const PaidGenericSuccessCopy: React.FC = () => (
   <>
     Your certificate track enrollment is confirmed. It has been added to{" "}
@@ -130,6 +144,15 @@ const AlertPlaceholder: React.FC<{ severity: "success" | "error" }> = ({
   </Skeleton>
 )
 
+/** The redirect's `order_id`, if it is a number. */
+const parseOrderId = (
+  searchParams: RegisteredSearchParams,
+): number | undefined => {
+  const raw = searchParams.get(ORDER_ID_PARAM)
+  const orderId = raw ? Number(raw) : Number.NaN
+  return Number.isFinite(orderId) ? orderId : undefined
+}
+
 const parseAlertRequest = (
   searchParams: RegisteredSearchParams,
 ): ConsumedSearchParamsResult<AlertRequest> | null => {
@@ -148,9 +171,8 @@ const parseAlertRequest = (
   const orderStatus = searchParams.get(ORDER_STATUS_PARAM)
 
   if (orderStatus === OrderAlertStatus.FULFILLED) {
-    const rawOrderId = searchParams.get(ORDER_ID_PARAM)
-    const orderId = rawOrderId ? Number(rawOrderId) : Number.NaN
-    if (Number.isFinite(orderId)) {
+    const orderId = parseOrderId(searchParams)
+    if (orderId !== undefined) {
       return {
         value: { kind: "paid", orderId },
         keysToRemove: [ORDER_STATUS_PARAM, ORDER_ID_PARAM],
@@ -158,7 +180,7 @@ const parseAlertRequest = (
     }
     console.warn(
       "Malformed enrollment redirect: order_status=fulfilled but order_id is not a valid number",
-      rawOrderId,
+      searchParams.get(ORDER_ID_PARAM),
     )
     return {
       value: undefined,
@@ -169,7 +191,13 @@ const parseAlertRequest = (
   if (orderStatus) {
     const keysToRemove = [ORDER_STATUS_PARAM, ORDER_ID_PARAM] as const
     if (PAYMENT_PROCESSING_STATUSES.includes(orderStatus)) {
-      return { value: { kind: "paymentProcessing" }, keysToRemove }
+      return {
+        value: {
+          kind: "paymentProcessing",
+          orderId: parseOrderId(searchParams),
+        },
+        keysToRemove,
+      }
     }
     const paymentErrorCopy = lookupCopy(PAYMENT_ERROR_COPY, orderStatus)
     if (paymentErrorCopy) {
@@ -283,6 +311,7 @@ const EnrollmentRedirectAlert: React.FC = () => {
     return (
       <Alert severity="success" label="Thank you!">
         {PAYMENT_PROCESSING_COPY}
+        <ReceiptLink orderId={request.orderId} />
       </Alert>
     )
   }
@@ -329,6 +358,7 @@ const EnrollmentRedirectAlert: React.FC = () => {
       return (
         <Alert severity="success" label="Success!">
           <PaidGenericSuccessCopy />
+          <ReceiptLink orderId={request.orderId} />
         </Alert>
       )
     }
@@ -337,6 +367,7 @@ const EnrollmentRedirectAlert: React.FC = () => {
     return (
       <Alert severity="success" label="Success!">
         {title ? <PaidSuccessCopy title={title} /> : <PaidGenericSuccessCopy />}
+        <ReceiptLink orderId={request.orderId} />
       </Alert>
     )
   }
