@@ -88,6 +88,7 @@ from vector_search.constants import (
 from vector_search.encoders.utils import (
     dense_encoder,
     sparse_encoder,
+    top_sparse_terms,
     truncate_to_model_limit,
 )
 
@@ -923,11 +924,7 @@ def _cap_sparse_terms(vector, max_terms):
         or len(vector.indices) <= max_terms
     ):
         return vector
-    kept = sorted(
-        zip(vector.indices, vector.values),
-        key=lambda pair: (-abs(pair[1]), pair[0]),
-    )[:max_terms]
-    kept.sort()
+    kept = sorted(top_sparse_terms(list(zip(vector.indices, vector.values)), max_terms))
     return models.SparseVector(
         indices=[index for index, _ in kept], values=[value for _, value in kept]
     )

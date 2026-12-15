@@ -5,6 +5,7 @@ import pytest
 from vector_search.encoders.utils import (
     DEFAULT_TRUNCATE_CHARS,
     _warn_character_fallback,
+    top_sparse_terms,
     truncate_to_model_limit,
 )
 
@@ -210,3 +211,10 @@ def test_truncate_to_model_limit_strict_allows_token_truncation(mocker, warning_
 
     assert result == "01234"
     warning_mock.assert_not_called()
+
+
+def test_top_sparse_terms():
+    """Terms rank by absolute weight, with ties going to the lower index"""
+    pairs = [(12, 0.5), (1, 0.1), (9, -0.5), (5, -0.9)]
+
+    assert top_sparse_terms(pairs, 3) == [(5, -0.9), (9, -0.5), (12, 0.5)]
