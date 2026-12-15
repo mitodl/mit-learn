@@ -47,7 +47,10 @@ const Icons = styled.div({
 
 const ICONS = { cc: CcIcon, by: CcByIcon, nc: CcNcIcon, sa: CcSaIcon }
 
-/** The licenses OCW videos are published under, with their Creative Commons icons */
+/**
+ * The Creative Commons licenses OCW Studio offers, with their icons. Its other
+ * two choices, public domain and All Rights Reserved, get no card.
+ */
 const LICENSES: Record<
   string,
   { name: string; icons: (keyof typeof ICONS)[] }
@@ -59,6 +62,14 @@ const LICENSES: Record<
   "https://creativecommons.org/licenses/by-nc/4.0/": {
     name: "Attribution-NonCommercial 4.0 International",
     icons: ["cc", "by", "nc"],
+  },
+  "https://creativecommons.org/licenses/by-sa/4.0/": {
+    name: "Attribution-ShareAlike 4.0 International",
+    icons: ["cc", "by", "sa"],
+  },
+  "https://creativecommons.org/licenses/by/4.0/": {
+    name: "Attribution 4.0 International",
+    icons: ["cc", "by"],
   },
 }
 
@@ -78,7 +89,7 @@ type OcwLicenseProps = {
 
 /**
  * The Creative Commons license of an OCW video or playlist. Renders nothing
- * without a license, or for one OCW videos are not published under.
+ * without a license, or for one that is not in LICENSES.
  */
 const OcwLicense: React.FC<OcwLicenseProps> = ({ license, scope }) => {
   const details = license ? LICENSES[license] : undefined

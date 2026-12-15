@@ -708,6 +708,16 @@ describe("VideoSeriesDetailPage", () => {
         name: "Attribution-NonCommercial 4.0 International",
         icons: 3,
       },
+      {
+        license: "https://creativecommons.org/licenses/by-sa/4.0/",
+        name: "Attribution-ShareAlike 4.0 International",
+        icons: 3,
+      },
+      {
+        license: "https://creativecommons.org/licenses/by/4.0/",
+        name: "Attribution 4.0 International",
+        icons: 2,
+      },
     ])("shows the video's license: $name", async ({ license, name, icons }) => {
       renderPage({ video: makeLicensedVideo(license) })
 
@@ -718,8 +728,18 @@ describe("VideoSeriesDetailPage", () => {
       screen.getByText(/^This video is licensed under the Creative Commons/)
     })
 
-    test("shows no license for a video without one", async () => {
-      const video = makeLicensedVideo(null)
+    test.each([
+      { label: "no license", license: null },
+      {
+        label: "public domain",
+        license: "https://creativecommons.org/publicdomain/zero/1.0/",
+      },
+      {
+        label: "All Rights Reserved",
+        license: "https://en.wikipedia.org/wiki/All_rights_reserved",
+      },
+    ])("shows no license card for $label", async ({ license }) => {
+      const video = makeLicensedVideo(license)
       renderPage({ video })
 
       await screen.findByRole("heading", { name: video.title })
