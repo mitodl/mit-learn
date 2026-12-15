@@ -747,7 +747,7 @@ describe("JustInTimeDialog", () => {
       await waitFor(() => expect(Sentry.captureMessage).toHaveBeenCalled())
       const [, options] = jest.mocked(Sentry.captureMessage).mock.calls[0]
       expect(options).toMatchObject({
-        tags: { status: "400" },
+        tags: { source: "jit_dialog", status: "400" },
         extra: { paths: ["errors.legal_address.city"] },
       })
       // The form holds a legal name and home address, so only keys may leave
