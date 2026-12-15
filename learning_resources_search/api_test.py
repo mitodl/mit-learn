@@ -1,5 +1,6 @@
 """Search API function tests"""
 
+from typing import get_args
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -7,9 +8,14 @@ from freezegun import freeze_time
 from opensearch_dsl import response
 
 from learning_resources.constants import OCW_CONTENT_CATEGORY_OPEN_TEXTBOOKS
-from learning_resources.factories import LearningResourceFactory
+from learning_resources.factories import (
+    LearningResourceFactory,
+    LearningResourceTopicFactory,
+)
+from learning_resources.models import LearningResourceTopic
 from learning_resources_search.api import (
     Search,
+    _topic_probabilities,
     construct_search,
     execute_learn_search,
     generate_aggregation_clause,
@@ -21,7 +27,7 @@ from learning_resources_search.api import (
     generate_sort_clause,
     generate_suggest_clause,
     get_similar_topics,
-    get_similar_topics_qdrant,
+    get_similar_topics_decision,
     percolate_matches_for_document,
     relevant_indexes,
 )
@@ -4639,40 +4645,111 @@ def test_program_index_boost_not_applied(settings, endpoint, search_mode, q):
     assert construct_search(search_params).to_dict().get("indices_boost") is None
 
 
+@pytest.fixture
+def topic_names():
+    """Replace the migrated topics with a known few"""
+    LearningResourceTopic.objects.all().delete()
+    names = ["Biology", "Chemistry", "Energy", "History"]
+    for name in names:
+        LearningResourceTopicFactory.create(name=name)
+    return names
+
+
 @pytest.mark.django_db
-def test_get_similar_topics_qdrant_uses_cached_embedding(mocker):
-    """
-    Test that get_similar_topics_qdrant uses a cached embedding when available
-    """
-    resource = LearningResourceFactory.create()
-    resource.readable_id = "test-resource"
-    value_doc = {"title": "Test Title", "description": "Test Description"}
-    num_topics = 3
+def test_get_similar_topics_decision(mocker, settings, topic_names):
+    """The likeliest topics at or above the threshold are returned, likeliest first"""
+    settings.DECISION_TOPICS_MIN_PROBABILITY = 0.5
+    mock_probabilities = mocker.patch(
+        "learning_resources_search.api._topic_probabilities",
+        return_value={
+            "Biology": 0.9,
+            "Chemistry": 0.5,
+            "Energy": 0.95,
+            "History": 0.49,
+        },
+    )
+    value_doc = {
+        "title": "Photosynthesis",
+        "description": "How plants make sugar",
+        "full_description": None,
+    }
 
-    mock_encoder = mocker.patch("learning_resources_search.api.dense_encoder")
-    encoder_instance = mock_encoder.return_value
-    encoder_instance.model_short_name.return_value = "test-model"
-    encoder_instance.embed.return_value = [0.1, 0.2, 0.3]
-
-    mock_client = mocker.patch("vector_search.utils.qdrant_client")
-    client_instance = mock_client.return_value
-
-    # Simulate a cached embedding in the response
-    client_instance.retrieve.return_value = [
-        MagicMock(vector={"test-model": [0.9, 0.8, 0.7]})
-    ]
-
-    mocker.patch(
-        "learning_resources_search.api._qdrant_similar_results",
-        return_value=[{"name": "topic1"}, {"name": "topic2"}],
+    assert get_similar_topics_decision(value_doc, 2) == ["Energy", "Biology"]
+    mock_probabilities.assert_called_once_with(
+        "Title: Photosynthesis\nDescription: How plants make sugar",
+        sorted(topic_names),
     )
 
-    result = get_similar_topics_qdrant(resource, value_doc, num_topics)
 
-    # Assert that embed was NOT called (cached embedding used)
-    encoder_instance.embed.assert_not_called()
-    # Assert that the result is as expected
-    assert result == ["topic1", "topic2"]
+@pytest.mark.django_db
+def test_get_similar_topics_decision_below_threshold(mocker, settings, topic_names):
+    """No topic is returned when the model is not sure enough of any"""
+    settings.DECISION_TOPICS_MIN_PROBABILITY = 0.5
+    mocker.patch(
+        "learning_resources_search.api._topic_probabilities",
+        return_value=dict.fromkeys(topic_names, 0.2),
+    )
+    assert get_similar_topics_decision({"title": "Something"}, 2) == []
+
+
+@pytest.mark.django_db
+def test_get_similar_topics_decision_model_error(mocker, topic_names):
+    """A failing decision model leaves the resource without topics instead of raising"""
+    mocker.patch(
+        "learning_resources_search.api._topic_probabilities",
+        side_effect=ValueError("azure-decision: models need an endpoint"),
+    )
+    mock_log = mocker.patch("learning_resources_search.api.log")
+    assert get_similar_topics_decision({"title": "Something"}, 2) == []
+    mock_log.exception.assert_called_once()
+
+
+@pytest.mark.django_db
+def test_get_similar_topics_decision_no_text(mocker, topic_names):
+    """A resource with no text is not sent to the model"""
+    mock_probabilities = mocker.patch(
+        "learning_resources_search.api._topic_probabilities"
+    )
+    assert get_similar_topics_decision({"title": "", "description": None}, 2) == []
+    mock_probabilities.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("topic_count", "max_questions", "expected_sizes"),
+    [(7, 3, [2, 2, 3]), (109, 64, [54, 55]), (65, 64, [32, 33]), (4, 64, [4])],
+)
+def test_topic_probabilities_batches_questions(
+    mocker, settings, topic_count, max_questions, expected_sizes
+):
+    """Topics are asked in even batches of at most DECISION_TOPICS_MAX_QUESTIONS"""
+    settings.DECISION_TOPICS_MAX_QUESTIONS = max_questions
+    names = [f"Topic {i}" for i in range(topic_count)]
+    mocker.patch("learning_resources_search.api._topic_decision_model")
+    mock_agent = mocker.patch("pydantic_ai.Agent")
+    offered = []
+
+    def run_sync(_text):
+        batch = get_args(
+            get_args(
+                mock_agent.call_args.kwargs["output_type"]
+                .model_fields["topics"]
+                .annotation
+            )[0]
+        )
+        offered.append(list(batch))
+        return MagicMock(
+            response=MagicMock(
+                provider_details={
+                    "probabilities": {"topics": dict.fromkeys(batch, 0.7)}
+                }
+            )
+        )
+
+    mock_agent.return_value.run_sync.side_effect = run_sync
+
+    assert _topic_probabilities("Title: x", names) == dict.fromkeys(names, 0.7)
+    assert [len(batch) for batch in offered] == expected_sizes
+    assert [name for batch in offered for name in batch] == names
 
 
 def test_get_similar_resources_qdrant_passes_filter_params(mocker):

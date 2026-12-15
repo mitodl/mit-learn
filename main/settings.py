@@ -1029,6 +1029,17 @@ OL_LLM_SYSTEMONE_API_KEY = get_string(name="OL_LLM_SYSTEMONE_API_KEY", default="
 OL_LLM_DECISION_MODEL = get_string(
     name="OL_LLM_DECISION_MODEL", default="azure-decision:Decision-1.1"
 )
+# Topics are tagged by asking OL_LLM_DECISION_MODEL one yes/no question per topic.
+# A topic is kept if the model is at least this sure of it, up to the caller's
+# limit (e.g. OPEN_VIDEO_MAX_TOPICS), likeliest first.
+DECISION_TOPICS_MIN_PROBABILITY = get_float(
+    name="DECISION_TOPICS_MIN_PROBABILITY", default=0.5
+)
+# The most questions one decision request asks (at least 3); Ollama's System One
+# API takes 64.
+DECISION_TOPICS_MAX_QUESTIONS = get_int(
+    name="DECISION_TOPICS_MAX_QUESTIONS", default=64
+)
 
 # Hedged embedding requests: if the first request for a search query has not
 # come back within EMBEDDING_HEDGE_DELAY_SECONDS, send backup requests and use

@@ -10,7 +10,7 @@ from django.db import transaction
 from learning_resources.etl.constants import QDRANT_RETAINED_SOURCES
 from learning_resources.models import ContentFile, LearningResource
 from learning_resources_search import tasks
-from learning_resources_search.api import get_similar_topics_qdrant
+from learning_resources_search.api import get_similar_topics_decision
 from learning_resources_search.constants import (
     COURSE_TYPE,
     PERCOLATE_INDEX_TYPE,
@@ -166,8 +166,7 @@ class SearchIndexPlugin:
             "full_description": resource.full_description,
         }
 
-        topic_names = get_similar_topics_qdrant(
-            resource,
+        topic_names = get_similar_topics_decision(
             text_doc,
             settings.OPEN_VIDEO_MAX_TOPICS,
         )

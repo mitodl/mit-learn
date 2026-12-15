@@ -160,9 +160,9 @@ def ovs_platform():
 
 
 @pytest.fixture
-def mock_get_similar_topics_qdrant(mocker):
+def mock_get_similar_topics_decision(mocker):
     mocker.patch(
-        "learning_resources_search.plugins.get_similar_topics_qdrant",
+        "learning_resources_search.plugins.get_similar_topics_decision",
         return_value=["topic1", "topic2"],
     )
 
@@ -2979,7 +2979,7 @@ def test_load_video(mocker, video_exists, is_published, pass_topics):
         assert getattr(result, key) == value, f"Property {key} should equal {value}"
 
 
-def test_load_videos(mocker, mock_get_similar_topics_qdrant):
+def test_load_videos(mocker, mock_get_similar_topics_decision):
     """Verify that load_videos loads a list of videos"""
     assert Video.objects.count() == 0
 
@@ -3001,7 +3001,7 @@ def test_load_videos(mocker, mock_get_similar_topics_qdrant):
 
 
 @pytest.mark.parametrize("playlist_exists", [True, False])
-def test_load_playlist(mocker, playlist_exists, mock_get_similar_topics_qdrant):
+def test_load_playlist(mocker, playlist_exists, mock_get_similar_topics_decision):
     """Test load_playlist"""
     expected_topics = [{"name": "Biology"}, {"name": "Physics"}]
     [
@@ -3079,7 +3079,7 @@ def test_load_playlist(mocker, playlist_exists, mock_get_similar_topics_qdrant):
 
 
 def test_load_playlist_removed_videos_unpublished(
-    mocker, mock_get_similar_topics_qdrant
+    mocker, mock_get_similar_topics_decision
 ):
     """Test that load_playlist unpublishes removed YouTube videos but not OCW videos"""
     expected_topics = [{"name": "Biology"}]
@@ -3164,7 +3164,7 @@ def test_load_playlist_removed_videos_unpublished(
 
 @pytest.mark.parametrize("all_videos_exist", [True, False])
 def test_load_playlist_create_videos_false(
-    mocker, all_videos_exist, mock_get_similar_topics_qdrant
+    mocker, all_videos_exist, mock_get_similar_topics_decision
 ):
     """Test load_playlist with create_videos=False uses load_videos_from_content_files"""
     expected_topics = [{"name": "Biology"}, {"name": "Physics"}]
@@ -3241,7 +3241,7 @@ def test_load_playlist_create_videos_false(
 
 @pytest.mark.parametrize("playlist_exists", [True, False])
 def test_load_playlist_create_videos_false_empty_playlist(
-    mocker, playlist_exists, mock_get_similar_topics_qdrant
+    mocker, playlist_exists, mock_get_similar_topics_decision
 ):
     """A playlist with no videos should be unpublished, not published empty"""
     mock_update_index = mocker.patch(
@@ -4301,7 +4301,7 @@ def test_course_with_unpublished_force_ingest_is_test_mode():
 
 
 @pytest.mark.django_db
-def test_load_documents(mocker, climate_platform, mock_get_similar_topics_qdrant):
+def test_load_documents(mocker, climate_platform, mock_get_similar_topics_decision):
     documents_data = [
         {
             "title": "test",
