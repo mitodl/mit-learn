@@ -10,6 +10,7 @@ import { Button } from "@mitodl/smoot-design"
 import NiceModal, { muiDialogV5 } from "@ebay/nice-modal-react"
 import {
   ComplianceFormFields,
+  REJECTED_FIELDS_INTRO,
   useComplianceForm,
 } from "@/page-components/ComplianceForm/ComplianceForm"
 import type { ComplianceField } from "@/page-components/ComplianceForm/complianceFields"
@@ -54,6 +55,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
     retry,
     onSaved,
     onDeclined: onSaved,
+    sentrySource: "jit_dialog",
   })
   const { busy } = form
 
@@ -83,7 +85,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
     ? "We need a bit more info before you can enroll."
     : form.onlyHiddenFieldRejected
       ? "We couldn't verify your address. Please review it and submit again."
-      : "We couldn't verify some of your details. Please check the highlighted fields and try again."
+      : REJECTED_FIELDS_INTRO
 
   return (
     <FormDialog

@@ -19,7 +19,12 @@ const ComplianceForm: React.FC<Partial<UseComplianceFormOptions>> = ({
   onDeclined = jest.fn(),
   ...options
 }) => {
-  const form = useComplianceForm({ onSaved, onDeclined, ...options })
+  const form = useComplianceForm({
+    onSaved,
+    onDeclined,
+    sentrySource: "cart",
+    ...options,
+  })
   return (
     <form noValidate onSubmit={form.handleSubmit}>
       <ComplianceFormFields form={form} />

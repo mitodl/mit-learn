@@ -45,9 +45,9 @@ const useUpdateUserMutation = ({ meta }: MutationHookOptions = {}) => {
   return useMutation({
     mutationFn: (opts: UsersApiUsersMePartialUpdateRequest) =>
       usersApi.usersMePartialUpdate(opts),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: userKeys.me() })
-    },
+    // Returning the refetch makes callers awaiting the mutation see the saved
+    // profile, not the one cached before the save.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.me() }),
     meta,
   })
 }
