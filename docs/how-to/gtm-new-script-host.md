@@ -19,8 +19,9 @@ This is what to do about it, from both sides: the person adding the tag in GTM, 
 | **A new vendor template that loads its own script**                  | **Yes**              |
 | **An existing vendor that starts loading from a new host**           | **Yes**              |
 | **A tag that renders an iframe from a host we do not already frame** | **Yes**              |
+| **A font or stylesheet from a host other than Typekit**              | **Yes**              |
 
-Only `script-src` and `frame-src` are narrow allowlists. `img-src` and `connect-src` permit any HTTPS host, so pixels, beacons and XHR to a new vendor need nothing from engineering. See [RFC 0007](../rfcs/0007-security-headers.md) D3 and D10 for why those two are permissive and the other two are not.
+`script-src`, `frame-src`, `font-src` and `style-src` are narrow allowlists; fonts and stylesheets are allowed only from this site and Typekit. `img-src` and `connect-src` permit any HTTPS host, so pixels, beacons and XHR to a new vendor need nothing from engineering. See [RFC 0007](../rfcs/0007-security-headers.md) D3 and D10 for why those two are permissive and the others are not.
 
 ## Why GTM's deploy-free workflow stops at the host
 
@@ -61,7 +62,7 @@ A built-in Google tag (GA4, Google Ads) declares nothing, because it is compiled
 
 1. **Confirm the host from the container, not from the violation report alone.** Browser extensions generate violation reports that look like real ones. Run the inventory procedure in RFC 0007 and check the host actually appears in an `inject_script` block or in the vendor's published CSP guidance.
 
-2. **Pick the directive.** A script goes in `script-src`. An iframe goes in `frame-src`. Anything else - pixel, beacon, XHR, font, stylesheet - is already permitted and needs no change; if a violation report says otherwise, that is worth understanding before editing anything.
+2. **Pick the directive.** A script goes in `script-src`. An iframe goes in `frame-src`. A font goes in `font-src`, and a stylesheet in `style-src`. Anything else - pixel, beacon, XHR - is already permitted and needs no change; if a violation report says otherwise, that is worth understanding before editing anything.
 
 3. **Path-scope a general-purpose CDN.** If the host serves more than this one vendor - `cdn.jsdelivr.net`, `unpkg.com`, `cdnjs.cloudflare.com` - allowlist the package path rather than the host, as the existing entries do. A CSP source matches a path prefix when it ends in `/`:
 
