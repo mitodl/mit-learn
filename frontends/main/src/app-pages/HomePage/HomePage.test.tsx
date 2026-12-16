@@ -1,6 +1,6 @@
 import React from "react"
 import { CourseResourceCertificationTypeCodeEnum } from "api"
-import { makeRequest, urls, setMockResponse } from "api/test-utils"
+import { urls, setMockResponse } from "api/test-utils"
 import {
   learningResources as lrFactories,
   newsEvents,
@@ -12,10 +12,8 @@ import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as routes from "@/common/urls"
 import { RECOMMENDER_QUERY_PARAM } from "@/common/urls"
 import HomePage from "./HomePage"
-import { FEATURED_ITEMS_LIMIT } from "./queryParams"
-
-const LEARNING_PATH_ENV = "NEXT_PUBLIC_HOME_FEATURED_LIST_LEARNINGPATH_ID"
-const LEARNING_PATH_ID = 479
+import type { FeaturedList } from "api"
+import { PATHWAY_LISTS_PARAMS, pathwayResourceIds } from "./featuredLists"
 
 jest.mock("@/common/useFeatureFlag")
 jest.mock("@/common/analytics/posthog", () => ({
@@ -29,7 +27,19 @@ jest.mock("ol-components/CarouselV2", () => ({
 }))
 const mockedUseFeatureFlag = jest.mocked(useFeatureFlag)
 
-const setupAPIs = ({ authenticated = false } = {}) => {
+const featuredList = (slug: string, resourceIds: number[]): FeaturedList => ({
+  slug,
+  resource_list_id: 100,
+  title: `Featured ${slug}`,
+  description: "",
+  resource_ids: resourceIds,
+})
+
+const setupAPIs = ({
+  authenticated = false,
+  /** A slot with no list, which the API leaves out. */
+  missingSlot = undefined as "explore" | "learn" | "earn" | undefined,
+} = {}) => {
   setMockResponse.get(urls.userMe.get(), {
     is_authenticated: authenticated,
   })
@@ -71,7 +81,7 @@ const setupAPIs = ({ authenticated = false } = {}) => {
     }),
     { count: 0, next: null, previous: null, results: [] },
   )
-  // The Explore, Learn and Earn cards' items, all from one learning path.
+  // The Explore, Learn and Earn cards' items, each from its own slot.
   const freeCourse = () =>
     lrFactories.course({ free: true, certification: false })
   const professional = {
@@ -120,42 +130,37 @@ const setupAPIs = ({ authenticated = false } = {}) => {
         certification_type: professional,
       }),
     ],
-    /** A third free course: past Learn's two. */
+    /** A third item in the Learn slot: past the card's two. */
     extra: freeCourse(),
   }
-  // Mixed up, as editors might order them.
-  const items = [
-    pathways.earn[0],
-    pathways.explore[0],
-    pathways.learn[0],
-    pathways.explore[1],
+  const ids = (resources: { id: number }[]) => resources.map((r) => r.id)
+  const lists = [
+    featuredList("earn", ids(pathways.earn)),
+    featuredList("explore", ids(pathways.explore)),
+    featuredList("learn", ids([...pathways.learn, pathways.extra])),
+  ].filter((list) => list.slug !== missingSlot)
+  setMockResponse.get(urls.featuredLists.list(PATHWAY_LISTS_PARAMS), {
+    count: lists.length,
+    next: null,
+    previous: null,
+    results: lists,
+  })
+  const resourceIds = pathwayResourceIds(lists)
+  // Mixed up: the cards keep their slots' order, not the response's.
+  const results = [
     pathways.earn[1],
     pathways.learn[1],
-    pathways.extra,
-  ].map((resource, position) =>
-    lrFactories.learningPathRelationship({
-      resource,
-      child: resource.id,
-      parent: LEARNING_PATH_ID,
-      position,
-    }),
-  )
+    pathways.explore[0],
+    pathways.earn[0],
+    pathways.learn[0],
+    pathways.explore[1],
+  ].filter((resource) => resourceIds.includes(resource.id))
   setMockResponse.get(
-    urls.learningPaths.resources({
-      learning_resource_id: LEARNING_PATH_ID,
-      limit: FEATURED_ITEMS_LIMIT,
-    }),
-    { count: items.length, next: null, previous: null, results: items },
+    urls.learningResources.list({ resource_id: resourceIds }),
+    { count: results.length, next: null, previous: null, results },
   )
   return { news, events, pathways }
 }
-
-beforeEach(() => {
-  process.env[LEARNING_PATH_ENV] = String(LEARNING_PATH_ID)
-})
-afterEach(() => {
-  delete process.env[LEARNING_PATH_ENV]
-})
 
 const getCard = (id: string) => screen.getByTestId(`pathway-${id}`)
 
@@ -195,7 +200,7 @@ describe("HomePage", () => {
     }
   })
 
-  test("the learning path's items go to the cards: other content to Explore, free courses and programs to Learn, paid ones to Earn", async () => {
+  test("each card features the first two items of its slot, in the slot's order", async () => {
     const { pathways } = setupAPIs()
     renderWithProviders(<HomePage />)
     const cards = [
@@ -231,7 +236,11 @@ describe("HomePage", () => {
           await within(card).findByRole("link", { name: item.title }),
         ).toHaveAttribute("href", item.learn_url)
       }
-      expect(within(card).getAllByRole("listitem")).toHaveLength(2)
+      const listItems = within(card).getAllByRole("listitem")
+      expect(listItems).toHaveLength(2)
+      listItems.forEach((listItem, i) =>
+        expect(listItem).toHaveTextContent(items[i].title),
+      )
       expect(within(card).getByRole("link", { name: link })).toHaveAttribute(
         "href",
         href,
@@ -242,22 +251,20 @@ describe("HomePage", () => {
     ).not.toBeInTheDocument()
   })
 
-  test("without a learning path set, the cards feature nothing and fetch nothing", async () => {
-    setupAPIs()
-    delete process.env[LEARNING_PATH_ENV]
+  test("a slot the API leaves out features nothing, and the other cards keep their items", async () => {
+    const { pathways } = setupAPIs({ missingSlot: "learn" })
     renderWithProviders(<HomePage />)
+    // The other cards' items show once the slots and resources have loaded.
+    for (const id of ["explore", "earn"] as const) {
+      for (const item of pathways[id]) {
+        await within(getCard(id)).findByRole("link", { name: item.title })
+      }
+    }
     const learn = getCard("learn")
+    expect(within(learn).queryAllByRole("listitem")).toHaveLength(0)
     expect(
       within(learn).getByRole("link", { name: "Browse free courses" }),
-    ).toBeInTheDocument()
-    expect(within(learn).queryAllByRole("listitem")).toHaveLength(0)
-    // Let the page's other queries start, so a stray one would show.
-    await within(learn).findByRole("heading", { name: "Free MIT courses" })
-    expect(
-      makeRequest.mock.calls.some(([args]) =>
-        args.url.includes("/api/v1/learningpaths/"),
-      ),
-    ).toBe(false)
+    ).toHaveAttribute("href", routes.LEARN)
   })
 
   test("items show their price, certificate and start as resource cards do", async () => {
