@@ -252,7 +252,9 @@ describe("NewsListingPage", () => {
     })
 
     // With 100 items and PAGE_SIZE of 20, we should have 5 pages
-    const pagination = screen.getByRole("navigation")
+    const pagination = screen.getByRole("navigation", {
+      name: "pagination navigation",
+    })
     expect(within(pagination).getByText("5")).toBeInTheDocument()
   })
 
@@ -268,7 +270,9 @@ describe("NewsListingPage", () => {
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
     })
 
-    const pagination = screen.getByRole("navigation")
+    const pagination = screen.getByRole("navigation", {
+      name: "pagination navigation",
+    })
     // Should cap at MAX_PAGE (50), not 75
     expect(within(pagination).getByText("50")).toBeInTheDocument()
   })
@@ -333,7 +337,9 @@ describe("NewsListingPage", () => {
 
     await screen.findByText("No News Available")
 
-    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "pagination navigation" }),
+    ).not.toBeInTheDocument()
   })
 
   test("displays loading spinner when fetching subsequent pages", async () => {

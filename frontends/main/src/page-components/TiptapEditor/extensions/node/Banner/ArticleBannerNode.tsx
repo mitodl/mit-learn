@@ -64,10 +64,10 @@ const BreadcrumbBar = styled.div(({ theme }) => ({
   backgroundColor: theme.custom.colors.white,
   borderBottom: `1px solid ${theme.custom.colors.red}`,
   textDecoration: "none",
-  "&& .breadcrum span span a": {
+  "&& .breadcrum li a": {
     textDecoration: "none !important",
   },
-  "&& .breadcrum span span a span": {
+  "&& .breadcrum li a span": {
     textDecoration: "none !important",
   },
   [theme.breakpoints.down("sm")]: {

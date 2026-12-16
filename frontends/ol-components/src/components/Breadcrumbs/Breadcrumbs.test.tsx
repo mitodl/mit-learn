@@ -1,5 +1,5 @@
 import React from "react"
-import { screen } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import { Breadcrumbs } from "./Breadcrumbs"
 import { renderWithTheme } from "../../test-utils"
 
@@ -20,23 +20,49 @@ describe("Breadcrumbs", () => {
       ],
     },
   ])(
-    "renders a Breadcrumbs component with a one or more ancestors",
+    "renders a breadcrumb nav with an ordered list of $ancestors.length ancestor(s) and the current page",
     ({ ancestors }) => {
       renderWithTheme(
         <Breadcrumbs variant="light" ancestors={ancestors} current="Current" />,
       )
-      const totalAncestors = ancestors.length
-      const expectedHrefs = ancestors.map(({ href }) => href)
-      const expectedLabels = ancestors.map(({ label }) => label)
-      expect(screen.getAllByTestId("breadcrumb-separator")).toHaveLength(
-        totalAncestors,
-      )
-      expect(screen.getAllByRole("link")).toHaveLength(totalAncestors)
-      expectedLabels.forEach((label, index) => {
-        const link = screen.getByText(label).parentElement
-        expect(link).toBeInTheDocument()
-        expect(link).toHaveAttribute("href", expectedHrefs[index])
+      const nav = screen.getByRole("navigation", { name: "Breadcrumb" })
+      const list = within(nav).getByRole("list")
+      expect(list.tagName).toBe("OL")
+
+      const items = within(list).getAllByRole("listitem")
+      expect(items).toHaveLength(ancestors.length + 1)
+      ancestors.forEach(({ href, label }, index) => {
+        expect(
+          within(items[index]).getByRole("link", { name: label }),
+        ).toHaveAttribute("href", href)
       })
+
+      const separators = screen.getAllByTestId("breadcrumb-separator")
+      expect(separators).toHaveLength(ancestors.length)
+      separators.forEach((separator) => {
+        expect(separator).toHaveAttribute("aria-hidden", "true")
+      })
+
+      const current = within(items[ancestors.length]).getByText("Current")
+      expect(current).toHaveAttribute("aria-current", "page")
+      expect(within(nav).getAllByRole("link")).toHaveLength(ancestors.length)
     },
   )
+
+  test("marks the current page link with aria-current when currentHref is set", () => {
+    renderWithTheme(
+      <Breadcrumbs
+        variant="dark"
+        ancestors={[{ href: "/home", label: "Home" }]}
+        current="Current"
+        currentHref="/current"
+      />,
+    )
+    const current = screen.getByRole("link", { name: "Current" })
+    expect(current).toHaveAttribute("href", "/current")
+    expect(current).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
+      "aria-current",
+    )
+  })
 })

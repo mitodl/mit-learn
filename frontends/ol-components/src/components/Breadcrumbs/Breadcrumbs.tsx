@@ -4,7 +4,7 @@ import { RiArrowRightSLine } from "@remixicon/react"
 import { Link } from "../Link/Link"
 import { theme } from "../ThemeProvider/ThemeProvider"
 
-const BreadcrumbsContainer = styled.span({
+const BreadcrumbsContainer = styled.nav({
   display: "inline-flex",
   paddingBottom: "16px",
   alignItems: "flex-start",
@@ -12,7 +12,16 @@ const BreadcrumbsContainer = styled.span({
   width: "100%",
 })
 
-const Breadcrumb = styled.span({
+const BreadcrumbList = styled.ol({
+  display: "flex",
+  alignItems: "flex-start",
+  overflow: "hidden",
+  margin: 0,
+  padding: 0,
+  listStyle: "none",
+})
+
+const Breadcrumb = styled.li({
   display: "flex",
   alignItems: "center",
   overflow: "hidden",
@@ -70,10 +79,9 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = (props) => {
   const _Separator = variant === "light" ? LightSeparator : DarkSeparator
   const _Current = variant === "light" ? LightCurrent : DarkCurrent
   return (
-    <BreadcrumbsContainer>
-      {ancestors.map((ancestor, index) => {
-        const isLast = index === ancestors.length
-        return (
+    <BreadcrumbsContainer aria-label="Breadcrumb">
+      <BreadcrumbList>
+        {ancestors.map((ancestor) => (
           <Breadcrumb key={ancestor.label}>
             <BreadcrumbLink
               size="small"
@@ -83,29 +91,29 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = (props) => {
             >
               <BreadcrumbText>{ancestor.label}</BreadcrumbText>
             </BreadcrumbLink>
-            {!isLast && (
-              <_Separator
-                data-testid="breadcrumb-separator"
-                style={separatorStyle}
-              />
-            )}
+            <_Separator
+              aria-hidden="true"
+              data-testid="breadcrumb-separator"
+              style={separatorStyle}
+            />
           </Breadcrumb>
-        )
-      })}
-      <Breadcrumb>
-        {currentHref ? (
-          <BreadcrumbLink
-            size="small"
-            href={currentHref}
-            color={linkColor}
-            hovercolor={linkColor}
-          >
-            <BreadcrumbText>{current}</BreadcrumbText>
-          </BreadcrumbLink>
-        ) : (
-          <_Current>{current}</_Current>
-        )}
-      </Breadcrumb>
+        ))}
+        <Breadcrumb>
+          {currentHref ? (
+            <BreadcrumbLink
+              size="small"
+              href={currentHref}
+              color={linkColor}
+              hovercolor={linkColor}
+              aria-current="page"
+            >
+              <BreadcrumbText>{current}</BreadcrumbText>
+            </BreadcrumbLink>
+          ) : (
+            <_Current aria-current="page">{current}</_Current>
+          )}
+        </Breadcrumb>
+      </BreadcrumbList>
     </BreadcrumbsContainer>
   )
 }
