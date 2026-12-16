@@ -7,6 +7,8 @@ from urllib.parse import quote
 import pytest
 from django.conf import settings
 from django.contrib.auth.models import Group
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from opensearch_dsl import response
 from qdrant_client import QdrantClient
@@ -1575,6 +1577,28 @@ def test_learning_resources_display_info_list_view(mocker, client):
     titles = [r["title"] for r in results]
     for hit in response_hits:
         assert hit["title"] in titles
+
+
+def test_learning_resources_display_info_list_program_query_count(client):
+    """Listing display info costs the same queries for one program as for several"""
+    # view_count is set so views_count doesn't count view events row by row
+    programs = [
+        program.learning_resource
+        for program in ProgramFactory.create_batch(
+            4, courses=[], learning_resource__view_count=0
+        )
+    ]
+
+    def list_query_count(resources):
+        with CaptureQueriesContext(connection) as queries:
+            resp = client.get(
+                reverse("lr:v1:learning_resource_display_info_api-list"),
+                {"readable_id": [r.readable_id for r in resources]},
+            )
+        assert len(resp.json()["results"]) == len(resources)
+        return len(queries)
+
+    assert list_query_count(programs[:1]) == list_query_count(programs)
 
 
 def test_run_with_null_prices_does_not_throw_error(mocker, client):

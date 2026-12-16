@@ -255,6 +255,10 @@ RESOURCE_CONTENT_VECTOR_SUFFIX = "content"
 # an OpenSearch-only field (grafted on by
 # serialize_bulk_learning_resources_with_embeddings), and in Qdrant the dense
 # vector lives on the point, not in the payload.
+#
+# children is no longer serialized, but payloads embedded before it was removed
+# still carry it until the resource is re-embedded, so it is excluded here to
+# keep it out of responses right away.
 RESOURCES_PAYLOAD_EXCLUDE = [
     "_id",
     "resource_relations",
@@ -265,6 +269,7 @@ RESOURCES_PAYLOAD_EXCLUDE = [
     "video.transcript",
     RESOURCE_EMBEDDING_CHECKSUM_FIELD,
     "podcast_episode.transcript",
+    "children",
 ]
 
 # Qdrant payload selectors descend into objects but not into lists of objects,

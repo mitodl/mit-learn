@@ -22,7 +22,6 @@ type SyllabusChatParams = {
   message: string
   course_id: string
   platform?: string
-  related_courses?: string[]
 }
 
 export const isSyllabusChatEnabled = (): boolean =>
@@ -52,11 +51,6 @@ export const buildSyllabusChatRequestBody = (
   }
   if (resource.platform?.code) {
     params.platform = resource.platform.code
-  }
-  if (Array.isArray(resource.children)) {
-    params.related_courses = resource.children.map(
-      (child: { readable_id: string }) => child.readable_id,
-    )
   }
   return params
 }

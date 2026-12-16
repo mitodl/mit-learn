@@ -1,9 +1,5 @@
 import { factories } from "api/test-utils"
-import {
-  ResourceTypeEnum,
-  ResourceTypeGroupEnum,
-  type LearningResource,
-} from "api"
+import { ResourceTypeEnum, ResourceTypeGroupEnum } from "api"
 import {
   buildSyllabusChatRequestBody,
   getSyllabusChatProps,
@@ -45,18 +41,13 @@ describe("syllabusChatConfig", () => {
     })
   })
 
-  test("buildSyllabusChatRequestBody for program includes related_courses", () => {
+  test("buildSyllabusChatRequestBody for program sends no related_courses", () => {
+    // learn-ai looks up a program's courses itself from course_id + platform
     const resource = factories.learningResources.resource({
       resource_type: ResourceTypeEnum.Program,
       resource_type_group: ResourceTypeGroupEnum.Program,
       readable_id: "program-v1:MITx+TEST",
       platform: { code: "xpro" },
-      // The generated schema types `children` as a single object, but the API
-      // returns an array at runtime (serializer uses many=True).
-      children: [
-        { readable_id: "course-v1:MITx+A" },
-        { readable_id: "course-v1:MITx+B" },
-      ] as unknown as LearningResource["children"],
     })
 
     const body = buildSyllabusChatRequestBody(resource, [{ content: "hi" }])
@@ -66,7 +57,6 @@ describe("syllabusChatConfig", () => {
       message: "hi",
       course_id: "program-v1:MITx+TEST",
       platform: "xpro",
-      related_courses: ["course-v1:MITx+A", "course-v1:MITx+B"],
     })
   })
 

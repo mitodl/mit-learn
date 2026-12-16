@@ -3958,6 +3958,14 @@ def test_content_files_is_not_excluded_from_the_payload():
     assert "content_files" not in RESOURCES_PAYLOAD_EXCLUDE
 
 
+def test_children_is_excluded_from_the_payload():
+    """
+    Children is no longer serialized, but payloads embedded before it was
+    removed still have it until the resource is re-embedded.
+    """
+    assert "children" in RESOURCES_PAYLOAD_EXCLUDE
+
+
 @pytest.mark.parametrize(
     ("factory_kwargs", "has_content_files"),
     [
