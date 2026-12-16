@@ -35,7 +35,7 @@
     "ol-test-utilities": "0.0.0"
   },
   "dependencies": {
-    "@mitodl/mit-learn-api-axios": "2026.1215.0",
+    "@mitodl/mit-learn-api-axios": "2026.1216.0-dev.1797461353.gf07ab10",
     "@mitodl/mitxonline-api-axios": "2026.1207.1",
     "@mitodl/ol-analytics-dashboard-api-axios": "2026.1203.1",
     "@tanstack/react-query": "^5.66.0",
