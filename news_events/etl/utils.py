@@ -151,6 +151,24 @@ DATEPARSER_SETTINGS = {
     "TO_TIMEZONE": "UTC",
 }
 
+# A US zone abbreviation is read as its region, so daylight time follows the
+# date: dateparser would apply "EDT" as UTC-4 even in December.
+US_TIMEZONES = {
+    **dict.fromkeys(("ET", "EST", "EDT"), "America/New_York"),
+    **dict.fromkeys(("CT", "CST", "CDT"), "America/Chicago"),
+    **dict.fromkeys(("MT", "MST", "MDT"), "America/Denver"),
+    **dict.fromkeys(("PT", "PST", "PDT"), "America/Los_Angeles"),
+}
+
+
+def parse_time(date_str: str, time: FormattedTime) -> datetime | None:
+    """Parse a date and time into a UTC datetime, or None if unparsable"""
+    zone = US_TIMEZONES.get(time.tz.upper())
+    return dateparser.parse(
+        f"{date_str} {time.hour}{time.minute} {time.ampm} {'' if zone else time.tz}",
+        settings={**DATEPARSER_SETTINGS, "TIMEZONE": zone or "US/Eastern"},
+    )
+
 
 def format_time(matched_time: re.Match) -> FormattedTime:
     """
@@ -172,7 +190,12 @@ def format_time(matched_time: re.Match) -> FormattedTime:
         ampm = ampm_and_tz_match.group(1) or ""
         tz = ampm_and_tz_match.group(2) or ""
     return FormattedTime(
-        hour, minute, ampm, (tz if timezone_parser.word_is_tz(tz.upper()) else "")
+        hour,
+        minute,
+        ampm,
+        tz
+        if tz.upper() in US_TIMEZONES or timezone_parser.word_is_tz(tz.upper())
+        else "",
     )
 
 
@@ -199,7 +222,6 @@ def parse_date_time_range(
     start_date_str = start_date_str or end_date_str
 
     default_time = FormattedTime("12", ":00", "PM", "")
-    default_time_str = "12:00 PM"
     # Set start/end times to noon as default
     start_time, end_time = (default_time, default_time)
     # Try to split the string into start and end times
@@ -243,19 +265,11 @@ def parse_date_time_range(
             end_time = start_time
 
     # Ignore time range and use default time range if dates aren't parsable with it
-    start_date = dateparser.parse(
-        f"{start_date_str} {start_time.hour}{start_time.minute} "
-        f"{start_time.ampm} {start_time.tz}",
-        settings=DATEPARSER_SETTINGS,
-    ) or dateparser.parse(
-        f"{start_date_str} {default_time_str}", settings=DATEPARSER_SETTINGS
+    start_date = parse_time(start_date_str, start_time) or parse_time(
+        start_date_str, default_time
     )
-    end_date = dateparser.parse(
-        f"{end_date_str} {end_time.hour}{end_time.minute} "
-        f"{end_time.ampm} {end_time.tz}",
-        settings=DATEPARSER_SETTINGS,
-    ) or dateparser.parse(
-        f"{end_date_str} {default_time_str}", settings=DATEPARSER_SETTINGS
+    end_date = parse_time(end_date_str, end_time) or parse_time(
+        end_date_str, default_time
     )
 
     if end_date and start_date and end_date < start_date:
