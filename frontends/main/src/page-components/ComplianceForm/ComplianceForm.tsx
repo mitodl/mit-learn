@@ -54,7 +54,10 @@ type UseComplianceFormOptions = {
 }
 
 type ComplianceFormState = {
-  formik: FormikProps<ComplianceFormValues>
+  /** Submit through `handleSubmit`, which also moves focus to the first invalid field. */
+  formik: Omit<FormikProps<ComplianceFormValues>, "handleSubmit" | "submitForm">
+  /** The `<form>`'s `onSubmit`. */
+  handleSubmit: (event?: React.FormEvent) => Promise<void>
   /** A save, or the retry after it, is in flight. */
   busy: boolean
   rejected: ComplianceField[]
@@ -113,7 +116,7 @@ const errorPaths = (body: unknown, prefix = ""): string[] => {
  * checkout can proceed: the export-compliance (OFAC) fields it reports via
  * `compliance_missing_fields`, plus the year of birth backing MIT's
  * minimum-age requirement. Render it with `ComplianceFormFields`, inside a
- * `<form>` submitting through `formik.handleSubmit`.
+ * `<form>` submitting through `handleSubmit`.
  *
  * Every field is prefilled from the existing profile, not just the ones
  * reported missing, so a value that is present but incorrect can be
@@ -225,23 +228,18 @@ const useComplianceForm = ({
     wrapper?.scrollIntoView?.({ block: "nearest" })
   }, [])
 
-  // Move focus to the first field that failed validation. Errors only change on
-  // submit (validateOnChange/Blur are off), so this cannot steal focus mid-typing.
-  const { submitCount, errors } = formik
-  const focusedSubmitCount = React.useRef(0)
-  React.useEffect(() => {
-    // Formik's resetForm zeroes submitCount (FormDialog runs it whenever the
-    // dialog opens or closes); follow it down, or the next submit could match
-    // the count already focused for and move no focus.
-    if (submitCount <= focusedSubmitCount.current) {
-      focusedSubmitCount.current = submitCount
+  // Formik's own submit validates too, but reports nothing about which field
+  // failed, so validate here first and move focus to the first invalid field.
+  const handleSubmit = async (event?: React.FormEvent) => {
+    event?.preventDefault()
+    const errors = await formik.validateForm()
+    const firstInvalid = COMPLIANCE_FIELDS.find((field) => errors[field])
+    if (firstInvalid) {
+      focusField(firstInvalid)
       return
     }
-    const firstInvalid = COMPLIANCE_FIELDS.find((field) => errors[field])
-    if (!firstInvalid) return
-    focusedSubmitCount.current = submitCount
-    focusField(firstInvalid)
-  }, [submitCount, errors, focusField])
+    await formik.submitForm()
+  }
 
   const showSubdivision = requiresSubdivision(formik.values.country)
   // The postal code is sent for every country, so a postal code CyberSource
@@ -261,7 +259,10 @@ const useComplianceForm = ({
 
   return {
     formik,
-    busy: formik.isSubmitting || retrying,
+    handleSubmit,
+    // isValidating covers handleSubmit's validation, which Formik runs
+    // asynchronously before isSubmitting turns on.
+    busy: formik.isSubmitting || formik.isValidating || retrying,
     rejected,
     saveError: updateUser.isError,
     onlyHiddenFieldRejected: rejected.length > 0 && !firstRejected,

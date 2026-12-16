@@ -21,14 +21,10 @@ const ComplianceForm: React.FC<Partial<UseComplianceFormOptions>> = ({
 }) => {
   const form = useComplianceForm({ onSaved, onDeclined, ...options })
   return (
-    <form noValidate onSubmit={form.formik.handleSubmit}>
+    <form noValidate onSubmit={form.handleSubmit}>
       <ComplianceFormFields form={form} />
       <button type="button" onClick={form.focusFirstField}>
         Edit
-      </button>
-      {/* What FormDialog's onReset runs when the dialog opens or closes. */}
-      <button type="button" onClick={() => form.formik.resetForm()}>
-        Reset
       </button>
       <button type="submit">Save</button>
     </form>
@@ -122,19 +118,21 @@ describe("useComplianceForm", () => {
     expect(screen.getByRole("textbox", { name: "First Name" })).toHaveFocus()
   })
 
-  test("after Formik resets the form, an invalid submit still moves focus to the first invalid field", async () => {
+  test("each invalid submit moves focus to the first field still invalid", async () => {
     setupCompleteUser()
     renderWithProviders(<ComplianceForm />)
     await waitForProfile()
+    const firstName = screen.getByRole("textbox", { name: "First Name" })
     const city = screen.getByRole("textbox", { name: "City" })
-    const invalidSubmit = async () => {
-      await user.clear(city)
-      await user.click(screen.getByRole("button", { name: "Save" }))
-      await waitFor(() => expect(city).toHaveFocus())
-    }
-    await invalidSubmit()
-    await user.click(screen.getByRole("button", { name: "Reset" }))
+    const save = screen.getByRole("button", { name: "Save" })
+    await user.clear(firstName)
+    await user.clear(city)
 
-    await invalidSubmit()
+    await user.click(save)
+    await waitFor(() => expect(firstName).toHaveFocus())
+
+    await user.type(firstName, "David")
+    await user.click(save)
+    await waitFor(() => expect(city).toHaveFocus())
   })
 })

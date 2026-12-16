@@ -91,7 +91,7 @@ const JustInTimeDialogInner: React.FC<JustInTimeDialogProps> = ({
       title="Just a Few More Details"
       fullWidth
       onReset={form.formik.resetForm}
-      onSubmit={form.formik.handleSubmit}
+      onSubmit={form.handleSubmit}
       {...dialogProps}
       TransitionProps={TransitionProps}
       onClose={handleClose}
