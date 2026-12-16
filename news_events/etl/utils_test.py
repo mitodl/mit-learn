@@ -201,6 +201,41 @@ def test_get_request_json_error_raise(mocker):
             datetime(2024, 7, 30, 20, 30, 0, tzinfo=UTC),
         ),
         (
+            "2026-12-17",
+            "2026-12-17",
+            "12.30 PM EDT",  # Period as minute separator; EDT in winter is EST
+            datetime(2026, 12, 17, 17, 30, 0, tzinfo=UTC),
+            datetime(2026, 12, 17, 17, 30, 0, tzinfo=UTC),
+        ),
+        (
+            "2025-05-29",
+            "2025-05-29",
+            "9:30 - 10:30 AM ET",  # ET in summer is EDT
+            datetime(2025, 5, 29, 13, 30, 0, tzinfo=UTC),
+            datetime(2025, 5, 29, 14, 30, 0, tzinfo=UTC),
+        ),
+        (
+            "2026-07-15",
+            "2026-07-15",
+            "10am - 11am CT",  # CT isn't known to dateparser
+            datetime(2026, 7, 15, 15, 0, 0, tzinfo=UTC),
+            datetime(2026, 7, 15, 16, 0, 0, tzinfo=UTC),
+        ),
+        (
+            "2026-07-15",
+            "2026-07-15",
+            "9am - 5pm CET",  # Non-US abbreviations are still applied
+            datetime(2026, 7, 15, 8, 0, 0, tzinfo=UTC),
+            datetime(2026, 7, 15, 16, 0, 0, tzinfo=UTC),
+        ),
+        (
+            "2026-12-17",
+            "2026-12-17",
+            "8 AM - 30 PM PDT",  # Unparsable end time falls back to noon Eastern
+            datetime(2026, 12, 17, 16, 0, 0, tzinfo=UTC),
+            datetime(2026, 12, 17, 17, 0, 0, tzinfo=UTC),
+        ),
+        (
             None,
             "2024-11-30",
             "Bldg. 123, E52nd Street, Salon MIT",  # Invalid time, default to noon Eastern time, convert to UTC

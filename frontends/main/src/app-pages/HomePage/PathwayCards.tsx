@@ -3,8 +3,11 @@ import Image from "next/image"
 import { LinkAdapter, Skeleton, styled } from "ol-components"
 import { RiAwardLine, RiPlayFill } from "@remixicon/react"
 import { ResourceTypeEnum, type LearningResource } from "api"
-import { useLearningResourceDetailSetCache } from "api/hooks/learningResources"
-import { useInfiniteLearningPathItems } from "api/hooks/learningPaths"
+import {
+  useLearningResourceDetailSetCache,
+  useLearningResourcesBulkList,
+} from "api/hooks/learningResources"
+import { useFeaturedLists } from "api/hooks/featuredLists"
 import {
   DEFAULT_RESOURCE_IMG,
   formatDurationHuman,
@@ -15,29 +18,12 @@ import { learningResourceCardContent } from "@/page-components/ResourceCard/lear
 import type { ResourceCardContent } from "@/page-components/ResourceCardView/ResourceCardView"
 import { EARN, EXPLORE, LEARN } from "@/common/urls"
 import CtaLink from "./CtaLink"
-import { featuredItemsParams } from "./queryParams"
-
-/** Each card features two items. */
-const ITEM_COUNT = 2
-
-/** Courses and programs: what Learn and Earn feature. */
-const isCourseOrProgram = (resource: LearningResource) =>
-  resource.resource_type === ResourceTypeEnum.Course ||
-  resource.resource_type === ResourceTypeEnum.Program
-
-/**
- * Explore: everything but courses and programs. Learn: free courses and
- * programs. Earn: paid ones. Each keeps the path's order.
- */
-const sortIntoCards = (resources: LearningResource[]) => ({
-  explore: resources.filter((r) => !isCourseOrProgram(r)).slice(0, ITEM_COUNT),
-  learn: resources
-    .filter((r) => isCourseOrProgram(r) && r.free)
-    .slice(0, ITEM_COUNT),
-  earn: resources
-    .filter((r) => isCourseOrProgram(r) && !r.free)
-    .slice(0, ITEM_COUNT),
-})
+import {
+  ITEM_COUNT,
+  PATHWAY_LISTS_PARAMS,
+  PATHWAY_SLUGS,
+  pathwayResourceIds,
+} from "./featuredLists"
 
 type Pathway = {
   eyebrow: string
@@ -434,30 +420,47 @@ const PathwayCard: React.FC<{
   )
 }
 
-/** Explore, Learn and Earn: three ways in, each with two featured items. */
+/**
+ * Explore, Learn and Earn: three ways in, each featuring the first two items
+ * of its featured list slot. An empty slot features nothing.
+ */
 const PathwayCards: React.FC = () => {
-  const params = featuredItemsParams()
-  // The route prefetches the same query.
-  const { data, isLoading } = useInfiniteLearningPathItems(
-    params ?? { learning_resource_id: 0 },
-    { enabled: !!params },
+  // The route prefetches both queries.
+  const lists = useFeaturedLists(PATHWAY_LISTS_PARAMS)
+  const resources = useLearningResourcesBulkList(
+    lists.data ? pathwayResourceIds(lists.data.results) : [],
   )
-  const { explore, learn, earn } = sortIntoCards(
-    data?.pages[0]?.results.map((item) => item.resource) ?? [],
+  const isLoading = lists.isLoading || resources.isLoading
+
+  const byId = new Map(
+    resources.data?.map((resource) => [resource.id, resource]),
   )
+  const featured = (slug: string): LearningResource[] =>
+    (
+      lists.data?.results
+        .find((list) => list.slug === slug)
+        ?.resource_ids.slice(0, ITEM_COUNT) ?? []
+    )
+      .map((id) => byId.get(id))
+      .filter((resource) => resource !== undefined)
+
   return (
     <Cards>
       <PathwayCard
         pathway={EXPLORE_CARD}
-        resources={explore}
+        resources={featured(PATHWAY_SLUGS.explore)}
         isLoading={isLoading}
       />
       <PathwayCard
         pathway={LEARN_CARD}
-        resources={learn}
+        resources={featured(PATHWAY_SLUGS.learn)}
         isLoading={isLoading}
       />
-      <PathwayCard pathway={EARN_CARD} resources={earn} isLoading={isLoading} />
+      <PathwayCard
+        pathway={EARN_CARD}
+        resources={featured(PATHWAY_SLUGS.earn)}
+        isLoading={isLoading}
+      />
     </Cards>
   )
 }

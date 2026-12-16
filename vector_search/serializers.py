@@ -299,6 +299,26 @@ class LearningResourcesVectorSearchRequestSerializer(
             "Defaults to the server's configured weight when omitted."
         ),
     )
+    content_rescore_weight = serializers.FloatField(
+        required=False,
+        allow_null=True,
+        default=None,
+        min_value=0,
+        help_text=(
+            "Hybrid search only. RRF weight of the content chunk rescore "
+            "(0 = off). Defaults to the server setting."
+        ),
+    )
+    content_keyword_weight = serializers.FloatField(
+        required=False,
+        allow_null=True,
+        default=None,
+        min_value=0,
+        help_text=(
+            "Hybrid search only. RRF weight of the keyword search over "
+            "content text (0 = off). Defaults to the server setting."
+        ),
+    )
 
     def validate(self, attrs):
         return _validate_result_window(attrs)

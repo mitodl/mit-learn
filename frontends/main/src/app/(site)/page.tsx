@@ -13,14 +13,13 @@ import {
 } from "api/hooks/learningResources"
 import { testimonialsQueries } from "api/hooks/testimonials"
 import { newsEventsQueries } from "api/hooks/newsEvents"
-import { learningPathQueries } from "api/hooks/learningPaths"
 import {
   EVENTS_PARAMS,
   NEWS_PARAMS,
   TESTIMONIALS_PARAMS,
   TOP_LEVEL_TOPICS_PARAMS,
-  featuredItemsParams,
 } from "@/app-pages/HomePage/queryParams"
+import { prefetchPathwayCards } from "@/app-pages/HomePage/featuredLists"
 import { getQueryClient } from "@/app/getQueryClient"
 import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 
@@ -42,7 +41,6 @@ const Page: React.FC<AppPageProps<"/">> = async ({ searchParams }) => {
     FeatureFlags.HomePageRedesign,
     await getServerFlags(),
   )
-  const featuredItems = redesign && featuredItemsParams()
 
   await Promise.all([
     prefetchDrawerResource(queryClient, searchParams),
@@ -53,14 +51,9 @@ const Page: React.FC<AppPageProps<"/">> = async ({ searchParams }) => {
           ...FEATURED_COMMON_PARAMS,
         }),
       ),
-    // The redesign's pathway cards, so the server renders their items.
-    featuredItems &&
-      queryClient.prefetchInfiniteQuery(
-        learningPathQueries.infiniteItems(
-          featuredItems.learning_resource_id,
-          featuredItems,
-        ),
-      ),
+    // The redesign's Explore, Learn and Earn cards, so the server renders
+    // their items.
+    redesign && prefetchPathwayCards(queryClient),
     // Browse by Topic
     queryClient.prefetchQuery(topicQueries.list(TOP_LEVEL_TOPICS_PARAMS)),
 

@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 from asgiref.sync import async_to_sync
 from django.conf import settings
@@ -21,6 +22,7 @@ from freezegun import freeze_time
 from langchain_core.documents import Document
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.models.models import CountResult
+from qdrant_client.hybrid.fusion import reciprocal_rank_fusion
 from qdrant_client.models import PointStruct
 
 import vector_search.utils as vs_utils
@@ -50,6 +52,7 @@ from learning_resources_search.serializers import (
     serialize_bulk_content_files,
     serialize_bulk_learning_resources,
 )
+from main import settings as main_settings
 from main.utils import checksum_for_content, now_in_utc
 from vector_search import constants
 from vector_search.constants import (
@@ -1303,9 +1306,23 @@ def test_course_metadata_document_contents(mocker):
             assert level["name"] in course_metadata_content
 
 
-def _mock_resource_point(mocker, payload):
+def _content_vector_collection(mocker, *, dense=True, sparse=True, size=None):
+    """Params of a resources collection with the content vectors asked for"""
+    size = size or vs_utils.resource_content_vector_dim()
+    dense_name = vs_utils.resource_content_vector_name()
+    sparse_name = vs_utils.resource_content_sparse_vector_name()
+    return mocker.Mock(
+        vectors={dense_name: mocker.Mock(size=size)} if dense else {},
+        sparse_vectors={sparse_name: mocker.Mock()} if sparse else {},
+    )
+
+
+def _mock_resource_point(mocker, payload, **vectors):
     """Point the resources collection retrieve at a single stored payload."""
     mock_qdrant = mocker.MagicMock()
+    mock_qdrant.get_collection.return_value.config.params = _content_vector_collection(
+        mocker, **vectors
+    )
     mock_point = mocker.MagicMock()
     mock_point.payload = payload
     mock_qdrant.retrieve.return_value = [] if payload is None else [mock_point]
@@ -1372,9 +1389,68 @@ def test_resource_embedding_checksum_tracks_the_version(mocker):
     every stored point.
     """
     before = resource_embedding_checksum("unchanged context")
-    mocker.patch("vector_search.utils.RESOURCE_EMBEDDING_VERSION", 2)
+    mocker.patch(
+        "vector_search.utils.RESOURCE_EMBEDDING_VERSION",
+        vs_utils.RESOURCE_EMBEDDING_VERSION + 1,
+    )
 
     assert resource_embedding_checksum("unchanged context") != before
+
+
+def test_resource_embedding_checksum_tracks_content_text():
+    """Any change to the content text changes the checksum"""
+    metadata_only = resource_embedding_checksum("context")
+    with_text = resource_embedding_checksum("context", "chunk a ... z")
+
+    assert with_text != metadata_only
+    assert resource_embedding_checksum("context", "") == metadata_only
+    assert with_text != resource_embedding_checksum("context", "chunk a .. z")
+    assert with_text == resource_embedding_checksum("context", "chunk a ... z")
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("QDRANT_RESOURCE_CONTENT_VECTOR_DIM", 4),
+        ("QDRANT_RESOURCE_CONTENT_MAX_CHUNKS", 3),
+        ("CONTENT_FILE_EMBEDDING_CHUNK_SIZE_OVERRIDE", 77),
+        ("CONTENT_FILE_EMBEDDING_CHUNK_OVERLAP", 5),
+        ("LITELLM_TOKEN_ENCODING_NAME", "o200k_base"),
+        ("QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS", 10),
+    ],
+)
+def test_resource_embedding_checksum_tracks_content_vector_settings(
+    settings, setting, value
+):
+    """
+    The checksum covers the text, not the chunks, so the settings that turn
+    the text into content vectors must re-embed when they change
+    """
+    with_content = resource_embedding_checksum("context", "content text")
+    metadata_only = resource_embedding_checksum("context")
+    setattr(settings, setting, value)
+
+    assert resource_embedding_checksum("context", "content text") != with_content
+    # Without content text there is nothing for them to change
+    assert resource_embedding_checksum("context") == metadata_only
+
+
+def test_process_resource_embeddings_skips_chunking_unchanged(mocker):
+    """The embed gate checksums the content text without chunking it"""
+    resource = LearningResourceFactory.create()
+    ContentFileFactory.create(
+        direct_learning_resource=resource, content="chunk text", published=True
+    )
+    doc = next(iter(serialize_bulk_learning_resources([resource.id])))
+    mocker.patch(
+        "vector_search.utils.should_generate_resource_embeddings",
+        return_value=False,
+    )
+    mocker.patch("vector_search.utils.update_learning_resource_payload")
+    chunker = mocker.patch("vector_search.utils._resource_content_chunks")
+
+    assert vs_utils._process_resource_embeddings([doc]) is None  # noqa: SLF001
+    chunker.assert_not_called()
 
 
 @pytest.fixture
@@ -1388,7 +1464,7 @@ def serialized_course():
 def test_embedding_context_is_the_course_metadata_document(serialized_course):
     """
     The course metadata document -- the markdown rendering of the resource
-    drawer -- is the embedding context, so instructors, prices and dates are
+    drawer -- is the embedding context, so instructors, topics and dates are
     all searchable.
     """
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
@@ -1405,11 +1481,13 @@ def test_embedding_context_is_the_course_metadata_document(serialized_course):
         assert topic["name"] in context
 
 
-def test_embedding_context_matches_rendered_metadata_document(serialized_course):
-    """
-    The context leads with the same document that gets embedded into the
-    content file collection.
-    """
+def test_embedding_context_leaves_out_offering_sections(serialized_course):
+    """Price and link sections are left out; platform and certificate stay"""
+    serialized_course["free"] = True
+    serialized_course["certification_type"] = {
+        "code": "completion",
+        "name": "Certificate of Completion",
+    }
     metadata_document = LearningResourceMetadataDisplaySerializer(
         serialized_course,
         context=vs_utils._metadata_serializer_context(),  # noqa: SLF001
@@ -1417,7 +1495,37 @@ def test_embedding_context_matches_rendered_metadata_document(serialized_course)
 
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
 
-    assert context.startswith(metadata_document)
+    # The drawer's document keeps them
+    assert "**Website**" in metadata_document
+    assert "**Free**" in metadata_document
+    for heading in (
+        "**Website**",
+        "**Free**",
+        "**Price**",
+    ):
+        assert heading not in context
+    # Both are OpenSearch query fields too
+    assert serialized_course["platform"]["name"] in context
+    serialized_course["free"] = False
+    context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
+    assert "Certificate of Completion" in context
+    assert serialized_course["title"] in context
+
+
+def test_embedding_context_converts_html_and_drops_empty_sections(serialized_course):
+    """HTML becomes markdown and empty sections are dropped"""
+    serialized_course["description"] = (
+        "<p>Intro to circuits.</p><ul><li>Python</li><li>Robots</li></ul>"
+    )
+    serialized_course["topics"] = []
+
+    context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
+
+    assert "<p>" not in context
+    assert "<li>" not in context
+    assert "Intro to circuits." in context
+    assert "* Python" in context
+    assert "**Topics**" not in context
 
 
 def test_embedding_context_is_none_when_the_document_cannot_render(
@@ -1494,11 +1602,8 @@ def test_unchanged_resource_is_not_re_embedded_on_the_next_run(mocker):
     )
 
 
-def test_embedding_context_includes_content_files(serialized_course):
-    """
-    Content file text should be folded into the embedding context for any
-    resource type, mirroring the OpenSearch query.
-    """
+def test_embedding_context_leaves_out_content_files(serialized_course):
+    """Content file text goes to the content chunks, not the context"""
     serialized_course["content_files"] = [
         {"content": "The first content file text"},
         {"content": None},
@@ -1507,19 +1612,409 @@ def test_embedding_context_includes_content_files(serialized_course):
 
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
 
-    assert context.endswith(
-        "\n\n## Content\nThe first content file text\n\nThe second content file text"
-    )
+    assert "content file text" not in context
+    assert "## Content" not in context
+    assert vs_utils._resource_content_chunks(serialized_course) == [  # noqa: SLF001
+        "The first content file text\n\nThe second content file text"
+    ]
 
 
-def test_embedding_context_includes_serialized_content_files():
-    """Content from a real serialized document resource ends up in the context"""
+def test_serialized_content_files_become_content_chunks():
+    """Content from a real serialized document resource ends up in its chunks"""
     resource = LearningResourceFactory.create(resource_type="document", published=True)
     ContentFileFactory.create(
         direct_learning_resource=resource, content="sentinel text", published=True
     )
     serialized = next(iter(serialize_bulk_learning_resources([resource.id])))
-    assert "sentinel text" in vs_utils._learning_resource_embedding_context(serialized)  # noqa: SLF001
+
+    assert "sentinel text" not in vs_utils._learning_resource_embedding_context(  # noqa: SLF001
+        serialized
+    )
+    assert vs_utils._resource_content_chunks(serialized) == ["sentinel text"]  # noqa: SLF001
+
+
+def test_resource_content_chunks_are_capped_evenly(mocker, settings):
+    """Past the cap, chunks are sampled evenly across the text"""
+    settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = 4
+    mocker.patch(
+        "vector_search.utils._chunk_documents",
+        return_value=[mocker.Mock(page_content=f"c{i}") for i in range(10)],
+    )
+
+    chunks = vs_utils._resource_content_chunks({"content_files": [{"content": "x"}]})  # noqa: SLF001
+
+    assert chunks == ["c0", "c2", "c5", "c7"]
+
+
+@pytest.mark.parametrize(
+    ("max_chunks", "content_files"),
+    [
+        (0, [{"content": "some content"}]),
+        (64, []),
+        (64, [{"content": None}, {"content": ""}]),
+    ],
+)
+def test_resource_content_chunks_empty(settings, max_chunks, content_files):
+    """No content, or content vectors turned off, means no chunks"""
+    settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = max_chunks
+
+    assert vs_utils._resource_content_chunks({"content_files": content_files}) == []  # noqa: SLF001
+
+
+def test_content_vector_shortens_and_normalizes(settings):
+    """Content vectors are truncated to the configured size and renormalized"""
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 0
+    assert vs_utils.content_vector(np.ones((10, 1))) == [1.0] * 10
+
+    # More dimensions than the encoder has keeps its full size
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 512
+    assert vs_utils.resource_content_vector_dim() == 10
+    assert vs_utils.content_vector(np.ones((10, 1))) == [1.0] * 10
+
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 2
+    assert vs_utils.content_vector([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) == pytest.approx(
+        [0.6, 0.8]
+    )
+
+
+def test_embed_content_chunks_maps_vectors_back_to_resources(mocker, settings):
+    """Chunks are embedded together and split back out, one multivector each"""
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 0
+    encoder = mocker.MagicMock(requires_cloud_inferencing=False)
+    encoder.embed_documents.side_effect = lambda texts: [[len(t)] for t in texts]
+    mocker.patch("vector_search.utils.dense_encoder", return_value=encoder)
+
+    multivectors = vs_utils._embed_content_chunks([["a", "bb"], [], ["ccc"]])  # noqa: SLF001
+
+    assert multivectors == [[[1.0], [2.0]], None, [[3.0]]]
+
+    # No chunks at all means no embedding call
+    encoder.embed_documents.reset_mock()
+    assert vs_utils._embed_content_chunks([[], []]) == [None, None]  # noqa: SLF001
+    encoder.embed_documents.assert_not_called()
+
+
+def test_embed_content_chunks_skips_cloud_inference(mocker):
+    """Cloud-inference encoders return documents, not vectors to shorten"""
+    encoder = mocker.MagicMock(requires_cloud_inferencing=True)
+    mocker.patch("vector_search.utils.dense_encoder", return_value=encoder)
+
+    assert vs_utils._embed_content_chunks([["a"], ["b"]]) == [None, None]  # noqa: SLF001
+    encoder.embed_documents.assert_not_called()
+
+
+def test_content_vector_does_not_ask_the_encoder(mocker, settings):
+    """Search shortens the query vector without an encoder size lookup"""
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 2
+    encoder = mocker.patch("vector_search.utils.dense_encoder").return_value
+
+    assert vs_utils.content_vector([3, 4, 5]) == pytest.approx([0.6, 0.8])
+    encoder.dim.assert_not_called()
+
+
+def test_resource_content_vector_dim_asks_the_encoder_once(mocker, settings):
+    """The encoder's size is looked up once (LiteLLM's is an embedding call)"""
+    settings.QDRANT_RESOURCE_CONTENT_VECTOR_DIM = 0
+    encoder = mocker.patch("vector_search.utils.dense_encoder").return_value
+    encoder.dim.return_value = 8
+
+    assert vs_utils.resource_content_vector_dim() == 8
+    assert vs_utils.resource_content_vector_dim() == 8
+    encoder.dim.assert_called_once()
+
+
+def test_cap_sparse_terms():
+    """Only the highest-weight terms are kept, in index order"""
+    vector = models.SparseVector(indices=[1, 5, 9, 12], values=[0.1, -0.9, 0.5, 0.2])
+
+    capped = vs_utils._cap_sparse_terms(vector, 2)  # noqa: SLF001
+
+    assert capped.indices == [5, 9]
+    assert capped.values == [-0.9, 0.5]
+    assert vs_utils._cap_sparse_terms(vector, 0) is vector  # noqa: SLF001
+    assert vs_utils._cap_sparse_terms(vector, 4) is vector  # noqa: SLF001
+
+
+def test_embed_content_sparse_caps_terms(settings):
+    """Long content keeps at most QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS terms"""
+    settings.QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS = 3
+    text = "alpha bravo charlie delta echo foxtrot golf hotel"
+
+    (vector, missing) = vs_utils._embed_content_sparse([text, ""])  # noqa: SLF001
+
+    assert len(vector.indices) == 3
+    assert missing is None
+
+
+def test_points_generator_adds_content_vectors():
+    """Only points with content carry the content vectors"""
+    content_name = vs_utils.resource_content_vector_name()
+    content_sparse_name = vs_utils.resource_content_sparse_vector_name()
+    content_sparse = {"indices": [7], "values": [2.0]}
+
+    with_content, without_content = vs_utils.points_generator(
+        ["id-1", "id-2"],
+        [{"id": 1}, {"id": 2}],
+        dense_encoded_docs=[[0.1, 0.2], [0.3, 0.4]],
+        sparse_encoded_docs=[{"indices": [1], "values": [1.0]}] * 2,
+        content_encoded_docs=[[[0.5, 0.6], [0.7, 0.8]], None],
+        content_sparse_encoded_docs=[content_sparse, None],
+    )
+
+    assert with_content.vector[content_name] == [[0.5, 0.6], [0.7, 0.8]]
+    assert with_content.vector[content_sparse_name] == models.SparseVector(
+        **content_sparse
+    )
+    assert content_name not in without_content.vector
+    assert content_sparse_name not in without_content.vector
+
+
+def test_process_resource_embeddings_embeds_content_chunks(mocker):
+    """Content files produce both content vectors and are checksummed"""
+    _mock_resource_point(mocker, None)
+    resource = LearningResourceFactory.create(resource_type="document", published=True)
+    ContentFileFactory.create(
+        direct_learning_resource=resource, content="chunk text", published=True
+    )
+    serialized = next(iter(serialize_bulk_learning_resources([resource.id])))
+    context = vs_utils._learning_resource_embedding_context(serialized)  # noqa: SLF001
+
+    (point,) = vs_utils._process_resource_embeddings([serialized])  # noqa: SLF001
+
+    content_multivector = point.vector[vs_utils.resource_content_vector_name()]
+    assert len(content_multivector) == 1
+    assert (
+        point.vector[vs_utils.resource_content_sparse_vector_name()]
+        == (vs_utils.sparse_encoder().embed_documents(["chunk text"])[0])
+    )
+    assert point.payload[RESOURCE_EMBEDDING_CHECKSUM_FIELD] == (
+        resource_embedding_checksum(context, "chunk text")
+    )
+
+
+@pytest.mark.parametrize(
+    ("vectors", "has_dense", "has_sparse"),
+    [
+        ({"size": 99999}, False, True),
+        ({"dense": False}, False, True),
+        ({"sparse": False}, True, False),
+    ],
+)
+def test_process_resource_embeddings_skips_unusable_content_vectors(
+    mocker, vectors, has_dense, has_sparse
+):
+    """
+    A content vector that is missing or another size is left off the point,
+    which would otherwise be rejected, and added once the collection can take it
+    """
+    _mock_resource_point(mocker, None, **vectors)
+    resource = LearningResourceFactory.create(resource_type="document", published=True)
+    ContentFileFactory.create(
+        direct_learning_resource=resource, content="chunk text", published=True
+    )
+    serialized = next(iter(serialize_bulk_learning_resources([resource.id])))
+
+    (point,) = vs_utils._process_resource_embeddings([serialized])  # noqa: SLF001
+
+    assert (vs_utils.resource_content_vector_name() in point.vector) is has_dense
+    assert (
+        vs_utils.resource_content_sparse_vector_name() in point.vector
+    ) is has_sparse
+
+    stored_payload = json.loads(json.dumps(point.payload, default=str))
+    # Unchanged while the collection is, re-embedded once it has both
+    _mock_resource_point(mocker, stored_payload, **vectors)
+    assert vs_utils._process_resource_embeddings([serialized]) is None  # noqa: SLF001
+    _mock_resource_point(mocker, stored_payload)
+    (point,) = vs_utils._process_resource_embeddings([serialized])  # noqa: SLF001
+    assert vs_utils.resource_content_vector_name() in point.vector
+    assert vs_utils.resource_content_sparse_vector_name() in point.vector
+
+
+def test_process_resource_embeddings_without_content(mocker):
+    """A resource without content files gets neither content vector"""
+    _mock_resource_point(mocker, None)
+    resource = LearningResourceFactory.create(resource_type="document", published=True)
+    serialized = next(iter(serialize_bulk_learning_resources([resource.id])))
+
+    (point,) = vs_utils._process_resource_embeddings([serialized])  # noqa: SLF001
+
+    assert vs_utils.resource_content_vector_name() not in point.vector
+    assert vs_utils.resource_content_sparse_vector_name() not in point.vector
+
+
+def test_embed_content_sparse_encodes_only_resources_with_content(mocker):
+    """Each content text is sparse-encoded whole; empty ones get None"""
+    encoder = mocker.patch("vector_search.utils.sparse_encoder").return_value
+    encoder.embed_documents.side_effect = lambda texts: [
+        {"indices": [len(text)], "values": [1.0]} for text in texts
+    ]
+
+    assert vs_utils._embed_content_sparse(["abc", "", "de"]) == [  # noqa: SLF001
+        {"indices": [3], "values": [1.0]},
+        None,
+        {"indices": [2], "values": [1.0]},
+    ]
+    encoder.embed_documents.assert_called_once_with(["abc", "de"])
+
+    # No content at all means no encoding call
+    encoder.embed_documents.reset_mock()
+    assert vs_utils._embed_content_sparse(["", ""]) == [None, None]  # noqa: SLF001
+    encoder.embed_documents.assert_not_called()
+
+
+def _collection_client(mocker, **params):
+    """Return a client whose collection has the given vectors/sparse_vectors"""
+    client = mocker.MagicMock()
+    client.get_collection.return_value.config.params = mocker.Mock(**params)
+    return client
+
+
+def test_ensure_resource_content_sparse_vector_creates_it(mocker):
+    """A missing content sparse vector is added with IDF and an on-disk index"""
+    client = _collection_client(mocker, sparse_vectors={"sparse": mocker.Mock()})
+
+    vs_utils.ensure_resource_content_sparse_vector(client)
+
+    vector_name = vs_utils.resource_content_sparse_vector_name()
+    create_kwargs = client.create_vector_name.call_args.kwargs
+    assert create_kwargs["vector_name"] == vector_name
+    assert create_kwargs["vector_name_config"].sparse.modifier == (models.Modifier.IDF)
+    params = client.update_collection.call_args.kwargs["sparse_vectors_config"][
+        vector_name
+    ]
+    assert params.index.on_disk is True
+    assert params.modifier == models.Modifier.IDF
+
+
+def test_ensure_resource_content_sparse_vector_keeps_existing(mocker):
+    """An existing content sparse vector with an on-disk index is left alone"""
+    client = _collection_client(
+        mocker,
+        sparse_vectors={
+            vs_utils.resource_content_sparse_vector_name(): models.SparseVectorParams(
+                index=models.SparseIndexParams(on_disk=True),
+                modifier=models.Modifier.IDF,
+            )
+        },
+    )
+
+    vs_utils.ensure_resource_content_sparse_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    client.update_collection.assert_not_called()
+
+
+def test_ensure_resource_content_sparse_vector_moves_index_to_disk(mocker):
+    """An existing content sparse vector with an in-memory index is moved to disk"""
+    vector_name = vs_utils.resource_content_sparse_vector_name()
+    client = _collection_client(
+        mocker, sparse_vectors={vector_name: models.SparseVectorParams()}
+    )
+
+    vs_utils.ensure_resource_content_sparse_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    params = client.update_collection.call_args.kwargs["sparse_vectors_config"][
+        vector_name
+    ]
+    assert params.index.on_disk is True
+
+
+def test_ensure_resource_content_vector_creates_it(mocker):
+    """A missing content multivector is added unindexed and on disk"""
+    client = _collection_client(mocker, vectors={"dense": mocker.Mock(size=10)})
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    create_kwargs = client.create_vector_name.call_args.kwargs
+    vector_name = vs_utils.resource_content_vector_name()
+    assert create_kwargs["vector_name"] == vector_name
+    config = create_kwargs["vector_name_config"].dense
+    assert config.size == vs_utils.resource_content_vector_dim()
+    assert config.multivector_config.comparator == models.MultiVectorComparator.MAX_SIM
+    assert config.datatype == models.VectorStorageDatatype.TURBO4
+    diff = client.update_collection.call_args.kwargs["vectors_config"][vector_name]
+    assert diff.hnsw_config.m == 0
+    assert diff.on_disk is True
+    assert diff.quantization_config.binary.always_ram is False
+
+
+_ON_DISK_BINARY = models.BinaryQuantization(
+    binary=models.BinaryQuantizationConfig(always_ram=False)
+)
+
+
+def _content_vector_params(  # noqa: PLR0913
+    mocker,
+    *,
+    m=0,
+    on_disk=True,
+    quantization=_ON_DISK_BINARY,
+    datatype=models.Datatype.TURBO4,
+    size=None,
+):
+    return mocker.Mock(
+        size=size or vs_utils.resource_content_vector_dim(),
+        datatype=datatype,
+        hnsw_config=models.HnswConfigDiff(m=m),
+        on_disk=on_disk,
+        quantization_config=quantization,
+    )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "warns"),
+    [
+        ({}, False),
+        ({"datatype": models.Datatype.FLOAT16}, True),
+        ({"size": 99999}, True),
+    ],
+)
+def test_ensure_resource_content_vector_keeps_existing(mocker, overrides, warns):
+    """An existing content vector is left alone, with a warning if it's wrong"""
+    mock_log = mocker.patch("vector_search.utils.logger")
+    vector_name = vs_utils.resource_content_vector_name()
+    client = _collection_client(
+        mocker, vectors={vector_name: _content_vector_params(mocker, **overrides)}
+    )
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    client.update_collection.assert_not_called()
+    warnings = [call.args[0] for call in mock_log.warning.call_args_list]
+    assert ["delete_vector_name" in message for message in warnings] == [True] * warns
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        {"m": 16},
+        {"on_disk": False},
+        {
+            "quantization": models.BinaryQuantization(
+                binary=models.BinaryQuantizationConfig(always_ram=True)
+            )
+        },
+        # Inheriting the collection's (in-RAM) quantization
+        {"quantization": None},
+    ],
+)
+def test_ensure_resource_content_vector_reapplies_settings(mocker, drift):
+    """Drifted content vector settings are re-applied without recreating it"""
+    vector_name = vs_utils.resource_content_vector_name()
+    client = _collection_client(
+        mocker, vectors={vector_name: _content_vector_params(mocker, **drift)}
+    )
+
+    vs_utils.ensure_resource_content_vector(client)
+
+    client.create_vector_name.assert_not_called()
+    diff = client.update_collection.call_args.kwargs["vectors_config"][vector_name]
+    assert diff.hnsw_config.m == 0
+    assert diff.on_disk is True
+    assert diff.quantization_config.binary.always_ram is False
 
 
 def test_embedding_context_without_content_files(serialized_course):
@@ -1532,7 +2027,7 @@ def test_embedding_context_without_content_files(serialized_course):
 
 
 def test_embedding_context_truncates_content(mocker, serialized_course):
-    """The combined context should be truncated to the embedding model's limit."""
+    """The context should be truncated to the embedding model's limit."""
     encoder = mocker.MagicMock(
         model_name="test-model",
         token_encoding_name="test-encoding",  # noqa: S106
@@ -1542,13 +2037,11 @@ def test_embedding_context_truncates_content(mocker, serialized_course):
         "vector_search.utils.truncate_to_model_limit",
         side_effect=lambda text, *_args, **_kwargs: text[:10],
     )
-    serialized_course["content_files"] = [{"content": "0123456789ABCDEF"}]
-
     context = vs_utils._learning_resource_embedding_context(serialized_course)  # noqa: SLF001
 
     assert context == "# Informat"
     untruncated, model = truncate_mock.call_args.args
-    assert untruncated.endswith("## Content\n0123456789ABCDEF")
+    assert untruncated.startswith("# Information about this course:")
     assert model == "test-model"
     assert truncate_mock.call_args.kwargs == {"token_encoding_name": "test-encoding"}
 
@@ -2763,11 +3256,30 @@ def test_embed_content_files_writes_to_learns_collection(mocker):
     assert RESOURCES_COLLECTION_NAME not in clients
 
 
-def test_vector_search_hybrid(mocker, client):
-    """
-    Test that async_vector_search with hybrid_search=True searches using
-    sparse and dense vectors
-    """
+def _mock_content_vectors(mocker, mock_qdrant, **vectors):
+    """Give the mock resources collection the content vectors asked for"""
+    mock_qdrant.get_collection.return_value.config.params = _content_vector_collection(
+        mocker, **vectors
+    )
+
+
+def _hybrid_search(mocker, client, params=None, **vectors):
+    """Run a hybrid resource search; return the response and the mock Qdrant"""
+    mock_qdrant = mocker.AsyncMock()
+    mocker.patch("vector_search.views.async_qdrant_client", return_value=mock_qdrant)
+    _mock_content_vectors(mocker, mock_qdrant, **vectors)
+    mock_qdrant.query_points.return_value = mocker.MagicMock(points=[])
+    mock_qdrant.count.return_value = models.CountResult(count=1)
+    response = client.get(
+        reverse("vector_search:v0:vector_learning_resources_search"),
+        data={"q": "test hybrid query", "hybrid_search": True, **(params or {})},
+    )
+    return response, mock_qdrant
+
+
+def test_vector_search_hybrid(mocker, client, settings):
+    """Hybrid search fuses sparse, dense and content rescore arms"""
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0.5
     mock_qdrant = mocker.patch(
         "qdrant_client.AsyncQdrantClient", return_value=mocker.AsyncMock()
     )()
@@ -2775,6 +3287,7 @@ def test_vector_search_hybrid(mocker, client):
         "vector_search.views.async_qdrant_client",
         return_value=mock_qdrant,
     )
+    _mock_content_vectors(mocker, mock_qdrant)
 
     mock_search_result = mocker.MagicMock()
     mock_search_result.points = []
@@ -2805,14 +3318,14 @@ def test_vector_search_hybrid(mocker, client):
     mock_qdrant.query_points.assert_called_once()
     call_args = mock_qdrant.query_points.call_args.kwargs
 
-    assert isinstance(call_args["query"], models.FusionQuery)
-    assert call_args["query"].fusion == models.Fusion.RRF
+    # Weighted RRF over the sparse, dense and content arms
+    assert isinstance(call_args["query"], models.RrfQuery)
+    assert call_args["query"].rrf.weights == [1.0, 1.0, 0.5]
 
     prefetches = call_args["prefetch"]
-    assert len(prefetches) == 2
+    assert len(prefetches) == 3
 
-    sparse_prefetch = prefetches[0]
-    dense_prefetch = prefetches[1]
+    sparse_prefetch, dense_prefetch, content_prefetch = prefetches
 
     assert sparse_prefetch.prefetch[0].using == "sparse-test-encoder"
     assert isinstance(sparse_prefetch.prefetch[0].query, models.SparseVector)
@@ -2820,6 +3333,208 @@ def test_vector_search_hybrid(mocker, client):
     assert sparse_prefetch.prefetch[0].query.values == [0.5, 0.6]
     assert dense_prefetch.prefetch[0].using == "dense-test-encoder"
     assert dense_prefetch.prefetch[0].query == [0.1, 0.2, 0.3]
+
+    # The content arm rescores both metadata arms' candidates with the query as
+    # a one-vector multivector, against the stored (unquantized) chunks
+    assert content_prefetch.using == vs_utils.resource_content_vector_name()
+    assert content_prefetch.query == [[0.1, 0.2, 0.3]]
+    assert content_prefetch.prefetch == [sparse_prefetch, dense_prefetch]
+    assert content_prefetch.params.quantization.ignore is True
+    assert content_prefetch.score_threshold == settings.VECTOR_SEARCH_CONTENT_MIN_SCORE
+
+
+@pytest.mark.parametrize("arm", ["rescore", "keyword"])
+@pytest.mark.parametrize(
+    ("setting_weight", "request_weight", "expected_weight"),
+    [
+        (0.5, None, 0.5),
+        (0.5, 0.25, 0.25),
+        (0.5, 0, None),
+        (0, None, None),
+        (0, 0.25, 0.25),
+    ],
+)
+def test_vector_search_hybrid_content_weights(  # noqa: PLR0913
+    mocker, client, settings, arm, setting_weight, request_weight, expected_weight
+):
+    """An arm's weight comes from the request, else the setting; 0 drops it"""
+    setattr(settings, f"VECTOR_SEARCH_CONTENT_{arm.upper()}_WEIGHT", setting_weight)
+    params = {}
+    if request_weight is not None:
+        params[f"content_{arm}_weight"] = request_weight
+
+    _, mock_qdrant = _hybrid_search(mocker, client, params)
+
+    call_args = mock_qdrant.query_points.call_args.kwargs
+    if expected_weight is None:
+        assert isinstance(call_args["query"], models.FusionQuery)
+        assert len(call_args["prefetch"]) == 2
+        return
+    assert call_args["query"].rrf.weights == [1.0, 1.0, expected_weight]
+    content_arm = call_args["prefetch"][2]
+    if arm == "rescore":
+        assert content_arm.using == vs_utils.resource_content_vector_name()
+    else:
+        assert (
+            content_arm.prefetch[0].using
+            == vs_utils.resource_content_sparse_vector_name()
+        )
+
+
+def test_vector_search_content_does_not_outrank_title_match(mocker, client, settings):
+    """
+    With the default weights, a resource that leads both metadata arms stays
+    ahead of the runner-up, even when the runner-up leads both content arms
+    """
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = (
+        main_settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT
+    )
+    settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = (
+        main_settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT
+    )
+    _, mock_qdrant = _hybrid_search(mocker, client)
+    rrf = mock_qdrant.query_points.call_args.kwargs["query"].rrf
+
+    def ranked(*ids):
+        return [models.ScoredPoint(id=id_, version=0, score=0) for id_ in ids]
+
+    title_match, transcript_match = 1, 2
+    metadata_arm = (title_match, transcript_match)
+    # Courses have no content files, so the title match is in neither content arm
+    fused = reciprocal_rank_fusion(
+        [
+            ranked(*metadata_arm),
+            ranked(*metadata_arm),
+            ranked(transcript_match),
+            ranked(transcript_match),
+        ],
+        ranking_constant_k=rrf.k,
+        weights=rrf.weights,
+    )
+
+    assert [point.id for point in fused] == [title_match, transcript_match]
+
+
+def test_vector_search_hybrid_content_keyword_arm(mocker, client, settings):
+    """The content keyword arm is a filtered, boosted sparse search"""
+    settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = 0.3
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0.5
+
+    _, mock_qdrant = _hybrid_search(mocker, client)
+
+    call_args = mock_qdrant.query_points.call_args.kwargs
+    assert call_args["query"].rrf.weights == [1.0, 1.0, 0.3, 0.5]
+    sparse_prefetch, dense_prefetch, keyword_prefetch, rescore_prefetch = call_args[
+        "prefetch"
+    ]
+    keyword_search = keyword_prefetch.prefetch[0]
+    metadata_sparse_search = sparse_prefetch.prefetch[0]
+    assert keyword_search.using == vs_utils.resource_content_sparse_vector_name()
+    assert keyword_search.query == metadata_sparse_search.query
+    assert keyword_search.filter == metadata_sparse_search.filter
+    assert keyword_search.limit == metadata_sparse_search.limit
+    # Boosted like the metadata sparse arm
+    assert keyword_prefetch.query == sparse_prefetch.query
+    assert rescore_prefetch.prefetch == [
+        sparse_prefetch,
+        dense_prefetch,
+        keyword_prefetch,
+    ]
+    assert rescore_prefetch.limit == 3 * metadata_sparse_search.limit
+
+
+@pytest.mark.parametrize(("min_score", "expected"), [(0, None), (2.5, 2.5)])
+def test_vector_search_content_keyword_min_score(
+    mocker, client, settings, min_score, expected
+):
+    """The minimum score applies to the content keyword search only; 0 is off"""
+    settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = 0.1
+    settings.VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE = min_score
+
+    _, mock_qdrant = _hybrid_search(mocker, client)
+
+    sparse_arm, dense_arm, keyword_arm = mock_qdrant.query_points.call_args.kwargs[
+        "prefetch"
+    ]
+    assert keyword_arm.prefetch[0].score_threshold == expected
+    assert keyword_arm.score_threshold is None
+    assert sparse_arm.prefetch[0].score_threshold is None
+    assert dense_arm.prefetch[0].score_threshold is None
+
+
+@pytest.mark.parametrize(
+    ("setting", "vectors"),
+    [
+        ("VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", {"dense": False}),
+        ("VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", {"size": 99999}),
+        ("VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", {"sparse": False}),
+    ],
+)
+def test_vector_search_skips_configured_arm_without_its_vector(
+    mocker, client, settings, setting, vectors
+):
+    """A server-enabled content arm is dropped until its vector is usable"""
+    setattr(settings, setting, 0.5)
+
+    response, mock_qdrant = _hybrid_search(mocker, client, {}, **vectors)
+
+    assert response.status_code == 200
+    call_args = mock_qdrant.query_points.call_args.kwargs
+    assert isinstance(call_args["query"], models.FusionQuery)
+    assert len(call_args["prefetch"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("param", "vectors"),
+    [
+        ("content_rescore_weight", {"dense": False}),
+        ("content_rescore_weight", {"size": 99999}),
+        ("content_keyword_weight", {"sparse": False}),
+    ],
+)
+def test_vector_search_rejects_requested_arm_without_its_vector(
+    mocker, client, param, vectors
+):
+    """Asking for a content arm whose vector is missing is a 400, not a 500"""
+    response, mock_qdrant = _hybrid_search(mocker, client, {param: 0.5}, **vectors)
+
+    assert response.status_code == 400
+    assert list(response.json()) == [param]
+    mock_qdrant.query_points.assert_not_called()
+
+
+def test_vector_search_skips_rescore_for_cloud_inference(mocker, client, settings):
+    """Cloud-inference encoders have no content multivector to rescore with"""
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0.5
+    mocker.patch(
+        "vector_search.utils.dense_content_vectors_supported", return_value=False
+    )
+
+    response, mock_qdrant = _hybrid_search(mocker, client, {})
+
+    assert response.status_code == 200
+    assert len(mock_qdrant.query_points.call_args.kwargs["prefetch"]) == 2
+
+
+def test_vector_search_checks_content_vectors_once(mocker, client, settings):
+    """The collection's content vectors are looked up once, not per search"""
+    settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = 0.5
+    mock_qdrant = mocker.AsyncMock()
+    mocker.patch("vector_search.views.async_qdrant_client", return_value=mock_qdrant)
+    mock_search_result = mocker.MagicMock()
+    mock_search_result.points = []
+    mock_qdrant.query_points.return_value = mock_search_result
+    mock_qdrant.count.return_value = models.CountResult(count=1)
+    _mock_content_vectors(mocker, mock_qdrant)
+
+    for query in ("first query", "second query"):
+        client.get(
+            reverse("vector_search:v0:vector_learning_resources_search"),
+            data={"q": query, "hybrid_search": True},
+        )
+
+    assert mock_qdrant.get_collection.await_count == 1
+    assert len(mock_qdrant.query_points.call_args.kwargs["prefetch"]) == 3
 
 
 @pytest.mark.parametrize("use_group_by", [True, False])
