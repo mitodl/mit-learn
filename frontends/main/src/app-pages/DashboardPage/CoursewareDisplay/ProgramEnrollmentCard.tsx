@@ -17,10 +17,7 @@ import {
   UpgradedBanner,
 } from "./CardShared"
 import { RiAwardLine, RiMore2Line } from "@remixicon/react"
-import {
-  isPaidProgramEnrollmentMode,
-  mitxonlineLegacyUrl,
-} from "@/common/mitxonline"
+import { isPaidProgramEnrollmentMode } from "@/common/mitxonline"
 import {
   getCertificateLink,
   getProgramDetailsLink,
@@ -106,7 +103,7 @@ export const ProgramEnrollmentCard = ({
     className: "dashboard-card-menu-item",
     key: "program-record",
     label: "Program Record",
-    href: mitxonlineLegacyUrl(`/records/${programId}/`),
+    href: `/records/${programId}`,
   })
   if (programLetterMenuItem) menuItems.push(programLetterMenuItem)
   if (
