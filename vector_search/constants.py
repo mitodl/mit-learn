@@ -220,8 +220,22 @@ RESOURCE_EMBEDDING_CHECKSUM_FIELD = "embedding_checksum"
 # context -- a serializer change that renders the same underlying data
 # differently, a new section, a reordering -- invalidate every stored checksum.
 # Bump it whenever _learning_resource_embedding_context starts producing
-# different text for unchanged data.
-RESOURCE_EMBEDDING_VERSION = 1
+# different text for unchanged data, or the content chunks are built
+# differently (_resource_content_chunks).
+#
+# 2: content file text moved out of the metadata vector into its own vectors.
+RESOURCE_EMBEDDING_VERSION = 2
+
+# Offering details that dilute the embedding; they stay in the payload for filters.
+EMBEDDING_EXCLUDED_METADATA_FIELDS = (
+    "url",
+    "free",
+    "price",
+    "extra_price_info",
+)
+
+# Suffix of the resource content vectors' names, after the encoder's name.
+RESOURCE_CONTENT_VECTOR_SUFFIX = "content"
 
 # Payload keys dropped when resource hits are served straight from the Qdrant
 # payload (VECTOR_SEARCH_RESOURCES_FROM_PAYLOAD): what the indexing serializer
