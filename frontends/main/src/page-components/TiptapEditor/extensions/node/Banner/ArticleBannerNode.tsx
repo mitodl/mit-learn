@@ -39,7 +39,7 @@ const StyledNodeViewWrapper = styled(NodeViewWrapper)({
   },
 })
 
-const BreadcrumContainer = styled(Container)(({ theme }) => ({
+const BreadcrumbContainer = styled(Container)(({ theme }) => ({
   maxWidth: "1080px !important",
   padding: "0 !important",
   [theme.breakpoints.down("lg")]: {
@@ -64,10 +64,10 @@ const BreadcrumbBar = styled.div(({ theme }) => ({
   backgroundColor: theme.custom.colors.white,
   borderBottom: `1px solid ${theme.custom.colors.red}`,
   textDecoration: "none",
-  "&& .breadcrum li a": {
+  "&& .breadcrumb li a": {
     textDecoration: "none !important",
   },
-  "&& .breadcrum li a span": {
+  "&& .breadcrumb li a span": {
     textDecoration: "none !important",
   },
   [theme.breakpoints.down("sm")]: {
@@ -132,7 +132,7 @@ const ArticleBannerWrapper = (props?: { node?: ProseMirrorNode }) => {
   return (
     <StyledNodeViewWrapper as="div">
       <BreadcrumbBar>
-        <BreadcrumContainer className="breadcrum">
+        <BreadcrumbContainer className="breadcrumb">
           <Breadcrumbs
             variant="light"
             ancestors={[
@@ -141,7 +141,7 @@ const ArticleBannerWrapper = (props?: { node?: ProseMirrorNode }) => {
             ]}
             current={getTitle(props?.node || ({} as ProseMirrorNode))}
           />
-        </BreadcrumContainer>
+        </BreadcrumbContainer>
       </BreadcrumbBar>
       <FullWidthContainer>
         <ArticleBannerSection>
