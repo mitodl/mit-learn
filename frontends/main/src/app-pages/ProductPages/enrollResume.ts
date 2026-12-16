@@ -63,11 +63,7 @@ const signupToEnrollUrl = (kind: EnrollActionKind, runId?: number): string => {
     searchParams.set(RUN_PARAM, String(runId))
   }
   const next = { pathname, searchParams }
-  const url = new URL(auth({ next, signupNext: next }))
-  if (kind === "paid") {
-    url.searchParams.set("skip_onboarding", "1")
-  }
-  return url.toString()
+  return auth({ next, signupNext: next, skipOnboarding: kind === "paid" })
 }
 
 /**

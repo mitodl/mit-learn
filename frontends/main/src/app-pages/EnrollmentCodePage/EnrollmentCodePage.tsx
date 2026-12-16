@@ -78,15 +78,15 @@ const EnrollmentCodePage: React.FC<EnrollmentCodePage> = ({ code }) => {
       return
     }
     if (!user?.is_authenticated) {
-      const loginUrlString = urls.auth({
-        next: {
-          pathname: urls.b2bAttachView(code),
-          searchParams: null,
-        },
-      })
-      const loginUrl = new URL(loginUrlString)
-      loginUrl.searchParams.set("skip_onboarding", "1")
-      router.push(loginUrl.toString())
+      router.push(
+        urls.auth({
+          next: {
+            pathname: urls.b2bAttachView(code),
+            searchParams: null,
+          },
+          skipOnboarding: true,
+        }),
+      )
     }
   }, [userLoading, user, code, router])
 
