@@ -22,6 +22,7 @@ from learning_resources.constants import (
     LEARNING_MATERIAL_RESOURCE_TYPE_GROUP,
     PROGRAM_COURSE_CACHE_KEY_PUBLISHED,
     PROGRAM_COURSE_CACHE_KEY_TEST_MODE,
+    PROGRAM_RELATIONSHIPS_CONTEXT_KEY,
     RESOURCE_TYPE_GROUP_CHOICES,
     Availability,
     CertificationType,
@@ -74,6 +75,37 @@ def _get_program_child_resource_map(
         )
     )
     return {resource.id: resource for resource in child_resources}
+
+
+def program_relationships_by_parent(serialized_resources) -> dict[int, list[dict]]:
+    """
+    Load the course and program relationships of every program among
+    serialized_resources in one query, ordered by position, keyed by program id.
+
+    LearningResourceMetadataDisplaySerializer reads the result from its context
+    under PROGRAM_RELATIONSHIPS_CONTEXT_KEY. Without it, each program it renders
+    costs a query of its own.
+    """
+    relationships = {
+        resource["id"]: []
+        for resource in serialized_resources
+        if resource.get("resource_type") == LearningResourceType.program.name
+    }
+    for rel in models.LearningResourceRelationship.objects.filter(
+        parent_id__in=list(relationships),
+        relation_type__in=[
+            constants.LearningResourceRelationTypes.PROGRAM_COURSES,
+            constants.LearningResourceRelationTypes.PROGRAM_PROGRAMS,
+        ],
+    ).order_by(*constants.RELATIONSHIP_ORDERING):
+        relationships[rel.parent_id].append(
+            {
+                "child": rel.child_id,
+                "relation_type": rel.relation_type,
+                "position": rel.position,
+            }
+        )
+    return relationships
 
 
 class LearningResourceInstructorSerializer(serializers.ModelSerializer):
@@ -921,15 +953,10 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
             != LearningResourceType.program.name
         ):
             return None
-        program_relation_types = {
-            constants.LearningResourceRelationTypes.PROGRAM_COURSES,
-            constants.LearningResourceRelationTypes.PROGRAM_PROGRAMS,
-        }
-        children = [
-            c
-            for c in serialized_resource.get("children", [])
-            if c.get("relation_type") in program_relation_types
-        ]
+        relationships = self.context.get(PROGRAM_RELATIONSHIPS_CONTEXT_KEY, {})
+        if serialized_resource["id"] not in relationships:
+            relationships = program_relationships_by_parent([serialized_resource])
+        children = relationships[serialized_resource["id"]]
         if not children:
             return None
         courses = self._collect_courses_from_children(children)
@@ -1100,13 +1127,20 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
 
     @extend_schema_field({"type": "array", "items": {"type": "string"}})
     def get_languages(self, serialized_resource):
-        """Get the languages for a course"""
-        languages = []
-        for run in serialized_resource.get("runs", []):
-            if run.get("languages"):
-                languages.extend(run["languages"])
+        """
+        Get the languages for a course. A run's languages are left blank when
+        it is in English, so once any run has languages, a blank run counts
+        as English. Only MITx Online sets run languages, so a resource from
+        any other source has none and lists none.
+        """
+        runs = serialized_resource.get("runs", [])
+        languages = {
+            language for run in runs for language in run.get("languages") or []
+        }
+        if languages and any(not run.get("languages") for run in runs):
+            languages.add("en")
         # sorted for the same reason as get_instructors
-        return sorted(set(languages)) if len(languages) > 0 else None
+        return sorted(languages) or None
 
     @extend_schema_field({"type": "string"})
     def get_offered_by(self, serialized_resource):
@@ -1239,12 +1273,19 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         """Get the topics for a course"""
         return [topic["name"] for topic in serialized_resource.get("topics", [])]
 
-    def render_document(self):
-        """Render the course information object"""
+    def render_document(self, exclude_fields=()):
+        """
+        Render the course information object
+
+        Args:
+            exclude_fields (iterable of str): field names to leave out
+        """
         data = self.data
         display_sections = dict(self.fields)
         rendered_data = {}
         for section, field in display_sections.items():
+            if section in exclude_fields:
+                continue
             display_text = data.get(section)
             if display_text is not None:
                 rendered_data[field.help_text] = display_text
@@ -1255,11 +1296,16 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         resource_type = self.instance.get("resource_type", "course")
         return f"# Information about this {resource_type}:"
 
-    def render_markdown(self):
-        """Render the whole resource metadata document as markdown"""
-        return (
-            f"{self._document_heading()}\n\n{json_to_markdown(self.render_document())}"
-        )
+    def render_markdown(self, document=None):
+        """
+        Render the whole resource metadata document as markdown
+
+        Args:
+            document (dict): a pre-rendered document, used instead of render_document()
+        """
+        if document is None:
+            document = self.render_document()
+        return f"{self._document_heading()}\n\n{json_to_markdown(document)}"
 
     def render_chunks(self):
         """Convert resource info to markdown chunks"""
@@ -1288,26 +1334,6 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
                 convert_lists=False,
             )
         ]
-
-
-class LearningResourceRelationshipChildField(serializers.ModelSerializer):
-    """
-    Serializer field for the LearningResourceRelationship model that uses
-    the LearningResourceSerializer to serialize the child resources
-    """
-
-    readable_id = serializers.ReadOnlyField(source="child.readable_id")
-    title = serializers.ReadOnlyField(source="child.title")
-
-    class Meta:
-        model = models.LearningResourceRelationship
-        fields = (
-            "child",
-            "position",
-            "relation_type",
-            "title",
-            "readable_id",
-        )
 
 
 @extend_schema_serializer(exclude_fields=COMMON_IGNORED_FIELDS)
@@ -1345,7 +1371,6 @@ class LearningResourceBaseSerializer(serializers.ModelSerializer, WriteableTopic
     resource_type_group = ComputedResourceTypeGroupField()
     format = serializers.ListField(child=FormatSerializer(), read_only=True)
     pace = serializers.ListField(child=PaceSerializer(), read_only=True)
-    children = serializers.SerializerMethodField(allow_null=True)
     best_run_id = serializers.SerializerMethodField(allow_null=True)
     learn_url = serializers.SerializerMethodField(
         help_text="Where this resource lives within Learn"
@@ -1380,12 +1405,6 @@ class LearningResourceBaseSerializer(serializers.ModelSerializer, WriteableTopic
             parent_ids = []
         return learn_url_for_resource(instance, parent_ids)
 
-    @extend_schema_field(LearningResourceRelationshipChildField(allow_null=True))
-    def get_children(self, instance):
-        return LearningResourceRelationshipChildField(
-            instance.children_for_serialization(), many=True, read_only=True
-        ).data
-
     def get_best_run_id(self, instance) -> int | None:
         """Return the best run id for the resource, if it has runs"""
         best_run = instance.best_run
@@ -1417,7 +1436,7 @@ class LearningResourceBaseSerializer(serializers.ModelSerializer, WriteableTopic
         elif (
             instance.resource_type == constants.LearningResourceType.learning_path.value
         ):
-            list_item = instance.first_child_relationship_for_serialization()
+            list_item = instance.first_learning_path_item_for_serialization()
             if list_item and list_item.child.image:
                 return LearningResourceImageSerializer(
                     instance=list_item.child.image
@@ -1433,7 +1452,6 @@ class LearningResourceBaseSerializer(serializers.ModelSerializer, WriteableTopic
             "resource_prices",
             "resource_category",
             "certification",
-            "children",
             "certification_type",
             "professional",
             "views",

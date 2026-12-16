@@ -109,7 +109,7 @@ const v2Course: PartialFactory<V2Course> = (overrides = {}) => {
           bio: faker.lorem.paragraph(),
         },
       ],
-      current_price: faker.number.int({ min: 0, max: 1000 }),
+      current_price: faker.commerce.price({ min: 0, max: 1000 }),
     },
     availability: faker.helpers.arrayElement(["anytime", "dated"]),
     min_weekly_hours: `${faker.number.int({ min: 1, max: 5 })} hours`,

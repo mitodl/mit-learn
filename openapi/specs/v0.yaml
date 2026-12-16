@@ -1089,6 +1089,24 @@ paths:
           up, scaled linearly by incompleteness. 0 disables the penalty. Defaults
           to the server's configured weight when omitted.
       - in: query
+        name: content_keyword_weight
+        schema:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+        description: Hybrid search only. RRF weight of the keyword search over content
+          text (0 = off). Defaults to the server setting.
+      - in: query
+        name: content_rescore_weight
+        schema:
+          type: number
+          format: double
+          minimum: 0
+          nullable: true
+        description: Hybrid search only. RRF weight of the content chunk rescore (0
+          = off). Defaults to the server setting.
+      - in: query
         name: course_feature
         schema:
           type: array
@@ -2330,11 +2348,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -2458,7 +2471,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course
       - course_feature
       - delivery
@@ -2893,11 +2905,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -3029,7 +3036,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - content_files
       - course_feature
       - delivery
@@ -3424,11 +3430,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -3553,7 +3554,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -3798,30 +3798,6 @@ components:
       required:
       - amount
       - currency
-    LearningResourceRelationshipChildField:
-      type: object
-      description: |-
-        Serializer field for the LearningResourceRelationship model that uses
-        the LearningResourceSerializer to serialize the child resources
-      properties:
-        child:
-          type: integer
-        position:
-          type: integer
-          maximum: 2147483647
-          minimum: 0
-        relation_type:
-          $ref: '#/components/schemas/RelationTypeEnum'
-        title:
-          type: string
-          readOnly: true
-        readable_id:
-          type: string
-          readOnly: true
-      required:
-      - child
-      - readable_id
-      - title
     LearningResourceRun:
       type: object
       description: Serializer for the LearningResourceRun model
@@ -4824,11 +4800,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -4952,7 +4923,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -5132,11 +5102,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -5260,7 +5225,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -5829,11 +5793,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -5957,7 +5916,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -5987,29 +5945,6 @@ components:
       type: string
       enum:
       - program
-    RelationTypeEnum:
-      enum:
-      - PROGRAM_COURSES
-      - PROGRAM_PROGRAMS
-      - LEARNING_PATH_ITEMS
-      - PODCAST_EPISODES
-      - PLAYLIST_VIDEOS
-      - COURSE_LEARNING_MATERIALS
-      type: string
-      description: |-
-        * `PROGRAM_COURSES` - Program Courses
-        * `PROGRAM_PROGRAMS` - Program Programs
-        * `LEARNING_PATH_ITEMS` - Learning Path Items
-        * `PODCAST_EPISODES` - Podcast Episodes
-        * `PLAYLIST_VIDEOS` - Playlist Videos
-        * `COURSE_LEARNING_MATERIALS` - Course Learning Materials
-      x-enum-descriptions:
-      - Program Courses
-      - Program Programs
-      - Learning Path Items
-      - Podcast Episodes
-      - Playlist Videos
-      - Course Learning Materials
     ResourceTypeEnum:
       enum:
       - course
@@ -6608,11 +6543,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -6736,7 +6666,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -6916,11 +6845,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -7058,7 +6982,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - content_files
       - course_feature
       - delivery

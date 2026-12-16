@@ -9,7 +9,7 @@ import {
   ListItem,
   ListItemLink,
   ListItemText,
-  Grid2 as Grid,
+  Grid,
   Banner,
   Breadcrumbs,
 } from "ol-components"

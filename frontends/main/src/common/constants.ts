@@ -30,6 +30,7 @@ export const PostHogEvents = {
   ClickedNavBrowsePopular: "clicked_nav_browse_popular",
   ClickedNavBrowseFree: "clicked_nav_browse_free",
   ClickedNavBrowseCertificate: "clicked_nav_browse_certificate",
+  ClickedNavBrowseFreeCourses: "clicked_nav_browse_free_courses",
   VideoShortsOpened: "video_shorts_opened",
   VideoShortViewed: "video_short_viewed",
   VideoShortsClosed: "video_shorts_closed",

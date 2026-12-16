@@ -41,6 +41,7 @@ from learning_resources.constants import (
     CONTENT_FILE_LARGE_FIELDS,
     CREDENTIAL_METADATA_RESOURCE_TYPES,
     GROUP_CONTENT_FILE_CONTENT_VIEWERS,
+    PROGRAM_RELATIONSHIPS_CONTEXT_KEY,
     LearningResourceRelationTypes,
     LearningResourceType,
     PlatformType,
@@ -115,6 +116,7 @@ from learning_resources.serializers import (
     UserListSerializer,
     VideoPlaylistResourceSerializer,
     VideoResourceSerializer,
+    program_relationships_by_parent,
 )
 from learning_resources.tasks import get_ocw_courses
 from learning_resources.utils import (
@@ -1788,19 +1790,24 @@ class LearningResourceDisplayInfoViewSet(BaseLearningResourceViewSet):
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
         if page is not None:
-            serializer = LearningResourceSerializer(page, many=True)
-
-            return self.get_paginated_response(
-                self.get_serializer(serializer.data, many=True).data
-            )
-
-        serializer = LearningResourceSerializer(queryset, many=True)
-        return Response(self.get_serializer(serializer.data, many=True).data)
+            return self.get_paginated_response(self._display_info(page))
+        return Response(self._display_info(queryset))
 
     def retrieve(self, *_args, **_kwargs):
         instance = self.get_object()
         serializer = LearningResourceSerializer(instance)
         return Response(self.get_serializer(serializer.data).data)
+
+    def _display_info(self, resources):
+        """Serialize display info, loading every program's relationships at once"""
+        serialized = LearningResourceSerializer(resources, many=True).data
+        context = {
+            **self.get_serializer_context(),
+            PROGRAM_RELATIONSHIPS_CONTEXT_KEY: program_relationships_by_parent(
+                serialized
+            ),
+        }
+        return self.get_serializer(serialized, many=True, context=context).data
 
 
 @extend_schema_view(

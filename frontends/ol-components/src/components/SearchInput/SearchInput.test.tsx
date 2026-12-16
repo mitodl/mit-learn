@@ -84,4 +84,20 @@ describe("SearchInput", () => {
     await user.click(getClearButton())
     expect(spies.onClear).toHaveBeenCalled()
   })
+
+  it("Renders a start adornment and a custom submit icon", async () => {
+    const { user, spies } = renderSearchInput({
+      value: "physics",
+      startAdornment: <span data-testid="start" />,
+      submitIcon: <span data-testid="submit-icon" />,
+    })
+    expect(screen.getByTestId("start")).toBeInTheDocument()
+    expect(getSearchButton()).toContainElement(
+      screen.getByTestId("submit-icon"),
+    )
+    await user.click(getSearchButton())
+    expect(spies.onSubmit).toHaveBeenCalledWith(searchEvent("physics"), {
+      isEnter: false,
+    })
+  })
 })

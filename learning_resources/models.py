@@ -412,8 +412,11 @@ class LearningResourceQuerySet(TimestampedModelQuerySet):
             ),
             Prefetch(
                 "children",
-                queryset=LearningResourceRelationship.objects.for_serialization(),
-                to_attr="_children",
+                # Read by first_learning_path_item_for_serialization
+                queryset=LearningResourceRelationship.objects.filter(
+                    relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value
+                ).for_serialization(),
+                to_attr="_learning_path_items",
             ),
             Prefetch(
                 "direct_content_files",
@@ -484,6 +487,16 @@ class LearningResourceQuerySet(TimestampedModelQuerySet):
                 to_attr="_featured_learning_path_parents",
             )
         )
+
+
+def _prefer_english_runs(
+    runs: list["LearningResourceRun"],
+) -> list["LearningResourceRun"]:
+    """
+    Return the runs in English, or all the runs when none of them is. A run's
+    languages are left blank when it is in English.
+    """
+    return [run for run in runs if not run.languages or "en" in run.languages] or runs
 
 
 class LearningResource(TimestampedModel):
@@ -633,6 +646,9 @@ class LearningResource(TimestampedModel):
         if not published_runs:
             return None
 
+        # Within each tier below, a run in another language (languages set,
+        # none of them English) is picked only when the tier has no English
+        # run, so an open translated run still beats an archived English one
         now = now_in_utc()
 
         # Find the most recent run with a currently active enrollment period
@@ -654,7 +670,7 @@ class LearningResource(TimestampedModel):
         ]
         if enrollable_runs:
             return min(
-                enrollable_runs,
+                _prefer_english_runs(enrollable_runs),
                 key=lambda r: (
                     r.start_date or timezone.now(),
                     r.end_date or timezone.now(),
@@ -668,14 +684,16 @@ class LearningResource(TimestampedModel):
             if run.start_date and run.start_date >= timezone.now()
         ]
         if upcoming_runs:
-            return min(upcoming_runs, key=lambda r: r.start_date)
+            return min(_prefer_english_runs(upcoming_runs), key=lambda r: r.start_date)
 
         # No enrollable/upcoming runs, return run with the latest start date
         runs_with_dates = [run for run in published_runs if run.start_date]
         if runs_with_dates:
-            return max(runs_with_dates, key=lambda r: r.start_date)
+            return max(
+                _prefer_english_runs(runs_with_dates), key=lambda r: r.start_date
+            )
 
-        return published_runs[0] if published_runs else None
+        return _prefer_english_runs(published_runs)[0]
 
     @cached_property
     def published_runs(self) -> list["LearningResourceRun"]:
@@ -708,20 +726,23 @@ class LearningResource(TimestampedModel):
         """Return resource price amounts using the prefetch cache when available."""
         return [price.amount for price in self.resource_prices_for_serialization()]
 
-    def children_for_serialization(self):
-        """Return children using the prefetch cache when available."""
-        if hasattr(self, "_children"):
-            return self._children
-        return list(
-            self.children.order_by("position", "id").select_related(
-                "child", "child__image"
-            )
-        )
+    def first_learning_path_item_for_serialization(self):
+        """
+        Return a learning path's first published item, or None.
 
-    def first_child_relationship_for_serialization(self):
-        """Return the first child relationship ordered by position."""
-        children = self.children_for_serialization()
-        return children[0] if children else None
+        The serializer shows this item's image when a learning path has none of
+        its own. Uses the prefetch cache when available.
+        """
+        if hasattr(self, "_learning_path_items"):
+            items = self._learning_path_items
+            return items[0] if items else None
+        return (
+            self.children.filter(
+                relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value
+            )
+            .for_serialization()
+            .first()
+        )
 
     def direct_content_files_for_serialization(self):
         """Return direct content files using the prefetch cache when available."""
@@ -1726,10 +1747,10 @@ class RunProfile(TimestampedModel):
 
 class ProfileClaim(models.Model):
     """
-    One claim of a run profile: a unit's claim, a context claim, or an item of
-    the run extraction (its summary, an audience, main topic, learning outcome,
-    inferred preparation or coverage limitation), which cites the unit and
-    context claims it rests on
+    One claim of a run profile: a unit's claim or summary, a context claim, or
+    an item of the run extraction (its summary, an audience, main topic,
+    learning outcome, inferred preparation or coverage limitation), which
+    cites the unit and context claims it rests on
     """
 
     class Level(models.TextChoices):
@@ -1743,7 +1764,8 @@ class ProfileClaim(models.Model):
         ASSESSMENT = "assessment", "Assessment expectation"
         # the context unit's claims
         CONTEXT = "context", "Context"
-        # the run extraction's items
+        # the run extraction's items; a unit's summary is a summary too, at the
+        # unit level
         SUMMARY = "summary", "Summary"
         AUDIENCE = "audience", "Audience"
         TOPIC = "topic", "Main topic"
@@ -1759,7 +1781,8 @@ class ProfileClaim(models.Model):
     # "r:91be07aa13cd:summary:0" for a run claim
     uid = models.CharField(max_length=64)
     # the id the run step cites it by: "U03:a4", "ctx:prereq:0"; run claims
-    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0"
+    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0";
+    # a unit's summary is "U03:summary"
     display_id = models.CharField(max_length=32)
     level = models.CharField(max_length=16, choices=Level.choices)
     kind = models.CharField(max_length=16, choices=Kind.choices)

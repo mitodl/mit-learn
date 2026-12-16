@@ -114,6 +114,13 @@ from main.celery import app
 from main.constants import ISOFORMAT
 from main.decorators import cooldown_task
 from main.utils import chunks, now_in_utc, run_on_worker_loop
+from news_events.etl import warehouse as news_warehouse
+from news_events.tasks import (
+    SyncMediumMITNewsTask,
+    SyncMITPEEventsTask,
+    SyncMITPENewsTask,
+    SyncOLEventsTask,
+)
 
 log = logging.getLogger(__name__)
 
@@ -2542,5 +2549,10 @@ WAREHOUSE_VIEW_SYNCS = (
             warehouse_content_files.CANVAS_VIEW,
         },
     ),
+    # One sync per feed, each reading its own rows of the feed view
+    (SyncMediumMITNewsTask, {news_warehouse.NEWS_VIEW}),
+    (SyncMITPENewsTask, {news_warehouse.NEWS_VIEW}),
+    (SyncOLEventsTask, {news_warehouse.EVENTS_VIEW}),
+    (SyncMITPEEventsTask, {news_warehouse.EVENTS_VIEW}),
     (SyncViewCountsTask, {warehouse_view_counts.VIEW_COUNTS_VIEW}),
 )

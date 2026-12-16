@@ -144,24 +144,30 @@ def parse_date(text_date: str) -> datetime:
     return dt_utc
 
 
-def convert_to_utc(dt: datetime, known_tz: str) -> datetime:
-    """
-    Convert a datetime object to UTC timezone. If its
-    orignal timezone is not known, assume it is in US/Eastern.
+# Assume US/Eastern (where MIT is) when no timezone is given, always return UTC
+DATEPARSER_SETTINGS = {
+    "TIMEZONE": "US/Eastern",
+    "RETURN_AS_TIMEZONE_AWARE": True,
+    "TO_TIMEZONE": "UTC",
+}
 
-    Args:
-        dt (datetime): The datetime object to convert
-        known_tz (str): The timezone string if known
+# A US zone abbreviation is read as its region, so daylight time follows the
+# date: dateparser would apply "EDT" as UTC-4 even in December.
+US_TIMEZONES = {
+    **dict.fromkeys(("ET", "EST", "EDT"), "America/New_York"),
+    **dict.fromkeys(("CT", "CST", "CDT"), "America/Chicago"),
+    **dict.fromkeys(("MT", "MST", "MDT"), "America/Denver"),
+    **dict.fromkeys(("PT", "PST", "PDT"), "America/Los_Angeles"),
+}
 
-    Returns:
-        datetime: The datetime object in UTC timezone
-    """
-    if not dt:
-        return None
-    if not known_tz:
-        # Assume it is in US/Eastern where MIT is
-        dt = dt.replace(tzinfo=ZoneInfo("US/Eastern"))
-    return dt.astimezone(UTC)
+
+def parse_time(date_str: str, time: FormattedTime) -> datetime | None:
+    """Parse a date and time into a UTC datetime, or None if unparsable"""
+    zone = US_TIMEZONES.get(time.tz.upper())
+    return dateparser.parse(
+        f"{date_str} {time.hour}{time.minute} {time.ampm} {'' if zone else time.tz}",
+        settings={**DATEPARSER_SETTINGS, "TIMEZONE": zone or "US/Eastern"},
+    )
 
 
 def format_time(matched_time: re.Match) -> FormattedTime:
@@ -178,13 +184,18 @@ def format_time(matched_time: re.Match) -> FormattedTime:
     ampm_tz_regex = re.compile(r"(am|pm)\s*([A-Za-z]{2,3})?", re.IGNORECASE)
     ampm, tz = "", ""
     hour = matched_time.group(1) or ""
-    minute = matched_time.group(2) or (":00" if hour else "")
+    minute = (matched_time.group(2) or (":00" if hour else "")).replace(".", ":")
     ampm_and_tz_match = re.search(ampm_tz_regex, matched_time.group(3) or "")
     if ampm_and_tz_match:
         ampm = ampm_and_tz_match.group(1) or ""
         tz = ampm_and_tz_match.group(2) or ""
     return FormattedTime(
-        hour, minute, ampm, (tz if timezone_parser.word_is_tz(tz.upper()) else "")
+        hour,
+        minute,
+        ampm,
+        tz
+        if tz.upper() in US_TIMEZONES or timezone_parser.word_is_tz(tz.upper())
+        else "",
     )
 
 
@@ -211,13 +222,13 @@ def parse_date_time_range(
     start_date_str = start_date_str or end_date_str
 
     default_time = FormattedTime("12", ":00", "PM", "")
-    default_time_str = "12:00 PM"
     # Set start/end times to noon as default
     start_time, end_time = (default_time, default_time)
     # Try to split the string into start and end times
     split_times = list(
         re.finditer(
-            re.compile(r"(\d{1,2})(:\d{2})?(\D*)", re.IGNORECASE), time_range_str or ""
+            re.compile(r"(\d{1,2})([:.]\d{2})?(\D*)", re.IGNORECASE),
+            time_range_str or "",
         )
     )
     if split_times:
@@ -254,19 +265,16 @@ def parse_date_time_range(
             end_time = start_time
 
     # Ignore time range and use default time range if dates aren't parsable with it
-    start_date = dateparser.parse(
-        f"{start_date_str} {start_time.hour}{start_time.minute} "
-        f"{start_time.ampm} {start_time.tz}"
-    ) or dateparser.parse(f"{start_date_str} {default_time_str}")
-    end_date = dateparser.parse(
-        f"{end_date_str} {end_time.hour}{end_time.minute} {end_time.ampm} {end_time.tz}"
-    ) or dateparser.parse(f"{end_date_str} {default_time_str}")
+    start_date = parse_time(start_date_str, start_time) or parse_time(
+        start_date_str, default_time
+    )
+    end_date = parse_time(end_date_str, end_time) or parse_time(
+        end_date_str, default_time
+    )
 
     if end_date and start_date and end_date < start_date:
         # This is nonsensical, so just set the end date to the start date
         end_date = start_date
     if not start_date:
         log.error("Failed to parse start date %s", start_date_str)
-    return convert_to_utc(start_date, start_time.tz), convert_to_utc(
-        end_date, end_time.tz
-    )
+    return start_date, end_date
