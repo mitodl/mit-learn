@@ -136,8 +136,9 @@ const Lead = styled.p(({ theme }) => ({
 }))
 
 /**
- * "Browse by Topic | AskTIM | Explore all". Closer together on phones, so
- * the row fits on one line at 375px.
+ * "Browse by Topic | AskTIM | Explore all". Closer together on phones, and
+ * closer still on phones narrower than 375px, so the row stays on one line
+ * at 360px.
  */
 const Links = styled.div(({ theme }) => ({
   display: "flex",
@@ -149,6 +150,9 @@ const Links = styled.div(({ theme }) => ({
   p: { margin: 0 },
   [theme.breakpoints.down("sm")]: {
     gap: "16px",
+  },
+  [theme.breakpoints.down(375)]: {
+    gap: "12px",
   },
 }))
 
