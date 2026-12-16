@@ -48,6 +48,7 @@ from learning_resources.etl.loaders import (
     load_courses,
     load_image,
     load_instructors,
+    load_model_topics,
     load_offered_by,
     load_ovs_video_from_webhook,
     load_playlist,
@@ -2898,6 +2899,62 @@ def test_load_podcast_episode_keeps_its_topics(
     no_decision_model_topics.assert_not_called()
 
 
+def test_load_podcast_episode_model_outage(
+    learning_resource_offeror, podcast_platform, no_decision_model_topics
+):
+    """
+    A new episode loaded while the model is down gets no topics rather than the
+    podcast's, so the next load asks the model again
+    """
+    LearningResourceTopicFactory.create(name="History", parent=None)
+    no_decision_model_topics.return_value = None
+
+    episode = load_podcast_episode(
+        _episode_data(learning_resource_offeror, ["History"])
+    )
+
+    assert not episode.topics.exists()
+
+
+@pytest.mark.parametrize(
+    ("created", "model_topics", "expected_topics", "asked"),
+    [
+        # a resource with topics keeps them and the model is not asked
+        (False, ["Biology"], ["History"], False),
+        # a new resource gets the model's topics
+        (True, ["Biology"], ["Biology"], True),
+        # no answer, or no topic likely enough: the topics are left alone
+        (True, None, ["History"], True),
+        (True, [], ["History"], True),
+    ],
+)
+def test_load_model_topics(
+    no_decision_model_topics, created, model_topics, expected_topics, asked
+):
+    """load_model_topics never clears a resource's topics"""
+    biology = LearningResourceTopicFactory.create(name="Biology", parent=None)
+    history = LearningResourceTopicFactory.create(name="History", parent=None)
+    assert biology
+    resource = LearningResourceFactory.create(topics=[history])
+    no_decision_model_topics.return_value = model_topics
+
+    load_model_topics(resource, created=created)
+
+    assert [topic.name for topic in resource.topics.all()] == expected_topics
+    assert no_decision_model_topics.called == asked
+
+
+def test_load_model_topics_asks_about_an_untagged_resource(no_decision_model_topics):
+    """An existing resource with no topics is asked about"""
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    resource = LearningResourceFactory.create(topics=[])
+    no_decision_model_topics.return_value = ["Biology"]
+
+    load_model_topics(resource, created=False)
+
+    assert [topic.name for topic in resource.topics.all()] == ["Biology"]
+
+
 @pytest.mark.parametrize("configured", [True, False])
 def test_load_podcast_topics(
     learning_resource_offeror, podcast_platform, no_decision_model_topics, configured
@@ -3015,6 +3072,9 @@ def test_load_video(mocker, video_exists, is_published, pass_topics):
     video_resource = (
         VideoFactory.create() if video_exists else VideoFactory.build()
     ).learning_resource
+    if video_exists:
+        # an untagged video, so the model is asked about it
+        video_resource.topics.clear()
     offered_by = LearningResourceOfferorFactory.create()
 
     mock_similar_topics_action = mocker.patch(

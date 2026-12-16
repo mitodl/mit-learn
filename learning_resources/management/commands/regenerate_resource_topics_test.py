@@ -94,3 +94,39 @@ def test_regenerate_resource_topics_keeps_topics(
 
     assert _names(video) == ["History"]
     mock_upserted.assert_not_called()
+
+
+def test_regenerate_resource_topics_model_error(
+    topics, mock_model_topics, mock_upserted
+):
+    """A resource the model could not be asked about keeps its topics"""
+    mock_model_topics.return_value = None
+    video = LearningResourceFactory.create(is_video=True, topics=[topics["History"]])
+
+    call_command("regenerate_resource_topics")
+
+    assert _names(video) == ["History"]
+    mock_upserted.assert_not_called()
+
+
+def test_regenerate_resource_topics_unpublished_meanwhile(
+    topics, mock_model_topics, mock_upserted
+):
+    """
+    A resource unpublished while the model was answering stays unpublished and
+    keeps its topics: the command saves onto a fresh copy of the row
+    """
+    video = LearningResourceFactory.create(is_video=True, topics=[topics["History"]])
+
+    def unpublish_then_answer(*args, **kwargs):
+        type(video).objects.filter(id=video.id).update(published=False)
+        return ["Biology"]
+
+    mock_model_topics.side_effect = unpublish_then_answer
+
+    call_command("regenerate_resource_topics")
+
+    video.refresh_from_db()
+    assert video.published is False
+    assert _names(video) == ["History"]
+    mock_upserted.assert_not_called()

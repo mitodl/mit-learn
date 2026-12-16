@@ -136,6 +136,31 @@ def load_topics(resource, topics_data):
     return resource.topics.all()
 
 
+def load_model_topics(resource, *, created, fallback=None):
+    """
+    Tag a new or untagged resource with the decision model's topics.
+
+    Call it outside a transaction: it waits on a network call. A resource that
+    already has topics keeps them, so the model is asked about each resource
+    once rather than on every load (regenerate_resource_topics retags in bulk).
+    If the model picks no topics the resource gets the fallback topics, if
+    any. If the model can't be asked the resource is left as it is, so the
+    next load asks again rather than settling on the fallback.
+
+    Args:
+        resource (LearningResource): the resource to tag
+        created (bool): whether the resource was just created
+        fallback (list of dict): topics to use if the model picks none
+    """
+    if not created and resource.topics.exists():
+        return
+    topics_data = similar_topics_action(resource)
+    if topics_data is None:
+        return
+    # None, not [], when there is nothing to load: [] would clear the topics
+    load_topics(resource, topics_data or fallback or None)
+
+
 def load_departments(
     resource: LearningResource, department_data: list[str]
 ) -> list[LearningResourceDepartment]:
@@ -1500,10 +1525,7 @@ def load_practice_problems(
             # the problem's own figure, else none: cards show the problem's
             # details instead of a generic image
             load_image(learning_resource, problem.figure)
-        # topics from the decision model, asked once per problem rather than on
-        # every load, and outside the transaction since it is a network call
-        if created or not learning_resource.topics.exists():
-            load_topics(learning_resource, similar_topics_action(learning_resource))
+        load_model_topics(learning_resource, created=created)
 
         update_index(learning_resource, created)
         resource_ids.append(learning_resource.id)
@@ -1688,13 +1710,8 @@ def load_podcast_episode(episode_data: dict) -> LearningResource:
             learning_resource=learning_resource, defaults=episode_model_data
         )
     load_image(learning_resource, image_data)
-    # An episode gets its own topics from the decision model, falling back to the
-    # podcast's when the model has none. Once it has topics it keeps them, so the
-    # model is asked about each episode once rather than on every load.
-    if created or not learning_resource.topics.exists():
-        load_topics(
-            learning_resource, similar_topics_action(learning_resource) or topics_data
-        )
+    # an episode gets its own topics, the podcast's if the model picks none
+    load_model_topics(learning_resource, created=created, fallback=topics_data)
     load_offered_by(learning_resource, offered_bys_data)
     load_departments(learning_resource, departments_data)
 
@@ -1763,9 +1780,8 @@ def load_podcast(podcast_data: dict) -> LearningResource | None:
         load_offered_by(learning_resource, offered_by_data)
         load_departments(learning_resource, departments_data)
     if not topics_data:
-        # a podcast without configured topics gets them from the decision model,
-        # outside the transaction since it is a network call
-        load_topics(learning_resource, similar_topics_action(learning_resource))
+        # a podcast without configured topics gets them from the decision model
+        load_model_topics(learning_resource, created=created)
 
     episode_ids = []
     if learning_resource.published:
@@ -1913,10 +1929,11 @@ def _write_video(video_data: dict) -> tuple[LearningResource, bool]:
             learning_resource=learning_resource, defaults=video_fields
         )
         load_image(learning_resource, image_data)
-        if not topics_data:
-            topics_data = similar_topics_action(learning_resource)
-        load_topics(learning_resource, topics_data)
+        if topics_data:
+            load_topics(learning_resource, topics_data)
         load_offered_by(learning_resource, offered_by_data)
+    if not topics_data:
+        load_model_topics(learning_resource, created=created)
 
     return learning_resource, created
 
@@ -1969,7 +1986,6 @@ def load_video_with_content_file(
         )
         load_image(learning_resource, image_data)
         parent_resource = content_file.run.learning_resource
-        learning_resource.topics.set(parent_resource.topics.all())
         learning_resource.offered_by = parent_resource.offered_by
         learning_resource.platform = parent_resource.platform
         learning_resource.save()
@@ -1985,6 +2001,12 @@ def load_video_with_content_file(
                 ),
             },
         )
+    # a lecture video gets its own topics, its course's if the model picks none
+    load_model_topics(
+        learning_resource,
+        created=created,
+        fallback=[{"name": topic.name} for topic in parent_resource.topics.all()],
+    )
 
     update_index(learning_resource, created)
 
@@ -2033,10 +2055,11 @@ def load_document(document_data: dict) -> LearningResource:
             defaults=document_data,
         )
         load_image(learning_resource, image_url)
-        if not topics_data:
-            topics_data = similar_topics_action(learning_resource)
-        load_topics(learning_resource, topics_data)
+        if topics_data:
+            load_topics(learning_resource, topics_data)
         load_offered_by(learning_resource, offered_by_data)
+    if not topics_data:
+        load_model_topics(learning_resource, created=created)
     update_index(learning_resource, created)
     return learning_resource
 

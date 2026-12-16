@@ -1080,7 +1080,7 @@ def _topic_probabilities(text: str, topic_names: list[str]) -> dict[str, float]:
     return result.response.provider_details["probabilities"]["topic"]
 
 
-def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str]:
+def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str] | None:
     """
     Get the topics a resource is about, as judged by a decision model.
 
@@ -1095,8 +1095,10 @@ def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str]:
         num_topics (int):
             the most topics to return
     Returns:
-        list of str:
-            topic names, likeliest first. Empty if the model can't be reached.
+        list of str or None:
+            topic names, likeliest first; empty if no topic is likely enough.
+            None if the model could not be asked, so a caller can tell an
+            outage from an answer of no topics.
     """
     text = "\n".join(
         f"{key.replace('_', ' ').capitalize()}: {value}"
@@ -1117,7 +1119,7 @@ def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str]:
     except Exception:
         # Topics are optional: a resource still loads without them
         log.exception("Could not get topics from the decision model")
-        return []
+        return None
     likely = [
         (name, probability)
         for name, probability in probabilities.items()

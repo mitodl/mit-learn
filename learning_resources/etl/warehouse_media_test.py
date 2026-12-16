@@ -666,12 +666,10 @@ def test_sync_youtube_as_a_shadow_finds_a_content_file_video_on_another_platform
     assert video.platform.code == PlatformType.ocw.name
 
 
-def test_sync_youtube_as_a_shadow_compares_content_file_topics_as_they_are(
-    warehouse_owns_youtube,
-):
+def test_sync_youtube_as_a_shadow_skips_content_file_topics(warehouse_owns_youtube):
     """
-    load_video_with_content_file copies its course's topics without adding
-    their parents, so a parent the course lacks is not reported as a change
+    The decision model picks a lecture video's topics, so the shadow does not
+    report them as a change, even when its course's topics change
     """
     science = LearningResourceTopicFactory.create(name="Science", parent=None)
     physics = LearningResourceTopicFactory.create(name="Physics", parent=science)
@@ -688,16 +686,16 @@ def test_sync_youtube_as_a_shadow_compares_content_file_topics_as_they_are(
     )
     sync_and_load_youtube(*views)
     video = LearningResource.objects.get(readable_id="vid-a")
-    assert list(video.topics.values_list("name", flat=True)) == ["Physics"]
+    # the model picks none in tests, so the video falls back to its course's
+    assert sorted(video.topics.values_list("name", flat=True)) == [
+        "Physics",
+        "Science",
+    ]
 
-    unchanged = shadow_youtube(*views)
     run.learning_resource.topics.add(optics)
     changed = shadow_youtube(*views)
 
-    assert unchanged[LearningResourceType.video.name].details["changed"] == {}
-    assert changed[LearningResourceType.video.name].details["changed"] == {
-        "vid-a": {"topics": [["Physics"], ["Optics", "Physics"]]}
-    }
+    assert changed[LearningResourceType.video.name].details["changed"] == {}
 
 
 def test_sync_youtube_does_nothing_unless_the_warehouse_owns_youtube():

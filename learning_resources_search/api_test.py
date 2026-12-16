@@ -4700,13 +4700,13 @@ def test_get_similar_topics_decision_below_threshold(mocker, settings, topic_nam
 
 @pytest.mark.django_db
 def test_get_similar_topics_decision_model_error(mocker, topic_names):
-    """A failing decision model leaves the resource without topics instead of raising"""
+    """A failing decision model returns None, not no topics, instead of raising"""
     mocker.patch(
         "learning_resources_search.api._topic_probabilities",
         side_effect=ValueError("azure-decision: models need an endpoint"),
     )
     mock_log = mocker.patch("learning_resources_search.api.log")
-    assert get_similar_topics_decision({"title": "Something"}, 2) == []
+    assert get_similar_topics_decision({"title": "Something"}, 2) is None
     mock_log.exception.assert_called_once()
 
 

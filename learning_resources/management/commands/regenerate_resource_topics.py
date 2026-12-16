@@ -1,6 +1,7 @@
 """Management command to tag resources with topics from the decision model again"""
 
 from django.core.management import BaseCommand
+from django.db import transaction
 from django.db.models import Q
 
 from learning_resources.constants import LearningResourceType
@@ -64,7 +65,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):  # noqa: ARG002
         """Tag each selected resource and update its OpenSearch and Qdrant entries"""
         resource_types = options["resource_types"] or list(RESOURCE_FILTERS)
-        changed = unchanged = empty = 0
+        changed = unchanged = empty = failed = skipped = 0
         for resource_type in resource_types:
             resources = (
                 LearningResource.objects.filter(
@@ -80,6 +81,10 @@ class Command(BaseCommand):
             for resource in resources:
                 topics_data = similar_topics_action(resource)
                 old = sorted(topic.name for topic in resource.topics.all())
+                if topics_data is None:
+                    failed += 1
+                    self.stdout.write(f"  {resource.readable_id}: model error")
+                    continue
                 new = [topic["name"] for topic in topics_data]
                 self.stdout.write(f"  {resource.readable_id}: {old} -> {new}")
                 if not topics_data:
@@ -87,21 +92,35 @@ class Command(BaseCommand):
                     continue
                 if options["dry_run"]:
                     continue
-                load_topics(resource, topics_data)
-                if sorted(topic.name for topic in resource.topics.all()) == old:
-                    unchanged += 1
-                    continue
-                changed += 1
-                # generate_embeddings also refreshes the resource's Qdrant
-                # payload, which vector search filters and counts topics from;
-                # it re-embeds only if the embedding text changed
-                resource_upserted_actions(
-                    resource, percolate=False, generate_embeddings=True
-                )
+                # The model call can take a while, and load_topics saves the
+                # whole row: save onto a fresh, locked copy so a concurrent ETL
+                # update or unpublish is not overwritten
+                with transaction.atomic():
+                    resource = (  # noqa: PLW2901
+                        LearningResource.objects.select_for_update()
+                        .filter(id=resource.id, published=True)
+                        .first()
+                    )
+                    if resource is None:
+                        skipped += 1
+                        continue
+                    load_topics(resource, topics_data)
+                    if sorted(topic.name for topic in resource.topics.all()) == old:
+                        unchanged += 1
+                        continue
+                    changed += 1
+                    # generate_embeddings also refreshes the resource's Qdrant
+                    # payload, which vector search filters and counts topics
+                    # from; it re-embeds only if the embedding text changed.
+                    # The tasks are queued when the transaction commits.
+                    resource_upserted_actions(
+                        resource, percolate=False, generate_embeddings=True
+                    )
         self.stdout.write(
             self.style.SUCCESS(
                 f"Changed {changed}, unchanged {unchanged}, "
-                f"no topics from the model {empty}"
+                f"no topics from the model {empty}, model errors {failed}, "
+                f"unpublished meanwhile {skipped}"
                 + (" (dry run, nothing saved)" if options["dry_run"] else "")
             )
         )

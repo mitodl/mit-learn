@@ -73,6 +73,17 @@ def mock_search_index_helpers(mocker):
 
 
 @pytest.mark.django_db
+def test_resource_similar_topics_model_error(mocker):
+    """The plugin returns None when the model could not be asked"""
+    mocker.patch(
+        "learning_resources_search.plugins.get_similar_topics_decision",
+        return_value=None,
+    )
+    resource = LearningResourceFactory.create()
+    assert SearchIndexPlugin().resource_similar_topics(resource) is None
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("resource_type", [COURSE_TYPE, PROGRAM_TYPE])
 def test_search_index_plugin_resource_upserted(
     mock_search_index_helpers, django_capture_on_commit_callbacks, resource_type

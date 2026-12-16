@@ -150,7 +150,7 @@ class SearchIndexPlugin:
                 )
 
     @hookimpl
-    def resource_similar_topics(self, resource) -> list[dict]:
+    def resource_similar_topics(self, resource) -> list[dict] | None:
         """
         Get similar topics for a resource
 
@@ -158,7 +158,8 @@ class SearchIndexPlugin:
             resource(LearningResource): The Learning Resource to get similar topics for
 
         Returns:
-            list: The similar topics
+            list or None: The similar topics, or None if the model could not be
+            asked
         """
         text_doc = {
             "title": resource.title,
@@ -170,6 +171,8 @@ class SearchIndexPlugin:
             text_doc,
             settings.OPEN_VIDEO_MAX_TOPICS,
         )
+        if topic_names is None:
+            return None
         return [{"name": topic_name} for topic_name in topic_names]
 
     @hookimpl
