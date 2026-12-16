@@ -1553,7 +1553,8 @@ def test_resource_drawer_path(title, expected):
             },
             "/search?resource=106946&resource_title=principles-of-microeconomics",
         ),
-        # A course on any other platform has no page of its own
+        # A course on any other platform has no page of its own, even though
+        # its url has the same /courses/<name>/ shape as an OCW course's
         (
             {
                 "resource_type": "course",
@@ -1561,6 +1562,7 @@ def test_resource_drawer_path(title, expected):
                 "title": "Laser Fundamentals",
                 "readable_id": "course-v1:xPRO+LASERx4",
                 "platform_code": "xpro",
+                "url": "https://xpro.mit.edu/courses/course-v1:xPRO+LASERx4/",
             },
             "/search?resource=2683&resource_title=laser-fundamentals",
         ),
