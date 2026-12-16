@@ -815,6 +815,7 @@ def _matched_content_files(youtube_ids: set[str]) -> dict[str, ContentFile]:
             "url",
             "title",
             "description",
+            "license",
             "run__learning_resource__platform__code",
             "run__learning_resource__offered_by__code",
         )
@@ -852,6 +853,7 @@ def _content_file_video(
         "url": content_file.url,
         "title": content_file.title,
         "description": content_file.description,
+        "video": {**video.get("video", {}), "license": content_file.license},
         "resource_category": LearningResourceType.video.value
         if OCW_INSTRUCTOR_INSIGHTS_TAG in tags
         else OCW_CONTENT_CATEGORY_LECTURE_VIDEOS,
