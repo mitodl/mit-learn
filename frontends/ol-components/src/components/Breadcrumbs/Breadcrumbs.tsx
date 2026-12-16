@@ -16,9 +16,12 @@ const BreadcrumbList = styled.ol({
   display: "flex",
   alignItems: "flex-start",
   overflow: "hidden",
-  margin: 0,
-  padding: 0,
-  listStyle: "none",
+  /** Tripled class outranks `.tiptap.ProseMirror ol`, which would indent the trail inside article and news banners. */
+  "&&&": {
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
 })
 
 const Breadcrumb = styled.li({
