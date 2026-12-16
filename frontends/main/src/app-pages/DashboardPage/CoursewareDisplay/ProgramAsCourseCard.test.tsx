@@ -20,7 +20,6 @@ import invariant from "tiny-invariant"
 import moment from "moment"
 import NiceModal from "@ebay/nice-modal-react"
 import { UnenrollProgramDialog } from "./DashboardDialogs"
-import { mitxonlineLegacyUrl } from "@/common/mitxonline"
 
 jest.mock("posthog-js/react")
 
@@ -867,10 +866,7 @@ describe("ProgramAsCourseCard", () => {
 
     expect(
       screen.getByRole("menuitem", { name: "Program Record" }),
-    ).toHaveAttribute(
-      "href",
-      mitxonlineLegacyUrl(`/records/${cardData.courseProgram.id}/`),
-    )
+    ).toHaveAttribute("href", `/records/${cardData.courseProgram.id}`)
   })
 
   test("clicking Unenroll menu item opens UnenrollProgramDialog with readable_id", async () => {

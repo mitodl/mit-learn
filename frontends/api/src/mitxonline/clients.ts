@@ -6,7 +6,10 @@ import {
   ProductsApi,
   OrdersApi,
 } from "@mitodl/mitxonline-api-axios/v0"
-import { EnrollmentsApi as EnrollmentsApiV1 } from "@mitodl/mitxonline-api-axios/v1"
+import {
+  EnrollmentsApi as EnrollmentsApiV1,
+  RecordsApi,
+} from "@mitodl/mitxonline-api-axios/v1"
 import {
   CoursesApi,
   CourseCertificatesApi,
@@ -87,6 +90,8 @@ const courseRunsV3Api = new CourseRunsApiV3(undefined, BASE_PATH, axiosInstance)
 
 const programsV3Api = new ProgramsApiV3(undefined, BASE_PATH, axiosInstance)
 
+const recordsApi = new RecordsApi(undefined, BASE_PATH, axiosInstance)
+
 export {
   usersApi,
   countriesApi,
@@ -108,4 +113,5 @@ export {
   ordersApi,
   courseRunsV3Api,
   programsV3Api,
+  recordsApi,
 }

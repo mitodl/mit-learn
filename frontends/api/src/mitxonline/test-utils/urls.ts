@@ -172,6 +172,17 @@ const verifiedProgramEnrollments = {
     `${getApiBaseUrl()}/api/v2/verified_program_enrollments/${encodeURIComponent(courserunId)}/`,
 }
 
+const records = {
+  learnerRecord: (programId: number) =>
+    `${getApiBaseUrl()}/api/v1/records/program/${programId}/`,
+  sharedLearnerRecord: (uuid: string) =>
+    `${getApiBaseUrl()}/api/v1/records/shared/${uuid}/`,
+  share: (programId: number) =>
+    `${getApiBaseUrl()}/api/v1/records/program/${programId}/share/`,
+  revoke: (programId: number) =>
+    `${getApiBaseUrl()}/api/v1/records/program/${programId}/revoke/`,
+}
+
 const notificationPreferences = {
   get: () => `${getApiBaseUrl()}/api/notification-preferences/`,
   put: () => `${getApiBaseUrl()}/api/notification-preferences/`,
@@ -197,4 +208,5 @@ export {
   verifiedProgramEnrollments,
   enrollmentEligibility,
   notificationPreferences,
+  records,
 }

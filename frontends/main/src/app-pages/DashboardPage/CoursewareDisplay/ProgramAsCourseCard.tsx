@@ -41,10 +41,7 @@ import {
   getProgramDetailsLink,
   v2ProgramHasLiveProductPage,
 } from "./model/dashboardViewModel"
-import {
-  isPaidProgramEnrollmentMode,
-  mitxonlineLegacyUrl,
-} from "@/common/mitxonline"
+import { isPaidProgramEnrollmentMode } from "@/common/mitxonline"
 import { RiAwardFill, RiMore2Line } from "@remixicon/react"
 import NiceModal from "@ebay/nice-modal-react"
 import { UnenrollProgramDialog } from "./DashboardDialogs"
@@ -182,7 +179,7 @@ const getContextMenuItems = (
     className: "dashboard-card-menu-item",
     key: "program-record",
     label: "Program Record",
-    href: mitxonlineLegacyUrl(`/records/${resource.id}/`),
+    href: `/records/${resource.id}`,
   })
 
   if (enrollmentMode && !isPaidProgramEnrollmentMode(enrollmentMode)) {

@@ -3,7 +3,6 @@ import { renderWithProviders, screen, user, within } from "@/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { setMockResponse, urls } from "api/test-utils"
 import { programCertificates as programCertificateFactory } from "api/test-utils/factories"
-import { mitxonlineLegacyUrl } from "@/common/mitxonline"
 import { receiptView } from "@/common/urls"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import { ProgramEnrollmentCard } from "./ProgramEnrollmentCard"
@@ -200,7 +199,7 @@ describe.each([
     )
     expect(
       screen.getByRole("menuitem", { name: "Program Record" }),
-    ).toHaveAttribute("href", mitxonlineLegacyUrl("/records/99/"))
+    ).toHaveAttribute("href", "/records/99")
   })
 
   test("context menu includes Unenroll for non-Course display mode with audit enrollment", async () => {
