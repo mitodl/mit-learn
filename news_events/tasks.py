@@ -1,7 +1,9 @@
 """Tasks for news_events"""
 
+from learning_resources.lib.warehouse import BaseWarehouseETLTask, iter_rows
 from main.celery import app
-from news_events.etl import pipelines
+from news_events.constants import FeedType
+from news_events.etl import pipelines, warehouse
 
 
 @app.task(acks_late=True, reject_on_worker_lost=True)
@@ -180,3 +182,84 @@ def sync_website_content_to_news(self, content_id: int):
 def sync_article_to_news(article_id: int):
     """Backward-compatible alias for sync_website_content_to_news."""
     sync_website_content_to_news.apply(args=[article_id], throw=True)
+
+
+class SyncFeedTask(BaseWarehouseETLTask):
+    """
+    Warehouse-pull sync of one external news or events feed, replacing its
+    news_events pipeline once ETLSourceOwnership names the warehouse for the
+    feed's (feed name, feed type) key. Each feed has its own subclass, because
+    ownership is per feed and ``writes`` names one.
+
+    Always a full sync of the feed, whatever ``since`` is: load_feed_sources
+    deletes the items the batch leaves out. Feed items have no shadow
+    comparison, so a run writes or skips.
+
+    A run that would delete more than warehouse_guards.MAX_UNPUBLISH_SHARE of
+    the feed's stored items, and more than warehouse.DELETE_FLOOR, fails before
+    writing. Queue it with ``allow_mass_unpublish=True`` when the removal is
+    real.
+    """
+
+    abstract = True
+    writes = None
+
+    def fetch_and_upsert(
+        self,
+        conn,
+        *,
+        since=None,  # noqa: ARG002
+        allow_mass_unpublish: bool = False,
+    ) -> int:
+        """Read the feed's rows from its view and load them."""
+        feed_name, (feed_type,) = self.writes
+        return warehouse.sync_feed(
+            feed_name,
+            feed_type,
+            list(iter_rows(conn, self.view_name, where={"feed_name": feed_name})),
+            allow_mass_unpublish=allow_mass_unpublish,
+        )
+
+
+class SyncMediumMITNewsTask(SyncFeedTask):
+    """Replaces get_medium_mit_news."""
+
+    name = "news_events.tasks.SyncMediumMITNewsTask"
+    table_name = warehouse.NEWS_VIEW
+    writes = ("medium_mit_news", [FeedType.news.name])
+
+
+SyncMediumMITNewsTask = app.register_task(SyncMediumMITNewsTask())
+
+
+class SyncMITPENewsTask(SyncFeedTask):
+    """Replaces get_mitpe_news."""
+
+    name = "news_events.tasks.SyncMITPENewsTask"
+    table_name = warehouse.NEWS_VIEW
+    writes = ("mitpe_news", [FeedType.news.name])
+
+
+SyncMITPENewsTask = app.register_task(SyncMITPENewsTask())
+
+
+class SyncOLEventsTask(SyncFeedTask):
+    """Replaces get_ol_events."""
+
+    name = "news_events.tasks.SyncOLEventsTask"
+    table_name = warehouse.EVENTS_VIEW
+    writes = ("ol_events", [FeedType.events.name])
+
+
+SyncOLEventsTask = app.register_task(SyncOLEventsTask())
+
+
+class SyncMITPEEventsTask(SyncFeedTask):
+    """Replaces get_mitpe_events."""
+
+    name = "news_events.tasks.SyncMITPEEventsTask"
+    table_name = warehouse.EVENTS_VIEW
+    writes = ("mitpe_events", [FeedType.events.name])
+
+
+SyncMITPEEventsTask = app.register_task(SyncMITPEEventsTask())
