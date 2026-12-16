@@ -283,7 +283,11 @@ def _get_percolated_rows(resources, subscription_type):
         )
         if percolated.count() > 0:
             resource_image_url = _validated_resource_image_url(resource)
-            percolated_users = set(percolated.values_list("users", flat=True))
+            percolated_users = set(
+                User.objects.filter(
+                    percolate_queries__in=percolated, is_active=True
+                ).values_list("id", flat=True)
+            )
             all_users.update(percolated_users)
             for user in percolated_users:
                 if not user:
@@ -1074,7 +1078,7 @@ def start_recreate_index(job_id):
     retry_backoff=True,
     rate_limit=settings.CELERY_SEARCH_RATE_LIMIT,
 )
-def finish_update_index(results):  # noqa: ARG001
+def finish_update_index(results=None):  # noqa: ARG001
     """
     Clear cached views after update index tasks complete.
     """

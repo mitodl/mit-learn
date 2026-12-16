@@ -38,6 +38,8 @@ const sanitizeHtml = (html: string): string => {
     ...SANITIZE_CONFIG,
     RETURN_DOM_FRAGMENT: true,
   })
+  // Null when sanitizing removes the whole document, as htmlToPlainText notes.
+  if (!fragment) return ""
   fragment.querySelectorAll("a[href]").forEach((anchor) => {
     const { target } = externalLinkProps(anchor.getAttribute("href") ?? "")
     if (target) anchor.setAttribute("target", target)

@@ -1,9 +1,10 @@
 "use client"
 
-import React, { useEffect } from "react"
+import React, { Suspense, useEffect } from "react"
 import ConfiguredPostHogProvider from "@/page-components/ConfiguredPostHogProvider/ConfiguredPostHogProvider"
 import { analytics } from "@/common/analytics"
 import HubspotIdentifier from "@/page-components/HubspotIdentifier/HubspotIdentifier"
+import HubspotPageTracker from "@/page-components/HubspotPageTracker/HubspotPageTracker"
 import { parseUtmParams, isOrganicSocialTraffic } from "@/common/analytics/utm"
 
 const SESSION_KEY = "gtm_landing_page_tracked"
@@ -49,6 +50,9 @@ export default function SiteProviders({
     <ConfiguredPostHogProvider>
       <AnalyticsTracker />
       <HubspotIdentifier />
+      <Suspense fallback={null}>
+        <HubspotPageTracker />
+      </Suspense>
       {children}
     </ConfiguredPostHogProvider>
   )

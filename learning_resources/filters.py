@@ -24,6 +24,7 @@ from learning_resources.constants import (
 )
 from learning_resources.models import (
     ContentFile,
+    FeaturedList,
     LearningResource,
     Unit,
     UnitContentFile,
@@ -311,3 +312,13 @@ class TopicFilter(FilterSet):
     def filter_toplevel(self, queryset, _, value):
         """Filter by top-level (parent == null)"""
         return queryset.filter(parent__isnull=value)
+
+
+class FeaturedListFilter(FilterSet):
+    """Filterset for featured lists."""
+
+    slug = CharInFilter(label="Featured list slug", field_name="slug")
+
+    class Meta:
+        model = FeaturedList
+        fields = []

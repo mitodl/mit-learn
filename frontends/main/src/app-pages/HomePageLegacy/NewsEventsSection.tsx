@@ -4,14 +4,12 @@ import {
   styled,
   theme,
   Typography,
-  Grid2,
+  Grid,
   Card,
   TypographyProps,
 } from "ol-components"
-import {
-  useNewsEventsList,
-  NewsEventsListFeedTypeEnum,
-} from "api/hooks/newsEvents"
+import { useNewsEventsList } from "api/hooks/newsEvents"
+import { EVENTS_PARAMS, NEWS_PARAMS } from "@/app-pages/HomePage/queryParams"
 import { ButtonLink } from "@mitodl/smoot-design"
 import type { NewsFeedItem, EventFeedItem } from "api/v0"
 import { LocalDate } from "ol-utilities"
@@ -221,17 +219,8 @@ export const Story: React.FC<{ item: NewsFeedItem; mobile: boolean }> = ({
 }
 
 const NewsEventsSection: React.FC = () => {
-  const { data: news } = useNewsEventsList({
-    feed_type: [NewsEventsListFeedTypeEnum.News],
-    limit: 6,
-    sortby: "-news_date",
-  })
-
-  const { data: events } = useNewsEventsList({
-    feed_type: [NewsEventsListFeedTypeEnum.Events],
-    limit: 6,
-    sortby: "event_date",
-  })
+  const { data: news } = useNewsEventsList(NEWS_PARAMS)
+  const { data: events } = useNewsEventsList(EVENTS_PARAMS)
 
   if (!news || !events) {
     return null
@@ -312,14 +301,14 @@ const NewsEventsSection: React.FC = () => {
               <Typography component="h3" variant="h4">
                 News
               </Typography>
-              <Grid2
+              <Grid
                 container
                 columnSpacing="24px"
                 rowSpacing="28px"
                 sx={{ width: "100%" }}
               >
                 {newsList.map((item, index) => (
-                  <Grid2
+                  <Grid
                     key={item.id}
                     size={{ xs: 12, sm: 12, md: 6, lg: 4, xl: 4 }}
                   >
@@ -330,9 +319,9 @@ const NewsEventsSection: React.FC = () => {
                     ) : (
                       <Story item={item as NewsFeedItem} mobile={false} />
                     )}
-                  </Grid2>
+                  </Grid>
                 ))}
-              </Grid2>
+              </Grid>
               <HeadingContainer>
                 <SeeAllButton href="/news/" size="large" responsive>
                   See all news

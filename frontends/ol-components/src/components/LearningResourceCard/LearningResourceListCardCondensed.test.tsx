@@ -1,11 +1,10 @@
 import React from "react"
-import { screen, within, fireEvent } from "@testing-library/react"
-import { LearningResourceCard } from "./LearningResourceCard"
-import type { LearningResourceCardProps } from "./LearningResourceCard"
-import { DEFAULT_RESOURCE_IMG, getReadableResourceType } from "ol-utilities"
+import { screen, within } from "@testing-library/react"
+import { LearningResourceListCardCondensed } from "./LearningResourceListCardCondensed"
+import type { LearningResourceListCardCondensedProps } from "./LearningResourceListCardCondensed"
+import { getReadableResourceType } from "ol-utilities"
 import { ResourceTypeEnum, PlatformEnum, AvailabilityEnum } from "api"
 import { factories } from "api/test-utils"
-import { getByImageSrc, queryByImageSrc } from "ol-test-utilities"
 import { renderWithTheme } from "../../test-utils"
 
 // Helper function to create a date N days from today
@@ -26,18 +25,17 @@ const formatTestDate = (isoDate: string): string => {
   return date.toLocaleDateString("en-US", options)
 }
 
-const setup = (props: LearningResourceCardProps) => {
-  // TODO Browser Router will need to be replaced with a Next.js router mock or alternative strategy
-  return renderWithTheme(<LearningResourceCard {...props} />)
+const setup = (props: LearningResourceListCardCondensedProps) => {
+  return renderWithTheme(<LearningResourceListCardCondensed {...props} />)
 }
 
-describe("Learning Resource Card", () => {
+describe("Learning Resource List Card Condensed", () => {
   test.each([
-    { resourceType: ResourceTypeEnum.Course, resourceCategory: "Course" },
-    { resourceType: ResourceTypeEnum.Document, resourceCategory: "Article" },
+    { resourceType: ResourceTypeEnum.Course, expectedLabel: "Course" },
+    { resourceType: ResourceTypeEnum.Program, expectedLabel: "Program" },
   ])(
     "Renders resource type, title and start date as a labeled article",
-    ({ resourceType, resourceCategory }) => {
+    ({ resourceType, expectedLabel }) => {
       const startDate = daysFromToday(30)
       const run = factories.learningResources.run({
         id: 1,
@@ -46,7 +44,7 @@ describe("Learning Resource Card", () => {
       })
       const resource = factories.learningResources.resource({
         resource_type: resourceType,
-        resource_category: resourceCategory,
+        resource_category: expectedLabel,
         best_run_id: 1,
         runs: [run],
       })
@@ -54,10 +52,10 @@ describe("Learning Resource Card", () => {
       setup({ resource })
 
       const card = screen.getByRole("article", {
-        name: `${resourceCategory}: ${resource.title}`,
+        name: `${resource.resource_category}: ${resource.title}`,
       })
 
-      within(card).getByText(resourceCategory)
+      within(card).getByText(resource.resource_category)
       within(card).getByText(resource.title)
       within(card).getByText("Starts:")
       within(card).getByText(formatTestDate(startDate))
@@ -69,7 +67,7 @@ describe("Learning Resource Card", () => {
       resource_type: ResourceTypeEnum.Course,
       runs: [
         factories.learningResources.run({
-          languages: ["en-us"],
+          languages: ["pt-pt"],
         }),
       ],
     })
@@ -77,7 +75,7 @@ describe("Learning Resource Card", () => {
     setup({ resource })
 
     const title = screen.getByText(resource.title)
-    expect(title.parentElement).toHaveAttribute("lang", "en-us")
+    expect(title).toHaveAttribute("lang", "pt-pt")
   })
 
   test("Displays run start date", () => {
@@ -162,14 +160,6 @@ describe("Learning Resource Card", () => {
     },
     {
       resource: factories.learningResources.resource({
-        resource_type: ResourceTypeEnum.Course,
-        availability: AvailabilityEnum.Anytime,
-      }),
-      size: "small",
-      showsAnytime: true,
-    },
-    {
-      resource: factories.learningResources.resource({
         resource_type: ResourceTypeEnum.Program,
         availability: AvailabilityEnum.Anytime,
       }),
@@ -184,8 +174,8 @@ describe("Learning Resource Card", () => {
     },
   ] as const)(
     "Displays 'Anytime' for availability 'Anytime' courses and programs",
-    ({ resource, size, showsAnytime }) => {
-      setup({ resource, size })
+    ({ resource, showsAnytime }) => {
+      setup({ resource })
 
       const anytime = screen.queryByText("Anytime")
       const starts = screen.queryByText("Starts:")
@@ -194,7 +184,7 @@ describe("Learning Resource Card", () => {
     },
   )
 
-  test("Links to specified href", async () => {
+  test("Click to navigate", async () => {
     const resource = factories.learningResources.resource({
       resource_type: ResourceTypeEnum.Course,
       platform: { code: PlatformEnum.Ocw },
@@ -202,12 +192,11 @@ describe("Learning Resource Card", () => {
 
     setup({ resource, href: "/path/to/thing" })
 
-    const titleHeading = screen.getByRole("heading", {
+    const link = screen.getByRole<HTMLAnchorElement>("link", {
       name: resource.title,
     })
-    expect(
-      new URL((titleHeading.parentElement as HTMLAnchorElement).href).pathname,
-    ).toBe("/path/to/thing")
+
+    expect(link).toHaveAttribute("href", "/path/to/thing")
   })
 
   test("Click action buttons", async () => {
@@ -221,7 +210,7 @@ describe("Learning Resource Card", () => {
     const onAddToUserListClick = jest.fn()
 
     renderWithTheme(
-      <LearningResourceCard
+      <LearningResourceListCardCondensed
         resource={resource}
         onAddToLearningPathClick={onAddToLearningPathClick}
         onAddToUserListClick={onAddToUserListClick}
@@ -231,13 +220,11 @@ describe("Learning Resource Card", () => {
     const addToLearningPathButton = screen.getByLabelText(
       "Add to Learning Path",
     )
-
     await addToLearningPathButton.click()
 
     const addToUserListButton = screen.getByLabelText(
       `Bookmark ${getReadableResourceType(resource.resource_type)}`,
     )
-
     await addToUserListButton.click()
 
     expect(onAddToLearningPathClick).toHaveBeenCalledWith(
@@ -256,12 +243,29 @@ describe("Learning Resource Card", () => {
 
   test("Displays certificate badge", () => {
     const resource = factories.learningResources.resource({
+      resource_type: ResourceTypeEnum.Course,
       certification: true,
+      certification_type: {
+        name: "MicroMasters Credential",
+      },
     })
 
     setup({ resource })
 
-    screen.getByText("Certificate")
+    screen.getByText(resource.certification_type.name)
+  })
+
+  test("Displays certificate type", () => {
+    const resource = factories.learningResources.resource({
+      certification: true,
+      certification_type: {
+        name: "Test Certificate",
+      },
+    })
+
+    setup({ resource })
+
+    screen.getByText("Test Certificate")
   })
 
   test("Does not display certificate badge", () => {
@@ -276,87 +280,106 @@ describe("Learning Resource Card", () => {
     expect(badge).not.toBeInTheDocument()
   })
 
-  test.each([
-    {
-      image: null,
-      expected: { src: DEFAULT_RESOURCE_IMG, alt: "" },
-    },
-    {
-      image: { url: "https://example.com/image.jpg", alt: "An image" },
-      expected: { src: "https://example.com/image.jpg", alt: "An image" },
-    },
-    {
-      image: { url: "https://example.com/image.jpg", alt: null },
-      expected: { src: "https://example.com/image.jpg", alt: "" },
-    },
-  ])("Image is displayed if present", ({ expected, image }) => {
-    const resource = factories.learningResources.resource({ image })
+  test("Renders a loading skeleton in place of the resource", () => {
+    setup({ isLoading: true })
 
-    const view = setup({ resource })
-
-    const imageEl = getByImageSrc(view.container, expected.src)
-
-    expect(imageEl).toHaveAttribute("alt", expected.alt)
+    expect(screen.queryByRole("article")).toBeNull()
+    const skeletons = screen
+      .getAllByRole("generic")
+      .filter((el) => el.className.includes("MuiSkeleton"))
+    expect(skeletons.length).toBeGreaterThan(0)
   })
 
-  test("Shows content_files image when resource.image is null for Document/Video", () => {
-    const contentFileImageSrc = "https://example.com/content-file.jpg"
-    const resource = factories.learningResources.resource({
-      resource_type: ResourceTypeEnum.Document,
-      image: null,
-      content_files: [
-        factories.learningResources.contentFile({
-          image_src: contentFileImageSrc,
-        }),
-      ],
+  describe("Price display", () => {
+    test('Free course without certificate option displays "Free"', () => {
+      const resource = factories.learningResources.resource({
+        certification: false,
+        free: true,
+        resource_prices: [{ amount: "0", currency: "USD" }],
+      })
+      setup({ resource })
+      screen.getByText("Free")
     })
 
-    const view = setup({ resource })
-
-    getByImageSrc(view.container, contentFileImageSrc)
-  })
-
-  test("Falls back to the original image, then DEFAULT_RESOURCE_IMG, when image.url fails", () => {
-    const primaryUrl = "https://example.com/primary.jpg"
-    const resource = factories.learningResources.resource({
-      resource_type: ResourceTypeEnum.Document,
-      image: { url: primaryUrl, alt: "primary" },
+    test('Free course with paid certificate option displays the certificate price and "Free"', () => {
+      const resource = factories.learningResources.resource({
+        resource_type: ResourceTypeEnum.Course,
+        certification: true,
+        free: true,
+        resource_prices: [
+          { amount: "0", currency: "USD" },
+          { amount: "49", currency: "USD" },
+        ],
+        certification_type: {
+          name: "Certificate of Completion",
+        },
+      })
+      setup({ resource })
+      screen.getByText("Certificate of Completion", { exact: false })
+      screen.getByText("Certificate:")
+      screen.getByText(/\$49/)
+      screen.getByText("Free")
     })
 
-    const view = setup({ resource })
-    const raw = { nextJsOriginalSrc: false }
-    expect(queryByImageSrc(view.container, primaryUrl, raw)).toBeNull()
-    // Optimized image fails: retry the original, loaded directly
-    fireEvent.error(getByImageSrc(view.container, primaryUrl))
-    const original = getByImageSrc(view.container, primaryUrl, raw)
-    // Original fails too: use the default
-    fireEvent.error(original)
-    getByImageSrc(view.container, DEFAULT_RESOURCE_IMG)
-  })
+    test('Free course with paid certificate option range displays the certificate price range and "Free". Prices are sorted correctly', () => {
+      const resource = factories.learningResources.resource({
+        resource_type: ResourceTypeEnum.Program,
+        certification: true,
+        free: true,
+        resource_prices: [
+          { amount: "0", currency: "USD" },
+          { amount: "99", currency: "USD" },
+          { amount: "49", currency: "USD" },
+        ],
+        certification_type: {
+          name: "Certificate of Completion",
+        },
+      })
+      setup({ resource })
 
-  test("Falls back to DEFAULT_RESOURCE_IMG after one error for images Next.js serves unoptimized", () => {
-    // Next.js doesn't optimize SVGs, so there is no separate original to retry
-    const svgUrl = "https://example.com/logo.svg"
-    const resource = factories.learningResources.resource({
-      resource_type: ResourceTypeEnum.Document,
-      image: { url: svgUrl, alt: "logo" },
+      screen.getByText("Certificate of Completion", { exact: false })
+      screen.getByText(/\$49 – \$99/)
+      screen.getByText("Free")
     })
 
-    const view = setup({ resource })
-    fireEvent.error(
-      getByImageSrc(view.container, svgUrl, { nextJsOriginalSrc: false }),
-    )
-    getByImageSrc(view.container, DEFAULT_RESOURCE_IMG)
-  })
-
-  test("Resource cards have headingLevel set for screen reader navigation", async () => {
-    const resource = factories.learningResources.resource({})
-
-    setup({ resource, headingLevel: 2 })
-
-    const titleHeading = screen.getByRole("heading", {
-      name: resource.title,
+    test("Paid course without certificate option displays the course price", () => {
+      const resource = factories.learningResources.resource({
+        certification: false,
+        free: false,
+        resource_prices: [{ amount: "49", currency: "USD" }],
+      })
+      setup({ resource })
+      screen.getByText("$49")
     })
-    expect(titleHeading.getAttribute("aria-level")).toBe("2")
+
+    test("Amount with currency subunits are displayed to 2 decimal places", () => {
+      const resource = factories.learningResources.resource({
+        certification: false,
+        free: false,
+        resource_prices: [{ amount: "49.50", currency: "USD" }],
+      })
+      setup({ resource })
+      screen.getByText("$49.50")
+    })
+
+    test('Free course with empty prices array displays "Free"', () => {
+      const resource = factories.learningResources.resource({
+        certification: false,
+        free: true,
+        resource_prices: [],
+      })
+      setup({ resource })
+      screen.getByText("Free")
+    })
+
+    test('Paid course that has zero price (prices not ingested) displays "Paid"', () => {
+      const resource = factories.learningResources.resource({
+        certification: false,
+        free: false,
+        resource_prices: [{ amount: "0", currency: "USD" }],
+      })
+      setup({ resource })
+      screen.getByText("Paid")
+    })
   })
 })

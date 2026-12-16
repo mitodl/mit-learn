@@ -1186,7 +1186,7 @@ describe("AnalyticsContent, contract-scoped", () => {
     const tileLabels = [
       "Not enrolled in any course",
       "Completed all courses",
-      "Inactive in all courses",
+      "Not active in any course",
     ]
     expect(
       screen
@@ -1200,7 +1200,7 @@ describe("AnalyticsContent, contract-scoped", () => {
     })
     expect(within(completed).getByText("18")).toBeInTheDocument()
     const inactive = screen.getByRole("group", {
-      name: "Inactive in all courses",
+      name: "Not active in any course",
     })
     expect(within(inactive).getByText("4")).toBeInTheDocument()
     expect(screen.queryByText(/share their progress/)).not.toBeInTheDocument()
@@ -1209,7 +1209,7 @@ describe("AnalyticsContent, contract-scoped", () => {
       screen.queryByRole("group", { name: "Learners enrolled" }),
     ).not.toBeInTheDocument()
     expect(screen.getAllByRole("term").map((term) => term.textContent)).toEqual(
-      ["Completed", "Inactive"],
+      ["Completed:", "Not active:"],
     )
     expect(
       screen
@@ -1217,7 +1217,7 @@ describe("AnalyticsContent, contract-scoped", () => {
         .map((definition) => definition.textContent),
     ).toEqual([
       "Passed every course that has started",
-      "No activity for 30+ days in every in-progress course",
+      "No activity for 30+ days in every course they've started but not finished",
     ])
     expect(screen.queryByText(/more than one/)).not.toBeInTheDocument()
     expect(screen.queryByText(/needs attention/i)).not.toBeInTheDocument()
@@ -1234,7 +1234,7 @@ describe("AnalyticsContent, contract-scoped", () => {
     for (const [label, show] of [
       ["Not enrolled in any course", "not_enrolled_in_any"],
       ["Completed all courses", "completed_in_all"],
-      ["Inactive in all courses", "inactive_in_all"],
+      ["Not active in any course", "inactive_in_all"],
     ] as const) {
       const link = within(screen.getByRole("group", { name: label })).getByRole(
         "link",

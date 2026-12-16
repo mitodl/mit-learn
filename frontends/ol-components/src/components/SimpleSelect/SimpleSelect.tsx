@@ -86,6 +86,7 @@ type SimpleSelectFieldProps<V = unknown> = Pick<
   | "size"
   | "value"
   | "onChange"
+  | "onOpen"
   | "onClose"
   | "name"
   | "className"

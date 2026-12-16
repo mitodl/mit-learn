@@ -1,5 +1,5 @@
 import React, { useState, ChangeEvent } from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { faker } from "@faker-js/faker/locale/en"
 import { RadioChoiceBoxField } from "./ChoiceBoxField"
 import type { RadioChoiceBoxFieldProps } from "./ChoiceBoxField"
@@ -44,7 +44,7 @@ const StateWrapper = (props: RadioChoiceBoxFieldProps) => {
 }
 
 const meta: Meta<typeof RadioChoiceBoxField> = {
-  title: "smoot-design/ChoiceBoxField",
+  title: "smoot-design/ChoiceBoxField/Radio",
   component: StateWrapper,
 }
 

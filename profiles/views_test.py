@@ -15,6 +15,7 @@ from learning_resources.constants import LearningResourceDelivery
 from learning_resources.factories import LearningResourceTopicFactory
 from learning_resources.serializers import LearningResourceTopicSerializer
 from learning_resources_search.serializers_test import get_request_object
+from main.factories import UserFactory
 from main.utils import frontend_absolute_url
 from profiles.factories import ProgramCertificateFactory, ProgramLetterFactory
 from profiles.models import Profile, ProgramLetter
@@ -810,3 +811,183 @@ def test_list_user_program_certificates_omits_revoked(client, user):
     assert [item["record_hash"] for item in resp.json()] == [cert.record_hash]
     assert "is_revoked" not in resp.json()[0]
     assert not ProgramLetter.objects.filter(certificate=revoked).exists()
+
+
+def test_list_user_program_certificates_matches_email_case_insensitively(client, user):
+    """A certificate whose email differs from the user's only in case is listed."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email=user.email.upper(), micromasters_program_id=1
+    )
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert resp.status_code == 200
+    assert [item["record_hash"] for item in resp.json()] == [cert.record_hash]
+    assert resp.json()[0]["program_letter_share_url"]
+
+
+def test_letter_intercept_view_matches_email_case_insensitively(client, user):
+    """The letter link finds a certificate whose email differs only in case."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email=user.email.upper(), micromasters_program_id=1
+    )
+
+    response = client.get(
+        reverse("profile:program-letter-intercept", kwargs={"program_id": 1})
+    )
+
+    letter = ProgramLetter.objects.get(user=user, certificate=cert)
+    assert response.url == frontend_absolute_url(f"/program_letter/{letter.id}/view")
+
+
+def test_list_user_program_certificates_keeps_lettered_certificate_after_email_change(
+    client, user
+):
+    """
+    A certificate the user already has a letter for stays theirs after their
+    email changes, so the letter doesn't disappear from the dashboard.
+    """
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email="old@example.com", micromasters_program_id=1
+    )
+    letter = ProgramLetterFactory(user=user, certificate=cert)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert resp.status_code == 200
+    assert [item["record_hash"] for item in resp.json()] == [cert.record_hash]
+    assert resp.json()[0]["program_letter_share_url"].endswith(
+        f"/program_letter/{letter.id}/view"
+    )
+    assert ProgramLetter.objects.filter(user=user).count() == 1
+
+
+def test_list_user_program_certificates_ignores_other_users_letters(client, user):
+    """Another user's letter for a certificate doesn't make it this user's."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(user_email="someone@example.com")
+    ProgramLetterFactory(user=UserFactory.create(), certificate=cert)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+def test_list_user_program_certificates_omits_revoked_lettered_certificate(
+    client, user
+):
+    """A letter doesn't bring back a certificate that has been revoked."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email="old@example.com", micromasters_program_id=1, is_revoked=True
+    )
+    ProgramLetterFactory(user=user, certificate=cert)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert resp.json() == []
+
+
+def test_list_user_program_certificates_lists_a_certificate_once(client, user):
+    """A certificate matched both by email and by a letter is listed once."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(user_email=user.email, micromasters_program_id=1)
+    ProgramLetterFactory(user=user, certificate=cert)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert [item["record_hash"] for item in resp.json()] == [cert.record_hash]
+
+
+@pytest.mark.parametrize("blank_email", ["", "   "])
+def test_list_user_program_certificates_blank_email_matches_no_email(
+    client, blank_email
+):
+    """
+    A user with a blank email doesn't match certificates stored with a blank
+    email, only ones they already have letters for.
+    """
+    user = UserFactory.create(email=blank_email)
+    client.force_login(user)
+    ProgramCertificateFactory(user_email=blank_email)
+    lettered = ProgramCertificateFactory(
+        user_email="old@example.com", micromasters_program_id=1
+    )
+    ProgramLetterFactory(user=user, certificate=lettered)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    assert [item["record_hash"] for item in resp.json()] == [lettered.record_hash]
+
+
+def test_letter_intercept_view_uses_existing_letter_after_email_change(client, user):
+    """The letter link opens the user's existing letter after their email changes."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email="old@example.com", micromasters_program_id=1
+    )
+    letter = ProgramLetterFactory(user=user, certificate=cert)
+
+    response = client.get(
+        reverse("profile:program-letter-intercept", kwargs={"program_id": 1})
+    )
+
+    assert response.url == frontend_absolute_url(f"/program_letter/{letter.id}/view")
+    assert ProgramLetter.objects.filter(user=user).count() == 1
+
+
+def test_letter_intercept_view_ignores_other_users_letters(client, user):
+    """The letter link 404s for a certificate only another user has a letter for."""
+    client.force_login(user)
+    cert = ProgramCertificateFactory(
+        user_email="someone@example.com", micromasters_program_id=1
+    )
+    ProgramLetterFactory(user=UserFactory.create(), certificate=cert)
+
+    response = client.get(
+        reverse("profile:program-letter-intercept", kwargs={"program_id": 1})
+    )
+
+    assert response.status_code == 404
+    assert not ProgramLetter.objects.filter(user=user).exists()
+
+
+@pytest.mark.parametrize("own_case", ["exact", "upper"])
+def test_list_user_program_certificates_case_variant_accounts_match_exactly(
+    client, own_case
+):
+    """
+    When two accounts share an email ignoring case, neither sees a certificate
+    whose email matches only the other's exactly.
+    """
+    lower = UserFactory.create(email="jane@example.com")
+    upper = UserFactory.create(email="Jane@Example.com")
+    cert = ProgramCertificateFactory(
+        user_email="jane@example.com", micromasters_program_id=1
+    )
+    user = lower if own_case == "exact" else upper
+    client.force_login(user)
+
+    resp = client.get(reverse("profile:v0:user_program_certificates_api-list"))
+
+    expected = [cert.record_hash] if user == lower else []
+    assert [item["record_hash"] for item in resp.json()] == expected
+
+
+def test_letter_intercept_view_case_variant_account_matches_exactly(client):
+    """The letter link doesn't hand one case-variant account the other's letter."""
+    UserFactory.create(email="jane@example.com")
+    upper = UserFactory.create(email="Jane@Example.com")
+    ProgramCertificateFactory(user_email="jane@example.com", micromasters_program_id=1)
+    client.force_login(upper)
+
+    response = client.get(
+        reverse("profile:program-letter-intercept", kwargs={"program_id": 1})
+    )
+
+    assert response.status_code == 404
+    assert not ProgramLetter.objects.filter(user=upper).exists()

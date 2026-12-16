@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 
@@ -26,6 +28,22 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def setup_settings(settings):
     settings.LITELLM_API_BASE = "https://test/api/"
+    settings.OPENAI_API_KEY = "test"
+
+
+def structured(parsed, finish_reason="stop", parsing_error=None):
+    """Build what with_structured_output(include_raw=True) returns"""
+    return {
+        "raw": SimpleNamespace(response_metadata={"finish_reason": finish_reason}),
+        "parsed": parsed,
+        "parsing_error": parsing_error,
+    }
+
+
+# What the parser makes of a reply cut off inside the second card
+CUT_OFF_FLASHCARDS = {
+    "flashcards": [{"question": "Q1", "answer": "A1"}, {"question": "Q2"}]
+}
 
 
 @pytest.fixture
@@ -352,13 +370,11 @@ def test_summarize_single_content_file(mocker, processable_content_files):
 )
 def test_process_single_file_calls_llm_summary(
     mocker,
-    settings,
     processable_content_files,
     has_summary,
     has_flashcards,
 ):
     """summarize_single_content_file should call the invoke function with the content"""
-    settings.OPENAI_API_KEY = "test"
     summarizer = ContentSummarizer()
     # Mock the ChatLiteLLM class and its methods
     mock_chat_llm = mocker.patch(
@@ -372,14 +388,16 @@ def test_process_single_file_calls_llm_summary(
     mock_instance.invoke.return_value = mock_summary_response
 
     # Mock the response for _generate_flashcards
-    mock_instance.with_structured_output.return_value.invoke.return_value = {
-        "flashcards": [
-            {
-                "question": "Generated Question",
-                "answer": "Generated Answer",
-            }
-        ]
-    }
+    mock_instance.with_structured_output.return_value.invoke.return_value = structured(
+        {
+            "flashcards": [
+                {
+                    "question": "Generated Question",
+                    "answer": "Generated Answer",
+                }
+            ]
+        }
+    )
     content_file = processable_content_files[0]
     if has_flashcards:
         content_file.flashcards = [{"Test": "Test"}]
@@ -405,10 +423,9 @@ def test_process_single_file_calls_llm_summary(
     [("summary", SummaryGenerationError), ("flashcards", FlashcardsGenerationError)],
 )
 def test_generate_summary_flashcards_exception(
-    mocker, processable_content_files, settings, process_type, expected_exception
+    mocker, processable_content_files, process_type, expected_exception
 ):
     """Test the exception handling in the generate_summary and generate_flashcards methods"""
-    settings.OPENAI_API_KEY = "test"
     summarizer = ContentSummarizer()
     content_file = processable_content_files[0]
     content_file.save()
@@ -438,42 +455,155 @@ def test_generate_summary_flashcards_exception(
             )
 
 
-def test_generate_flashcards_uses_transcript_language_instruction(mocker, settings):
-    """Flashcard prompt should explicitly instruct same-language output."""
-    settings.OPENAI_API_KEY = "test"
-    summarizer = ContentSummarizer()
-
-    mock_chat_llm = mocker.patch(
+@pytest.fixture
+def llm(mocker, summarizer_configuration):
+    """
+    Patch the chat model, the model's token limit and truncation. Depends on
+    summarizer_configuration so its autospec patches of the same names run first.
+    """
+    chat = mocker.patch(
         "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
     )
-    mocker.patch(
-        "learning_resources.content_summarizer.get_max_tokens", return_value=10000
+    summary = chat.return_value.invoke.return_value
+    summary.content = "summary"
+    summary.response_metadata = {"finish_reason": "stop"}
+    flashcards = chat.return_value.with_structured_output.return_value.invoke
+    flashcards.return_value = structured(
+        {"flashcards": [{"question": "Q", "answer": "A"}]}
     )
-    mocker.patch(
-        "learning_resources.content_summarizer.truncate_to_tokens",
-        side_effect=lambda text, *_args, **_kwargs: text,
+    return SimpleNamespace(
+        chat=chat,
+        summary=summary,
+        flashcards=flashcards,
+        max_tokens=mocker.patch(
+            "learning_resources.content_summarizer.get_max_tokens", return_value=16384
+        ),
+        truncate=mocker.patch(
+            "learning_resources.content_summarizer.truncate_to_tokens",
+            side_effect=lambda text, *_args, **_kwargs: text,
+        ),
     )
 
-    structured_invoke = mock_chat_llm.return_value.with_structured_output.return_value
-    structured_invoke.invoke.return_value = {
-        "flashcards": [{"question": "Q", "answer": "A"}]
-    }
 
-    non_english_content = "Hola mundo. Este video explica energia y trabajo."
-    summarizer._generate_flashcards(  # noqa: SLF001
-        content=non_english_content, llm_model="test-model"
-    )
+def test_generate_flashcards_uses_transcript_language_instruction(llm):
+    """Flashcard prompt should explicitly instruct same-language output."""
+    content = "Hola mundo. Este video explica energia y trabajo."
+    ContentSummarizer()._generate_flashcards(content=content, llm_model="test-model")  # noqa: SLF001
 
-    prompt_sent = structured_invoke.invoke.call_args.args[0]
+    prompt_sent = llm.flashcards.call_args.args[0]
     assert "Use the same language as the transcript" in prompt_sent
-    assert non_english_content in prompt_sent
+    assert content in prompt_sent
+
+
+def test_generate_summary_uses_transcript_language_instruction(llm):
+    """The summary prompt asks for the transcript's language"""
+    ContentSummarizer()._generate_summary(content="Hola mundo.", llm_model="test-model")  # noqa: SLF001
+
+    prompt_sent = llm.truncate.call_args.args[0]
+    assert "in the language the transcript is written in" in prompt_sent
+    assert prompt_sent.endswith("Transcript:Hola mundo.")
+
+
+@pytest.mark.parametrize(
+    ("method", "model_limit", "max_tokens", "input_budget"),
+    [
+        ("_generate_summary", 16384, 4000, 16384 - 1000),
+        ("_generate_flashcards", 16384, 8192, 16384 - 2048),
+        ("_generate_summary", 3000, 3000, 3000 - 1000),
+        ("_generate_flashcards", 3000, 3000, 3000 - 2048),
+    ],
+)
+def test_token_limits(llm, method, model_limit, max_tokens, input_budget):
+    """Output is capped at the model's limit; the input budget keeps the old reserve"""
+    llm.max_tokens.return_value = model_limit
+
+    getattr(ContentSummarizer(), method)(content="content", llm_model="test-model")
+
+    assert llm.chat.call_args.kwargs["max_tokens"] == max_tokens
+    assert llm.truncate.call_args.args[1] == input_budget
+
+
+@pytest.mark.parametrize("content", ["", "  \n ", "\x00\x00"])
+def test_generate_summary_empty_response_raises(llm, content):
+    """A blank summary, e.g. a reasoning model that spent its cap, is an error"""
+    llm.summary.content = content
+    with pytest.raises(SummaryGenerationError):
+        ContentSummarizer()._generate_summary(content="content", llm_model="test-model")  # noqa: SLF001
+
+
+@pytest.mark.parametrize("parsed", [None, {}, {"flashcards": []}])
+def test_generate_flashcards_empty_response_raises(llm, parsed):
+    """A response with no flashcards is an error, not an empty list to save"""
+    llm.flashcards.return_value = structured(parsed)
+    with pytest.raises(FlashcardsGenerationError, match="no flashcards"):
+        ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+
+
+def test_generate_summary_cut_off_raises(llm):
+    """A summary that stopped at the output token cap is an error"""
+    llm.summary.content = "A summary that stops mid-sent"
+    llm.summary.response_metadata = {"finish_reason": "length"}
+    with pytest.raises(SummaryGenerationError, match="cut off"):
+        ContentSummarizer()._generate_summary(content="content", llm_model="test-model")  # noqa: SLF001
+
+
+def test_generate_flashcards_cut_off_raises(llm):
+    """Cut-off flashcards are an error, though the parser repairs them into cards"""
+    llm.flashcards.return_value = structured(CUT_OFF_FLASHCARDS, finish_reason="length")
+    with pytest.raises(FlashcardsGenerationError, match="cut off"):
+        ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+    structured_output = llm.chat.return_value.with_structured_output
+    assert structured_output.call_args.kwargs == {"include_raw": True}
+
+
+def test_generate_flashcards_parsing_error_raises(llm):
+    """include_raw reports a reply that can't be parsed instead of raising it"""
+    llm.flashcards.return_value = structured(
+        None, parsing_error=ValueError("Invalid json output")
+    )
+    with pytest.raises(FlashcardsGenerationError, match="Invalid json output"):
+        ContentSummarizer()._generate_flashcards(  # noqa: SLF001
+            content="content", llm_model="test-model"
+        )
+
+
+@pytest.mark.parametrize(
+    ("summary_finish_reason", "flashcards"),
+    [
+        ("stop", structured({"flashcards": []})),
+        ("stop", structured(CUT_OFF_FLASHCARDS, finish_reason="length")),
+        ("length", structured({"flashcards": [{"question": "Q", "answer": "A"}]})),
+    ],
+)
+def test_overwrite_with_bad_output_keeps_existing(
+    llm, processable_content_files, summary_finish_reason, flashcards
+):
+    """An overwrite run with empty or cut-off output keeps the saved summary and cards"""
+    llm.summary.response_metadata = {"finish_reason": summary_finish_reason}
+    llm.flashcards.return_value = flashcards
+    content_file = processable_content_files[0]
+    content_file.summary = "old summary"
+    content_file.flashcards = [{"question": "old Q", "answer": "old A"}]
+    content_file.save()
+
+    status = ContentSummarizer().summarize_single_content_file(
+        content_file.id, overwrite=True
+    )
+
+    content_file.refresh_from_db()
+    assert "failed" in status.lower()
+    assert content_file.summary == "old summary"
+    assert content_file.flashcards == [{"question": "old Q", "answer": "old A"}]
 
 
 def test_summarize_single_content_file_with_exception(
-    mocker, processable_content_files, settings
+    mocker, processable_content_files
 ):
     """Test the exception handling in the summarize_single_content_file method"""
-    settings.OPENAI_API_KEY = "test"
     summarizer = ContentSummarizer()
     content_file = processable_content_files[0]
 
@@ -555,10 +685,9 @@ def test_can_process_content_file(
 
 
 def test_summarize_single_content_file_sanitizes_llm_output(
-    mocker, settings, processable_content_files
+    mocker, processable_content_files
 ):
     """NULs and lone surrogates in LLM output are stripped before saving"""
-    settings.OPENAI_API_KEY = "test"
     summarizer = ContentSummarizer()
     mock_chat_llm = mocker.patch(
         "learning_resources.content_summarizer.ChatLiteLLM", autospec=True
@@ -568,11 +697,9 @@ def test_summarize_single_content_file_sanitizes_llm_output(
     mock_summary_response = mocker.MagicMock()
     mock_summary_response.content = "summary with nul\x00 and surrogate\ud800"
     mock_instance.invoke.return_value = mock_summary_response
-    mock_instance.with_structured_output.return_value.invoke.return_value = {
-        "flashcards": [
-            {"question": "Q\x00uestion", "answer": "An\ud800swer"},
-        ]
-    }
+    mock_instance.with_structured_output.return_value.invoke.return_value = structured(
+        {"flashcards": [{"question": "Q\x00uestion", "answer": "An\ud800swer"}]}
+    )
 
     content_file = processable_content_files[0]
     result = summarizer.summarize_single_content_file(content_file.id, overwrite=False)
@@ -608,7 +735,6 @@ def test_get_llm_azure_model_does_not_need_openai_key(settings, mocker):
 
 def test_get_llm_azure_model_requires_endpoint(settings):
     """An azure/ model without AZURE_OPENAI_ENDPOINT fails loudly"""
-    settings.OPENAI_API_KEY = "test"
     settings.AZURE_OPENAI_ENDPOINT = ""
     with pytest.raises(ImproperlyConfigured, match="AZURE_OPENAI_ENDPOINT"):
         ContentSummarizer()._get_llm(model="azure/gpt-4o")  # noqa: SLF001
@@ -616,7 +742,6 @@ def test_get_llm_azure_model_requires_endpoint(settings):
 
 def test_get_llm_openai_model_unchanged(settings):
     """Models without the azure/ prefix still use the OpenAI key and LiteLLM base"""
-    settings.OPENAI_API_KEY = "test"
     settings.LITELLM_CUSTOM_PROVIDER = "openai"
     settings.AZURE_OPENAI_ENDPOINT = "https://ol-openai-test.openai.azure.com/"
 

@@ -1,8 +1,10 @@
 import type { AppPageProps } from "@/common/searchParams"
 import React from "react"
 import type { Metadata } from "next"
-import HomePage from "@/app-pages/HomePage/HomePage"
-import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePage/carousels"
+import HomePageFlagGate from "@/app-pages/HomePageLegacy/HomePageFlagGate"
+import { FEATURED_COMMON_PARAMS } from "@/app-pages/HomePageLegacy/carousels"
+import { FeatureFlags, flagFallback } from "@/common/feature_flags"
+import { getServerFlags } from "@/common/serverFeatureFlags"
 import { getMetadataAsync, safeGenerateMetadata } from "@/common/metadata"
 import { HydrationBoundary, dehydrate } from "@tanstack/react-query"
 import {
@@ -10,11 +12,16 @@ import {
   topicQueries,
 } from "api/hooks/learningResources"
 import { testimonialsQueries } from "api/hooks/testimonials"
+import { newsEventsQueries } from "api/hooks/newsEvents"
 import {
-  NewsEventsListFeedTypeEnum,
-  newsEventsQueries,
-} from "api/hooks/newsEvents"
+  EVENTS_PARAMS,
+  NEWS_PARAMS,
+  TESTIMONIALS_PARAMS,
+  TOP_LEVEL_TOPICS_PARAMS,
+} from "@/app-pages/HomePage/queryParams"
+import { prefetchPathwayCards } from "@/app-pages/HomePage/featuredLists"
 import { getQueryClient } from "@/app/getQueryClient"
+import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 
 export async function generateMetadata({
   searchParams,
@@ -27,39 +34,37 @@ export async function generateMetadata({
   })
 }
 
-const Page: React.FC<AppPageProps<"/">> = async () => {
+const Page: React.FC<AppPageProps<"/">> = async ({ searchParams }) => {
   const queryClient = getQueryClient()
+  // The same value the page renders with first (see HomePageFlagGate).
+  const redesign = flagFallback(
+    FeatureFlags.HomePageRedesign,
+    await getServerFlags(),
+  )
 
   await Promise.all([
-    // Featured Courses carousel "All"
-    queryClient.prefetchQuery(
-      learningResourceQueries.featured({
-        ...FEATURED_COMMON_PARAMS,
-      }),
-    ),
+    prefetchDrawerResource(queryClient, searchParams),
+    // Featured Courses carousel "All", which the redesign doesn't have.
+    !redesign &&
+      queryClient.prefetchQuery(
+        learningResourceQueries.featured({
+          ...FEATURED_COMMON_PARAMS,
+        }),
+      ),
+    // The redesign's Explore, Learn and Earn cards, so the server renders
+    // their items.
+    redesign && prefetchPathwayCards(queryClient),
     // Browse by Topic
-    queryClient.prefetchQuery(topicQueries.list({ is_toplevel: true })),
+    queryClient.prefetchQuery(topicQueries.list(TOP_LEVEL_TOPICS_PARAMS)),
 
-    queryClient.prefetchQuery(testimonialsQueries.list({ position: 1 })),
-    queryClient.prefetchQuery(
-      newsEventsQueries.list({
-        feed_type: [NewsEventsListFeedTypeEnum.Events],
-        limit: 5,
-        sortby: "event_date",
-      }),
-    ),
-    queryClient.prefetchQuery(
-      newsEventsQueries.list({
-        feed_type: [NewsEventsListFeedTypeEnum.News],
-        limit: 6,
-        sortby: "-news_date",
-      }),
-    ),
+    queryClient.prefetchQuery(testimonialsQueries.list(TESTIMONIALS_PARAMS)),
+    queryClient.prefetchQuery(newsEventsQueries.list(EVENTS_PARAMS)),
+    queryClient.prefetchQuery(newsEventsQueries.list(NEWS_PARAMS)),
   ])
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <HomePage heroImageIndex={Math.floor(Math.random() * 5) + 1} />
+      <HomePageFlagGate heroImageIndex={Math.floor(Math.random() * 5) + 1} />
     </HydrationBoundary>
   )
 }

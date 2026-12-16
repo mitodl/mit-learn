@@ -1,6 +1,7 @@
 import { env, requiredEnv } from "@/env"
 import type { V2ProgramDisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
-import { slugify } from "@/common/slugs"
+import { parseResourceId, slugify } from "@/common/slugs"
+import type { ServerSearchParams } from "@/common/searchParams"
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import type {
   CompletionStatusFilter,
@@ -252,6 +253,14 @@ export const RESOURCE_DRAWER_PARAMS = {
   syllabusOnly: "syllabus_only",
 } as const
 
+/**
+ * The resource a URL's `?resource=` opens in the drawer, or null. It must be a
+ * bare positive integer; a non-integer or repeated (array) value opens none.
+ */
+export const drawerResourceId = (
+  search: ServerSearchParams | undefined,
+): number | null => parseResourceId(search?.[RESOURCE_DRAWER_PARAMS.resource])
+
 /** Prefix a same-origin path with the public origin (for canonical tags). */
 export const absoluteUrl = (path: string): string =>
   `${requiredEnv("NEXT_PUBLIC_ORIGIN")}${path}`
@@ -335,6 +344,11 @@ export const SEARCH_COURSE = querifiedSearchUrl({
   resource_type_group: "course",
 })
 
+export const SEARCH_FREE_COURSE = querifiedSearchUrl({
+  resource_type_group: "course",
+  free: "true",
+})
+
 export const SEARCH_PROGRAM = querifiedSearchUrl({
   resource_type_group: "program",
 })
@@ -342,6 +356,16 @@ export const SEARCH_PROGRAM = querifiedSearchUrl({
 export const SEARCH_LEARNING_MATERIAL = querifiedSearchUrl({
   resource_type_group: "learning_material",
 })
+
+/**
+ * Explore: free learning materials. Explore, Learn and Earn are where the
+ * header's links and the home page's cards of those names go.
+ */
+export const EXPLORE = SEARCH_LEARNING_MATERIAL
+/** Learn: free courses. */
+export const LEARN = SEARCH_FREE_COURSE
+/** Earn: certificates and credentials. */
+export const EARN = SEARCH_CERTIFICATE
 
 export const LOGIN = `${MITOL_API_BASE_URL}/login`
 export const LOGOUT = `${MITOL_API_BASE_URL}/logout/`

@@ -486,6 +486,16 @@ class LearningResourceQuerySet(TimestampedModelQuerySet):
         )
 
 
+def _prefer_english_runs(
+    runs: list["LearningResourceRun"],
+) -> list["LearningResourceRun"]:
+    """
+    Return the runs in English, or all the runs when none of them is. A run's
+    languages are left blank when it is in English.
+    """
+    return [run for run in runs if not run.languages or "en" in run.languages] or runs
+
+
 class LearningResource(TimestampedModel):
     """Core model for all learning resources"""
 
@@ -633,6 +643,9 @@ class LearningResource(TimestampedModel):
         if not published_runs:
             return None
 
+        # Within each tier below, a run in another language (languages set,
+        # none of them English) is picked only when the tier has no English
+        # run, so an open translated run still beats an archived English one
         now = now_in_utc()
 
         # Find the most recent run with a currently active enrollment period
@@ -654,7 +667,7 @@ class LearningResource(TimestampedModel):
         ]
         if enrollable_runs:
             return min(
-                enrollable_runs,
+                _prefer_english_runs(enrollable_runs),
                 key=lambda r: (
                     r.start_date or timezone.now(),
                     r.end_date or timezone.now(),
@@ -668,14 +681,16 @@ class LearningResource(TimestampedModel):
             if run.start_date and run.start_date >= timezone.now()
         ]
         if upcoming_runs:
-            return min(upcoming_runs, key=lambda r: r.start_date)
+            return min(_prefer_english_runs(upcoming_runs), key=lambda r: r.start_date)
 
         # No enrollable/upcoming runs, return run with the latest start date
         runs_with_dates = [run for run in published_runs if run.start_date]
         if runs_with_dates:
-            return max(runs_with_dates, key=lambda r: r.start_date)
+            return max(
+                _prefer_english_runs(runs_with_dates), key=lambda r: r.start_date
+            )
 
-        return published_runs[0] if published_runs else None
+        return _prefer_english_runs(published_runs)[0]
 
     @cached_property
     def published_runs(self) -> list["LearningResourceRun"]:
@@ -1099,6 +1114,40 @@ class LearningPath(LearningResourceDetailModel):
             relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value,
             child__published=True,
         ).count()
+
+
+class FeaturedList(TimestampedModel):
+    """
+    A named slot on a page that shows a learning path's items, such as the
+    home page's Learn card. The frontend asks for slots by slug, so editors
+    choose what a slot shows by pointing it at a different path.
+    """
+
+    slug = models.SlugField(unique=True)
+    learning_path = models.ForeignKey(
+        LearningResource,
+        # No path: the slot's section hides.
+        null=True,
+        blank=True,
+        # A featured path can't be deleted from under its page; editors take
+        # it out of its slot first.
+        on_delete=models.PROTECT,
+        related_name="featured_lists",
+        limit_choices_to={
+            "resource_type": LearningResourceType.learning_path.name,
+        },
+    )
+    description = models.TextField(
+        blank=True,
+        default="",
+        help_text="For editors: where this list shows up.",
+    )
+
+    class Meta:
+        ordering = ["slug"]
+
+    def __str__(self):
+        return self.slug
 
 
 class LearningResourceRelationshipQuerySet(TimestampedModelQuerySet):
@@ -1692,10 +1741,10 @@ class RunProfile(TimestampedModel):
 
 class ProfileClaim(models.Model):
     """
-    One claim of a run profile: a unit's claim, a context claim, or an item of
-    the run extraction (its summary, an audience, main topic, learning outcome,
-    inferred preparation or coverage limitation), which cites the unit and
-    context claims it rests on
+    One claim of a run profile: a unit's claim or summary, a context claim, or
+    an item of the run extraction (its summary, an audience, main topic,
+    learning outcome, inferred preparation or coverage limitation), which
+    cites the unit and context claims it rests on
     """
 
     class Level(models.TextChoices):
@@ -1709,7 +1758,8 @@ class ProfileClaim(models.Model):
         ASSESSMENT = "assessment", "Assessment expectation"
         # the context unit's claims
         CONTEXT = "context", "Context"
-        # the run extraction's items
+        # the run extraction's items; a unit's summary is a summary too, at the
+        # unit level
         SUMMARY = "summary", "Summary"
         AUDIENCE = "audience", "Audience"
         TOPIC = "topic", "Main topic"
@@ -1725,7 +1775,8 @@ class ProfileClaim(models.Model):
     # "r:91be07aa13cd:summary:0" for a run claim
     uid = models.CharField(max_length=64)
     # the id the run step cites it by: "U03:a4", "ctx:prereq:0"; run claims
-    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0"
+    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0";
+    # a unit's summary is "U03:summary"
     display_id = models.CharField(max_length=32)
     level = models.CharField(max_length=16, choices=Level.choices)
     kind = models.CharField(max_length=16, choices=Kind.choices)

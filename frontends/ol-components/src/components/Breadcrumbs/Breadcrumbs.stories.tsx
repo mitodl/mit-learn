@@ -1,5 +1,5 @@
 import React from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { Breadcrumbs, BreadcrumbsProps } from "./Breadcrumbs"
 import styled from "@emotion/styled"
 
@@ -19,7 +19,7 @@ const Container = styled("div")({
 const VARIANTS = ["light", "dark"]
 
 type Story = StoryObj<typeof Breadcrumbs>
-export const story: Story = {
+export const Default: Story = {
   render: () => {
     return (
       <>

@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/rules-of-hooks */
 import React from "react"
-import type { Meta, StoryObj } from "@storybook/nextjs"
+import type { Meta, StoryObj } from "@storybook/nextjs-vite"
 import { Popover } from "./Popover"
 import type { PopoverProps } from "./Popover"
 import { Button } from "@mitodl/smoot-design"

@@ -386,6 +386,41 @@ def test_send_template_email_not_transactional_opted_out_skips(mocker):
 
 
 @pytest.mark.django_db
+def test_send_template_email_not_transactional_inactive_user_skips(mocker):
+    """When is_transactional=False and the user is inactive, the email is not sent."""
+    mock_send_email = mocker.patch("profiles.utils.send_email")
+    user = UserFactory.create(is_active=False, profile__email_optin=True)
+
+    result = send_template_email(
+        user,
+        "Test",
+        "email/welcome_email.html",
+        context={"display_name": "Test"},
+        is_transactional=False,
+    )
+
+    assert result is None
+    mock_send_email.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_send_template_email_transactional_inactive_user_still_sends(mocker):
+    """Transactional emails bypass the is_active check."""
+    mock_send_email = mocker.patch("profiles.utils.send_email")
+    user = UserFactory.create(is_active=False)
+
+    send_template_email(
+        user,
+        "Test",
+        "email/welcome_email.html",
+        context={"display_name": "Test"},
+        is_transactional=True,
+    )
+
+    mock_send_email.assert_called_once()
+
+
+@pytest.mark.django_db
 def test_send_template_email_transactional_opted_out_still_sends(mocker, settings):
     """Transactional emails bypass email_optin even when the user opted out."""
     settings.MITOL_API_BASE_URL = "https://api.example.com"

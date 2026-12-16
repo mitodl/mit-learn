@@ -39,15 +39,20 @@ NON_CONTENT_OLX_FILES = (
 
 # A legacy transcript is named for its video's id rather than for anything the
 # course text contains, so the id is the only link back to the block using it.
-# Its language prefix is missing for English.
+# Its language prefix is missing for English, and the part after the language
+# can be a script or a numeric region (zh_HANS, es_419).
 VIDEO_ID_ATTRIBUTES = ("sub", "youtube", "youtube_id_1_0")
 LEGACY_TRANSCRIPT_RE = re.compile(
-    r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z]{2})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
+    r"^(?:(?P<language>[a-z]{2}(?:[-_][a-z0-9]{2,4})?)_)?subs_(?P<video_id>.+)\.srt\.sjson$",
     re.IGNORECASE,
 )
-# A video can have a transcript per language; only one is ingested, in English
-# when the video has one (see _transcript_sort_key)
+# A video can have a transcript per language; only one is ingested, in the
+# course's language when the video has one, otherwise English (see
+# _transcript_sort_key)
 ENGLISH = "en"
+# A BCP 47 script subtag is four letters (hans in zh-hans), a region two
+# letters or three digits
+SCRIPT_SUBTAG_LENGTH = 4
 
 # edX writes any character in an asset name but a letter, digit, ., - or % as
 # _, so a run of them, or of _, compares equal to one _. A run with anything
@@ -290,19 +295,74 @@ class _Transcript(NamedTuple):
     is_legacy: bool  # a .srt.sjson named for the video id, not a <transcript> file
 
 
-def _transcript_sort_key(transcript: _Transcript) -> tuple:
+def sjson_text(content: str) -> str:
+    """
+    Return a legacy .sjson transcript's text without its timings. Raises
+    ValueError when the content isn't an sjson transcript.
+    """
+    data = json.loads(content)
+    text = data.get("text", []) if isinstance(data, dict) else None
+    if not isinstance(text, list) or not all(isinstance(t, str) for t in text):
+        msg = "Not an sjson transcript"
+        raise ValueError(msg)
+    return " ".join(text)
+
+
+def _has_text(transcript: _Transcript) -> bool:
+    """
+    Whether extraction gets text from a transcript: a file with content, and
+    for a legacy .sjson one whose text isn't blank (edX leaves {} behind)
+    """
+    if not transcript.path.stat().st_size:
+        return False
+    if not transcript.is_legacy:
+        return True
+    try:
+        return bool(sjson_text(transcript.path.read_text(errors="ignore")).strip())
+    except ValueError:
+        return False
+
+
+def _script(language: str) -> str | None:
+    """Return a normalized code's script subtag (hans in zh-hans), if it has one"""
+    subtag = language.partition("-")[2].partition("-")[0]
+    return subtag if len(subtag) == SCRIPT_SUBTAG_LENGTH and subtag.isalpha() else None
+
+
+def _in_course_language(language: str, course_language: str) -> bool:
+    """
+    Whether a transcript is in the course's language (both normalized): the
+    same base language, in any region, unless both name a script and the
+    scripts differ (zh-hant isn't in a zh-hans course's language)
+    """
+    if not course_language:
+        return False
+    if language.partition("-")[0] != course_language.partition("-")[0]:
+        return False
+    script, course_script = _script(language), _script(course_language)
+    return script is None or course_script is None or script == course_script
+
+
+def _transcript_sort_key(transcript: _Transcript, course_language: str) -> tuple:
     """
     Sort key of a video's transcripts; the lowest is the one ingested. A file
-    with content comes before an empty one, which extraction gets no text from.
-    Then English, regional or not, comes first. Then a <transcript> file comes
-    before a legacy .sjson, which edX leaves behind from before edx-val. Ties
-    go to the lower language code (en before en-gb), then filename, so every
-    load keeps the same file.
+    extraction gets text from comes before one it doesn't (see _has_text).
+    Then the course's language (see _in_course_language; course_language is ""
+    when the course doesn't say) comes first, because a translated course's
+    pages are in that language and its transcript should match them. Then
+    English, regional or not. Then the course's own code (es-419 before es-es
+    in an es-419 course). Then a <transcript> file comes before a legacy
+    .sjson, which edX leaves behind from before edx-val. A legacy file is a
+    leftover only beside a <transcript> file in its own code, so the course's
+    code outranks it. Ties go to the lower language code (en before en-gb),
+    then filename, so every load keeps the same file.
     """
-    is_english = transcript.language.partition("-")[0] == ENGLISH
+    language = transcript.language.partition("-")[0]
     return (
-        not transcript.path.stat().st_size,
-        not is_english,
+        not _has_text(transcript),
+        not _in_course_language(transcript.language, course_language),
+        language != ENGLISH,
+        transcript.language != course_language,
         transcript.is_legacy,
         transcript.language,
         transcript.path.name,
@@ -746,7 +806,12 @@ class OlxArchive:
                 reachable.add((tag, url_name))
             if tag == "video" and (transcripts := self._transcript_candidates(element)):
                 candidates.update(transcript.path for transcript in transcripts)
-                kept.add(min(transcripts, key=_transcript_sort_key).path)
+                kept.add(
+                    min(
+                        transcripts,
+                        key=lambda t: _transcript_sort_key(t, self._course_language),
+                    ).path
+                )
         return _BlockScan(
             staff_only={
                 path
@@ -798,6 +863,21 @@ class OlxArchive:
             return policy_dict if isinstance(policy_dict, dict) else None
         except (TypeError, OSError, ValueError, KeyError):
             return None
+
+    @cached_property
+    def _course_language(self) -> str:
+        """
+        The language the course is taught in (see _normalize_language), from its
+        policy.json or else its course block; "" when neither says
+        """
+        language = (self._course_policy or {}).get("language")
+        if not (isinstance(language, str) and language.strip()):
+            language = None
+            if self._course is not None:
+                url_name = self._course.get("url_name")
+                block = self._parse_block("course", url_name) if url_name else None
+                language = (self._course if block is None else block).get("language")
+        return _normalize_language(language)
 
     @cached_property
     def _unreachable_tabs(self) -> set[Path]:

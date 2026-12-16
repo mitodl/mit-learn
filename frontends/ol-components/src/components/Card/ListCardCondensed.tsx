@@ -8,18 +8,19 @@ import React, {
 } from "react"
 import styled from "@emotion/styled"
 import { RiDraggable } from "@remixicon/react"
+import type { ActionButtonProps } from "@mitodl/smoot-design"
 import { theme } from "../ThemeProvider/ThemeProvider"
 import { BaseContainer, useClickChildLink } from "./Card"
 import {
-  ListCard,
   Body as BaseBody,
   DragArea as BaseDragArea,
   Info as BaseInfo,
   Title as BaseTitle,
   Footer,
   LinkableTitle,
+  ListCardActionButton,
 } from "./ListCard"
-import type { Card as BaseCard, TitleProps } from "./ListCard"
+import type { TitleProps } from "./ListCard"
 
 const Container = styled(BaseContainer)<{ draggable?: boolean }>(
   ({ draggable }) => [
@@ -89,7 +90,6 @@ type CardProps = {
    */
   forwardClicksToLink?: boolean
   draggable?: boolean
-  onClick?: React.MouseEventHandler<HTMLElement>
   as?: React.ElementType
 } & AriaAttributes
 
@@ -107,24 +107,33 @@ type CardProps = {
  * **Links:** Card.Title will be a link if `href` is supplied; the entire card
  * will be clickable if `forwardClicksToLink` is `true`.
  *
- * **Custom Layout:** Use ListCard.Content to create a custom layout.
+ * **Custom Layout:** Use ListCardCondensed.Content to create a custom layout.
  */
-type Card = FC<CardProps> & Omit<BaseCard, "Image" | "Subtitle">
+type Card = FC<CardProps> & {
+  Content: FC<{ children: ReactNode }>
+  Info: FC<{ children: ReactNode }>
+  /**
+   * Card title with optional `href`.
+   */
+  Title: FC<TitleProps>
+  Footer: FC<{ children: ReactNode }>
+  Actions: FC<{ children: ReactNode }>
+  Action: FC<ActionButtonProps>
+}
 
 const ListCardCondensed: Card = ({
   children,
   className,
   draggable,
-  onClick,
   forwardClicksToLink = false,
   ...others
 }) => {
   let content, info, footer, actions
   let title: TitleProps = {}
 
-  const handleHrefClick = useClickChildLink(onClick)
+  const handleHrefClick = useClickChildLink()
   const handleClick =
-    forwardClicksToLink && !draggable ? handleHrefClick : onClick
+    forwardClicksToLink && !draggable ? handleHrefClick : undefined
 
   Children.forEach(children, (child) => {
     if (!isValidElement(child)) return
@@ -173,6 +182,6 @@ ListCardCondensed.Info = Info
 ListCardCondensed.Title = Title
 ListCardCondensed.Footer = Footer
 ListCardCondensed.Actions = Actions
-ListCardCondensed.Action = ListCard.Action
+ListCardCondensed.Action = ListCardActionButton
 
 export { ListCardCondensed }

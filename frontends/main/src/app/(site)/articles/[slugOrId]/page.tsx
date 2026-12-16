@@ -11,6 +11,7 @@ import {
   extractImageMetadata,
   websiteContentSeo,
 } from "@/common/website_content"
+import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 import { notFound } from "next/navigation"
 
 export const generateMetadata = async (
@@ -62,12 +63,13 @@ const Page: React.FC<AppPageProps<"/articles/[slugOrId]">> = async (props) => {
 
   const learningResourceIds = extractLearningResourceIds(content.content)
 
-  if (learningResourceIds.length > 0) {
-    const bulkQuery = learningResourceQueries.list({
-      resource_id: learningResourceIds,
-    })
-    await queryClient.prefetchQuery(bulkQuery)
-  }
+  await Promise.all([
+    learningResourceIds.length > 0 &&
+      queryClient.prefetchQuery(
+        learningResourceQueries.list({ resource_id: learningResourceIds }),
+      ),
+    prefetchDrawerResource(queryClient, props.searchParams),
+  ])
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>

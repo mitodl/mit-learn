@@ -1,6 +1,71 @@
 Release Notes
 =============
 
+Version 0.89.7
+--------------
+
+- Revert litellm to 1.100.4 to fix 500s on search cache hits (#4474)
+- Pull learning resource view counts from the warehouse (#4445)
+- chore: remove the ocw-next netlify cors origins from app_vars.sh (#4457)
+- Keep learners' program certificates when their email changes or differs in case (#4449)
+- Add featured lists: named slots that point pages at learning paths (#4455)
+- Use Wagtail SEO title and description on product pages (#4461)
+- Keep a translated course's transcript in its own language (#4453)
+- Bump ol-llm to 0.0.22 and wire the Azure decision endpoint (#4454)
+- Handle DOMPurify's null fragment and Celery 5.7's empty-group chain (#4462)
+- Carry pytest's test settings in pytest.ini instead of CI (#4459)
+- Fixes for problem figure cropping (#4433)
+- feat(security): send nosniff and Referrer-Policy on learn.mit.edu, drop X-Powered-By (#4165)
+- Fix figure crop offsets on PDFs with a cropped page box (#4448)
+- Rename Inactive to Not active (#4463)
+- hubspot page tracker (#4432)
+- Bump smoot-design to 6.44.2 so Contact Us keeps the learner's email after filing (#4447)
+- Bump smoot-design to 6.44.1 (#4444)
+- Prepare the content summarizer for gpt-6-luna (#4435)
+- Announce the learner count in the Courses menu and toggle courses with Space (#4440)
+
+Version 0.89.4
+--------------
+
+- Reduce layout shift from the resource drawer and search AI Overview (#4441)
+- Match the shorts playlist and short pages to their designs (#4422)
+- Find options by text in the ContractLearnersPage 52-course menu tests (#4439)
+- Show Not enrolled, Completed and Inactive across all courses (#4434)
+- Open external links in CMS HTML in a new tab (#4400)
+- feat: add a sitemap index of OCW course sitemaps (#4387)
+- Pull Canvas courses and content files from the warehouse (#4416)
+- Keep course assessments out of vector search and summaries (#4408)
+- Remove unused and rarely-used prefetches on Learn homepage (#4431)
+- Export Node heap, off-heap and GC metrics from the Next.js server (#4424)
+- Add a command to backfill global_id from scim_external_id (#4340)
+- chore(deps): mitol-django-scim 2026.10.30 -> 2026.11.13 (#4331)
+- Upgrade isomorphic-dompurify to stop the SSR heap leak (#4428)
+- Fix screen reader announcements in the Learners page Courses filter (#4418)
+- fix: return 400 for a bad collection_name or group_by on content file search (#4390)
+- fix: return DRF error responses from Qdrant views instead of 500s (#4378)
+- docs: RFC 0007 — security headers for learn.mit.edu and the Learn API (#4157)
+- Admin Learning Resource embedding context viewer (#4421)
+- Add Optibot configuration (#4426)
+- Hide the seat count on uncapped contracts' Seat utilization stat (#4419)
+- Integrate Rustfs for S3 like storage support (#4407)
+- fix: build the profile name from SCIM name parts when fullName is missing (#4411)
+- fix: show saved certificate and education answers on the profile page (#4412)
+- fix: render Vietnamese names in certificate PDFs (#4414)
+- Evaluate PostHog feature flags on the Next.js server (#4350)
+
+Version 0.89.3
+--------------
+
+- Treat an XML entity declaration as malformed in OlxArchive (#4156)
+- Stop writing profile fields to the learner's shared memory (#4409)
+- resource id filter (#4403)
+- remove extra transcripts from content files (#4382)
+- add profile claim tables (#4335)
+- Add a Not enrolled tile to the B2B dashboard's Learner progress section (#4404)
+- Bump smoot-design to 6.44.0 for the Contact Us Help label and admin-edited text (#4415)
+- Add a --load mode to backpopulate_ovs_data for local dev (#4397)
+- Show only a message when no learners match on the B2B Learners page (#4405)
+
 Version 0.89.2
 --------------
 

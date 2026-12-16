@@ -11,6 +11,7 @@ import { getMetadataAsync, safeGenerateMetadata } from "@/common/metadata"
 import { getQueryClient } from "@/app/getQueryClient"
 import EducatorPage from "@/app-pages/EducatorPage/EducatorPage"
 import EducatorFlagGate from "./EducatorFlagGate"
+import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 import {
   SELECTED_COURSES_PARAMS,
   TEACHING_PODCAST_EPISODES_PARAMS,
@@ -35,10 +36,11 @@ export async function generateMetadata({
   })
 }
 
-const Page: React.FC<AppPageProps<"/educator">> = async () => {
+const Page: React.FC<AppPageProps<"/educator">> = async ({ searchParams }) => {
   const queryClient = getQueryClient()
 
   await Promise.all([
+    prefetchDrawerResource(queryClient, searchParams),
     queryClient.prefetchQuery(courseQueries.list(SELECTED_COURSES_PARAMS)),
     queryClient.prefetchQuery(videoQueries.list(TEACHING_VIDEOS_PARAMS)),
     queryClient.prefetchQuery(
