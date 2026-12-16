@@ -18,6 +18,7 @@ import type {
 import {
   setMockResponse,
   makeRequest,
+  requestsTo,
   urls as learnUrls,
   factories as learnFactories,
 } from "api/test-utils"
@@ -702,14 +703,9 @@ describe("CoursePage", () => {
             mitxonlineLegacyUrl("/switch-session/?next=/cart/&basket_id=1"),
           )
         })
-        const basketCreates = jest
-          .mocked(makeRequest)
-          .mock.calls.filter(
-            ([req]) =>
-              req.method === "post" &&
-              req.url === mitxUrls.baskets.createFromProduct(product.id),
-          )
-        expect(basketCreates).toHaveLength(1)
+        expect(
+          requestsTo("post", mitxUrls.baskets.createFromProduct(product.id)),
+        ).toHaveLength(1)
         replaceState.mockRestore()
       })
 
