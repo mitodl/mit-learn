@@ -12,7 +12,8 @@
 import React, { useEffect } from "react"
 import * as Sentry from "@sentry/nextjs"
 import FallbackErrorPage from "@/app-pages/ErrorPage/FallbackErrorPage"
-import { ForbiddenError, isForbiddenResponse } from "@/common/errors"
+import { ForbiddenError } from "@/common/errors"
+import { isForbiddenResponse } from "api/errors"
 import ForbiddenPage from "@/app-pages/ErrorPage/ForbiddenPage"
 
 const Error = ({ error }: { error: Error }) => {

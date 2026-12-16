@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { redirectAuthToCurrent } from "./client-utils"
+import type { LoginUrlOpts } from "./urls"
 
 const REDIRECTS_KEY = "auth-redirects"
 /**
@@ -21,7 +22,7 @@ const getRecentRedirects = (): number[] => {
   return times.filter((time) => Date.now() - time < LOOP_WINDOW_MS)
 }
 
-type RedirectToAuthOpts = {
+type RedirectToAuthOpts = Pick<LoginUrlOpts, "skipOnboarding"> & {
   /** Whether the user is signed in, or undefined while that isn't known. */
   isAuthenticated: boolean | undefined
 }
@@ -33,7 +34,10 @@ type RedirectToAuthOpts = {
  * e.g. because the gateway has a session for a user the backend refuses.
  * Redirecting again would loop, so the caller should show an error.
  */
-const useRedirectToAuth = ({ isAuthenticated }: RedirectToAuthOpts) => {
+const useRedirectToAuth = ({
+  isAuthenticated,
+  skipOnboarding,
+}: RedirectToAuthOpts) => {
   const [loginFailed, setLoginFailed] = useState(false)
 
   useEffect(() => {
@@ -53,10 +57,11 @@ const useRedirectToAuth = ({ isAuthenticated }: RedirectToAuthOpts) => {
       REDIRECTS_KEY,
       JSON.stringify([...redirects, Date.now()]),
     )
-    redirectAuthToCurrent()
-  }, [isAuthenticated])
+    redirectAuthToCurrent({ skipOnboarding })
+  }, [isAuthenticated, skipOnboarding])
 
-  return loginFailed
+  // They may have logged in from another tab since.
+  return loginFailed && !isAuthenticated
 }
 
 export { useRedirectToAuth, LOOP_WINDOW_MS, MAX_REDIRECTS }

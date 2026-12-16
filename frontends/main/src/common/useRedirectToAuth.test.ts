@@ -54,6 +54,17 @@ describe("useRedirectToAuth", () => {
     expect(mockedRedirect).toHaveBeenCalledTimes(MAX_REDIRECTS + 1)
   })
 
+  test("stops reporting a failed login once the user is signed in", () => {
+    redirectUntilLimit()
+    const { result, rerender } = renderHook(useRedirectToAuth, {
+      initialProps: { isAuthenticated: false },
+    })
+    expect(result.current).toBe(true)
+
+    rerender({ isAuthenticated: true })
+    expect(result.current).toBe(false)
+  })
+
   test("redirects again after a login that worked", () => {
     redirectUntilLimit()
     loadPage(true)

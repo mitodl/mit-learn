@@ -12,6 +12,8 @@ import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
 import { userQueries } from "api/hooks/user"
 import { useQuery } from "@tanstack/react-query"
 import { useRouter } from "next-nprogress-bar"
+import { useRedirectToAuth } from "@/common/useRedirectToAuth"
+import LoginFailedPage from "@/app-pages/ErrorPage/LoginFailedPage"
 
 type EnrollmentCodePage = {
   code: string
@@ -73,22 +75,11 @@ const EnrollmentCodePage: React.FC<EnrollmentCodePage> = ({ code }) => {
     }
   }, [user?.is_authenticated, enrollment, router])
 
-  React.useEffect(() => {
-    if (userLoading) {
-      return
-    }
-    if (!user?.is_authenticated) {
-      router.push(
-        urls.auth({
-          next: {
-            pathname: urls.b2bAttachView(code),
-            searchParams: null,
-          },
-          skipOnboarding: true,
-        }),
-      )
-    }
-  }, [userLoading, user, code, router])
+  const loginFailed = useRedirectToAuth({
+    isAuthenticated: userLoading ? undefined : !!user?.is_authenticated,
+    skipOnboarding: true,
+  })
+  if (loginFailed) return <LoginFailedPage />
 
   return (
     <Container>

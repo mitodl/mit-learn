@@ -32,11 +32,8 @@ import {
   InfoTrigger,
 } from "@/components/B2BTable/B2BTable"
 import { matchOrganizationBySlug } from "@/common/utils"
-import {
-  ForbiddenError,
-  isAnalyticsNotLoaded,
-  isForbiddenResponse,
-} from "@/common/errors"
+import { ForbiddenError, isAnalyticsNotLoaded } from "@/common/errors"
+import { isForbiddenResponse } from "api/errors"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlagsSettled } from "@/common/useFeatureFlagsSettled"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
