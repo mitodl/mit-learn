@@ -1,0 +1,62 @@
+import { useEffect, useState } from "react"
+import { redirectAuthToCurrent } from "./client-utils"
+
+const REDIRECTS_KEY = "auth-redirects"
+/**
+ * A login the gateway answers from its existing session returns in a second or
+ * two. Someone typing a password takes longer than this, or comes back signed in.
+ */
+const LOOP_WINDOW_MS = 30 * 1000
+/**
+ * More than one, because `ReloadOnUserChange` can reload the page before a
+ * redirect leaves it, and that redirect is still counted.
+ */
+const MAX_REDIRECTS = 2
+
+/** Times of the redirects still inside the loop window. */
+const getRecentRedirects = (): number[] => {
+  const times: number[] = JSON.parse(
+    sessionStorage.getItem(REDIRECTS_KEY) ?? "[]",
+  )
+  return times.filter((time) => Date.now() - time < LOOP_WINDOW_MS)
+}
+
+type RedirectToAuthOpts = {
+  /** Whether the user is signed in, or undefined while that isn't known. */
+  isAuthenticated: boolean | undefined
+}
+
+/**
+ * Send an anonymous user to log in and come back to the current page.
+ *
+ * Returns true if they keep coming back from doing that and are still anonymous,
+ * e.g. because the gateway has a session for a user the backend refuses.
+ * Redirecting again would loop, so the caller should show an error.
+ */
+const useRedirectToAuth = ({ isAuthenticated }: RedirectToAuthOpts) => {
+  const [loginFailed, setLoginFailed] = useState(false)
+
+  useEffect(() => {
+    if (isAuthenticated === undefined) return
+    if (isAuthenticated) {
+      sessionStorage.removeItem(REDIRECTS_KEY)
+      return
+    }
+    const redirects = getRecentRedirects()
+    if (redirects.length >= MAX_REDIRECTS) {
+      // Cleared so that reloading the page tries again.
+      sessionStorage.removeItem(REDIRECTS_KEY)
+      setLoginFailed(true)
+      return
+    }
+    sessionStorage.setItem(
+      REDIRECTS_KEY,
+      JSON.stringify([...redirects, Date.now()]),
+    )
+    redirectAuthToCurrent()
+  }, [isAuthenticated])
+
+  return loginFailed
+}
+
+export { useRedirectToAuth, LOOP_WINDOW_MS, MAX_REDIRECTS }

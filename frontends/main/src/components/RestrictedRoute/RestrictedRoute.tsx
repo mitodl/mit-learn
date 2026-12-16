@@ -1,9 +1,10 @@
 "use client"
 
-import React, { useEffect } from "react"
+import React from "react"
 import { ForbiddenError } from "@/common/errors"
 import { Permission, userQueries } from "api/hooks/user"
-import { redirectAuthToCurrent } from "@/common/client-utils"
+import { useRedirectToAuth } from "@/common/useRedirectToAuth"
+import LoginFailedPage from "@/app-pages/ErrorPage/LoginFailedPage"
 import { useQuery } from "@tanstack/react-query"
 
 type RestrictedRouteProps = {
@@ -45,21 +46,17 @@ const RestrictedRoute: React.FC<RestrictedRouteProps> = ({
     ...userQueries.me(),
     staleTime: 0, // Force refetch on mount
   })
-  const shouldRedirect = !isLoading && !user?.is_authenticated
-  useEffect(() => {
-    /**
-     * Note: If user data exists in query cache, user might see content
-     * while refetching fresh user data to verify auth.
-     * This is optimistic: since the cached data will almost always be valid
-     * and any "secret" data is gated via API auth checks anyway.
-     */
-    if (shouldRedirect) {
-      redirectAuthToCurrent()
-    }
-  }, [shouldRedirect])
-  if (isLoading) return null
-  if (shouldRedirect) return null
-  if (!isLoading && !user?.[requires]) {
+  /**
+   * Note: If user data exists in query cache, user might see content
+   * while refetching fresh user data to verify auth.
+   * This is optimistic: since the cached data will almost always be valid
+   * and any "secret" data is gated via API auth checks anyway.
+   */
+  const isAuthenticated = isLoading ? undefined : !!user?.is_authenticated
+  const loginFailed = useRedirectToAuth({ isAuthenticated })
+  if (loginFailed) return <LoginFailedPage />
+  if (!isAuthenticated) return null
+  if (!user?.[requires]) {
     // This error should be caught by an [`errorElement`](https://reactrouter.com/en/main/route/error-element).
     throw new ForbiddenError("Not allowed.")
   }
