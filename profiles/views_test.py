@@ -183,6 +183,7 @@ def test_profile_by_username_404s(client, user, requester, exists):
     url = f"/api/v0/profiles/{user.username if exists else 'nosuchuser'}/"
     assert client.get(url).status_code == 404
     assert client.patch(url).status_code == 404
+    assert client.put(url).status_code == 404
 
 
 def test_get_profile_automatically_creates_profile(user, user_client):
