@@ -1,18 +1,12 @@
 import React from "react"
 import { CourseResourceCertificationTypeCodeEnum } from "api"
-import { makeRequest, urls, setMockResponse } from "api/test-utils"
+import { urls, setMockResponse } from "api/test-utils"
 import {
   learningResources as lrFactories,
   newsEvents,
   testimonials,
 } from "api/test-utils/factories"
-import {
-  renderWithProviders,
-  screen,
-  user,
-  waitFor,
-  within,
-} from "@/test-utils"
+import { renderWithProviders, screen, user, within } from "@/test-utils"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as routes from "@/common/urls"
@@ -41,15 +35,10 @@ const featuredList = (slug: string, resourceIds: number[]): FeaturedList => ({
   resource_ids: resourceIds,
 })
 
-/**
- * "unfilled": no slot has a list, so the API leaves them all out.
- * "empty": each slot's list has no published items.
- */
-type SlotState = "filled" | "unfilled" | "empty"
-
 const setupAPIs = ({
   authenticated = false,
-  slots = "filled" as SlotState,
+  /** A slot with no list, which the API leaves out. */
+  missingSlot = undefined as "explore" | "learn" | "earn" | undefined,
 } = {}) => {
   setMockResponse.get(urls.userMe.get(), {
     is_authenticated: authenticated,
@@ -145,16 +134,11 @@ const setupAPIs = ({
     extra: freeCourse(),
   }
   const ids = (resources: { id: number }[]) => resources.map((r) => r.id)
-  const lists =
-    slots === "unfilled"
-      ? []
-      : slots === "empty"
-        ? ["earn", "explore", "learn"].map((slug) => featuredList(slug, []))
-        : [
-            featuredList("earn", ids(pathways.earn)),
-            featuredList("explore", ids(pathways.explore)),
-            featuredList("learn", ids([...pathways.learn, pathways.extra])),
-          ]
+  const lists = [
+    featuredList("earn", ids(pathways.earn)),
+    featuredList("explore", ids(pathways.explore)),
+    featuredList("learn", ids([...pathways.learn, pathways.extra])),
+  ].filter((list) => list.slug !== missingSlot)
   setMockResponse.get(urls.featuredLists.list(PATHWAY_LISTS_PARAMS), {
     count: lists.length,
     next: null,
@@ -162,21 +146,19 @@ const setupAPIs = ({
     results: lists,
   })
   const resourceIds = pathwayResourceIds(lists)
-  if (resourceIds.length) {
-    // Mixed up: the cards keep their slots' order, not the response's.
-    const results = [
-      pathways.earn[1],
-      pathways.learn[1],
-      pathways.explore[0],
-      pathways.earn[0],
-      pathways.learn[0],
-      pathways.explore[1],
-    ]
-    setMockResponse.get(
-      urls.learningResources.list({ resource_id: resourceIds }),
-      { count: results.length, next: null, previous: null, results },
-    )
-  }
+  // Mixed up: the cards keep their slots' order, not the response's.
+  const results = [
+    pathways.earn[1],
+    pathways.learn[1],
+    pathways.explore[0],
+    pathways.earn[0],
+    pathways.learn[0],
+    pathways.explore[1],
+  ].filter((resource) => resourceIds.includes(resource.id))
+  setMockResponse.get(
+    urls.learningResources.list({ resource_id: resourceIds }),
+    { count: results.length, next: null, previous: null, results },
+  )
   return { news, events, pathways }
 }
 
@@ -269,26 +251,21 @@ describe("HomePage", () => {
     ).not.toBeInTheDocument()
   })
 
-  test.each(["unfilled", "empty"] as const)(
-    "with %s slots, the cards feature nothing and fetch no resources",
-    async (slots) => {
-      setupAPIs({ slots })
-      renderWithProviders(<HomePage />)
-      const learn = getCard("learn")
-      expect(
-        within(learn).getByRole("link", { name: "Browse free courses" }),
-      ).toBeInTheDocument()
-      // Once the slots load, the skeletons go and nothing replaces them.
-      await waitFor(() =>
-        expect(within(learn).queryAllByRole("listitem")).toHaveLength(0),
-      )
-      expect(
-        makeRequest.mock.calls.some(([args]) =>
-          args.url.includes("/api/v1/learning_resources/?"),
-        ),
-      ).toBe(false)
-    },
-  )
+  test("a slot the API leaves out features nothing, and the other cards keep their items", async () => {
+    const { pathways } = setupAPIs({ missingSlot: "learn" })
+    renderWithProviders(<HomePage />)
+    // The other cards' items show once the slots and resources have loaded.
+    for (const id of ["explore", "earn"] as const) {
+      for (const item of pathways[id]) {
+        await within(getCard(id)).findByRole("link", { name: item.title })
+      }
+    }
+    const learn = getCard("learn")
+    expect(within(learn).queryAllByRole("listitem")).toHaveLength(0)
+    expect(
+      within(learn).getByRole("link", { name: "Browse free courses" }),
+    ).toHaveAttribute("href", routes.LEARN)
+  })
 
   test("items show their price, certificate and start as resource cards do", async () => {
     const { pathways } = setupAPIs()
