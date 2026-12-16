@@ -1483,18 +1483,77 @@ def test_resource_drawer_path(title, expected):
             },
             "/courses/p/program-v1:UAI+B2C.2",
         ),
-        # Drawer fallbacks ----------------------------------------------------
-        # A course on any other platform has no page of its own
+        # OCW course pages, keyed on the course name in the stored url
         (
             {
                 "resource_type": "course",
                 "resource_id": 3308,
                 "title": "Infrastructure and Energy",
-                "readable_id": "11.165",
+                "readable_id": "11.165+fall_2011",
+                "platform_code": "ocw",
+                "url": "https://ocw.mit.edu/courses/11-165-urban-energy-systems-and-policy-fall-2011/",
+            },
+            "/courses/o/11-165-urban-energy-systems-and-policy-fall-2011/",
+        ),
+        # The learn form of the url, as stored once OCW courses move to learn
+        (
+            {
+                "resource_type": "course",
+                "resource_id": 3308,
+                "title": "Infrastructure and Energy",
+                "readable_id": "11.165+fall_2011",
+                "platform_code": "ocw",
+                "url": "https://learn.mit.edu/courses/o/11-165-urban-energy-systems-and-policy-fall-2011/",
+            },
+            "/courses/o/11-165-urban-energy-systems-and-policy-fall-2011/",
+        ),
+        # Only the path is read: RC stores some courses on live-qa.ocw.mit.edu
+        (
+            {
+                "resource_type": "course",
+                "resource_id": 3309,
+                "title": "Game Theory",
+                "readable_id": "14.126+spring_2024",
+                "platform_code": "ocw",
+                "url": "https://live-qa.ocw.mit.edu/courses/14.126-game-theory-spring-2024",
+            },
+            "/courses/o/14.126-game-theory-spring-2024/",
+        ),
+        # Drawer fallbacks ----------------------------------------------------
+        # An OCW course whose url names no course has no page to address it by
+        (
+            {
+                "resource_type": "course",
+                "resource_id": 3308,
+                "title": "Infrastructure and Energy",
+                "readable_id": "11.165+fall_2011",
+                "platform_code": "ocw",
+                "url": "https://ocw.mit.edu/search/",
+            },
+            "/search?resource=3308&resource_title=infrastructure-and-energy",
+        ),
+        (
+            {
+                "resource_type": "course",
+                "resource_id": 3308,
+                "title": "Infrastructure and Energy",
+                "readable_id": "11.165+fall_2011",
                 "platform_code": "ocw",
             },
             "/search?resource=3308&resource_title=infrastructure-and-energy",
         ),
+        # Only OCW courses have a course site: other OCW resources keep the drawer
+        (
+            {
+                "resource_type": "document",
+                "resource_id": 106946,
+                "title": "Principles of Microeconomics",
+                "platform_code": "ocw",
+                "url": "https://ocw.mit.edu/courses/14-01-principles-of-microeconomics-fall-2023/",
+            },
+            "/search?resource=106946&resource_title=principles-of-microeconomics",
+        ),
+        # A course on any other platform has no page of its own
         (
             {
                 "resource_type": "course",

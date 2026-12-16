@@ -7,7 +7,7 @@ from collections import defaultdict
 from functools import cache
 from shutil import which
 from typing import TYPE_CHECKING
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 import html2text
 import rapidjson
@@ -1112,7 +1112,74 @@ def resource_drawer_path(resource_id: int, title: str) -> str:
     return f"/search?{urlencode(params)}"
 
 
-def _dedicated_page_path(  # noqa: PLR0911, PLR0913
+# An OCW course's url is its OCW page, https://ocw.mit.edu/courses/<name>/, or
+# its Learn page, /courses/o/<name>/. Only the path is read, as the OCW course
+# sitemap index does.
+OCW_COURSE_PATH = re.compile(r"^/courses/(?:o/)?([^/]+)/?$")
+
+
+def ocw_course_page_path(url: str | None) -> str | None:
+    """
+    Path of an OCW course's site on Learn, read from the course's url.
+
+    Args:
+        url (str or None): the course's stored url
+
+    Returns:
+        str or None: /courses/o/<name>/, or None when the url names no course
+    """
+    match = OCW_COURSE_PATH.match(urlparse(url or "").path)
+    return f"/courses/o/{match.group(1)}/" if match else None
+
+
+def _product_page_path(
+    *,
+    resource_type: str,
+    readable_id: str | None,
+    resource_category: str | None,
+    platform_code: str | None,
+    url: str | None,
+) -> str | None:
+    """
+    Path of a course's or program's own page on Learn, or None if it has none.
+
+    Args:
+        resource_type (str): LearningResourceType name
+        readable_id (str or None): the resource's readable id
+        resource_category (str or None): distinguishes the two program shapes
+        platform_code (str or None): LearningResourcePlatform code
+        url (str or None): the resource's stored url, which names an OCW course
+
+    Returns:
+        str or None: the path, or None when the resource has no page of its own
+    """
+    # MITx Online course and program pages exist only where MITx Online has
+    # published a product page. `published` already implies that: the ETL
+    # leaves a course or program unpublished when its `page_url` is absent, so
+    # anything the API serves has one.
+    if platform_code == PlatformType.mitxonline.name and readable_id:
+        encoded_id = encode_path_segment(readable_id)
+        if resource_type == LearningResourceType.course.name:
+            return f"/courses/{encoded_id}"
+        if resource_type == LearningResourceType.program.name:
+            # A program presented as a course upstream (display_mode="course",
+            # stored as resource_category) lives under /courses/p/.
+            if resource_category == LearningResourceType.course.value:
+                return f"/courses/p/{encoded_id}"
+            return f"/programs/{encoded_id}"
+
+    # An OCW course's page is its course site, which Learn serves under
+    # /courses/o/.
+    if (
+        platform_code == PlatformType.ocw.name
+        and resource_type == LearningResourceType.course.name
+    ):
+        return ocw_course_page_path(url)
+
+    return None
+
+
+def _dedicated_page_path(  # noqa: PLR0913
     *,
     resource_type: str,
     resource_id: int,
@@ -1121,6 +1188,7 @@ def _dedicated_page_path(  # noqa: PLR0911, PLR0913
     resource_category: str | None,
     platform_code: str | None,
     parent_id: int | None,
+    url: str | None,
 ) -> str | None:
     """
     Path of a resource's own page on Learn, or None if it has no such page.
@@ -1133,6 +1201,7 @@ def _dedicated_page_path(  # noqa: PLR0911, PLR0913
         resource_category (str or None): distinguishes the two program shapes
         platform_code (str or None): LearningResourcePlatform code
         parent_id (int or None): canonical parent, for videos and episodes
+        url (str or None): the resource's stored url, which names an OCW course
 
     Returns:
         str or None: the path, or None when the resource has no dedicated page
@@ -1158,22 +1227,13 @@ def _dedicated_page_path(  # noqa: PLR0911, PLR0913
             return None
         return f"/podcast/{parent_id}/podcast_episode/{resource_id}/{slug}"
 
-    # Course and program pages exist only for MITx Online, and only where
-    # MITx Online has published a product page. `published` already implies
-    # that: the ETL leaves a course or program unpublished when its `page_url`
-    # is absent, so anything the API serves has one.
-    if platform_code == PlatformType.mitxonline.name and readable_id:
-        encoded_id = encode_path_segment(readable_id)
-        if resource_type == LearningResourceType.course.name:
-            return f"/courses/{encoded_id}"
-        if resource_type == LearningResourceType.program.name:
-            # A program presented as a course upstream (display_mode="course",
-            # stored as resource_category) lives under /courses/p/.
-            if resource_category == LearningResourceType.course.value:
-                return f"/courses/p/{encoded_id}"
-            return f"/programs/{encoded_id}"
-
-    return None
+    return _product_page_path(
+        resource_type=resource_type,
+        readable_id=readable_id,
+        resource_category=resource_category,
+        platform_code=platform_code,
+        url=url,
+    )
 
 
 def learn_url(  # noqa: PLR0913
@@ -1185,6 +1245,7 @@ def learn_url(  # noqa: PLR0913
     resource_category: str | None = None,
     platform_code: str | None = None,
     parent_id: int | None = None,
+    url: str | None = None,
 ) -> str:
     """
     Absolute URL of a resource's location within Learn.
@@ -1201,6 +1262,7 @@ def learn_url(  # noqa: PLR0913
         resource_category (str or None): distinguishes the two program shapes
         platform_code (str or None): LearningResourcePlatform code
         parent_id (int or None): canonical parent, for videos and episodes
+        url (str or None): the resource's stored url, which names an OCW course
 
     Returns:
         str: the absolute URL
@@ -1213,6 +1275,7 @@ def learn_url(  # noqa: PLR0913
         resource_category=resource_category,
         platform_code=platform_code,
         parent_id=parent_id,
+        url=url,
     ) or resource_drawer_path(resource_id, title)
     return frontend_absolute_url(path)
 
@@ -1243,4 +1306,5 @@ def learn_url_for_resource(resource: LearningResource, parent_ids: list[int]) ->
         # `code` is the platform's primary key, so this needs no join.
         platform_code=resource.platform_id,
         parent_id=parent_ids[0] if parent_ids else None,
+        url=resource.url,
     )

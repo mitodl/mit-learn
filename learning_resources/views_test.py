@@ -1870,9 +1870,24 @@ def test_summary_learn_url_matches_detail_endpoint_for_episode(client):
     assert _summary_by_id(client)[episode.id]["learn_url"] == expected
 
 
+def test_summary_learn_url_matches_detail_endpoint_for_ocw_course(client):
+    """An OCW course is addressed by its course site under /courses/o/."""
+    course = CourseFactory.create(platform=PlatformType.ocw.name).learning_resource
+    course.url = "https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/"
+    course.save(update_fields=["url"])
+
+    detail = client.get(
+        reverse("lr:v1:learning_resources_api-detail", args=[course.id])
+    ).data
+
+    expected = frontend_absolute_url("/courses/o/18-06-linear-algebra-spring-2010/")
+    assert detail["learn_url"] == expected
+    assert _summary_by_id(client)[course.id]["learn_url"] == expected
+
+
 def test_summary_learn_url_falls_back_to_the_drawer(client):
     """A resource with no page of its own is addressed by its drawer."""
-    course = CourseFactory.create(platform=PlatformType.ocw.name).learning_resource
+    course = CourseFactory.create(platform=PlatformType.xpro.name).learning_resource
 
     detail = client.get(
         reverse("lr:v1:learning_resources_api-detail", args=[course.id])
