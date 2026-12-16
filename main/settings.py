@@ -1069,6 +1069,21 @@ AZURE_OPENAI_API_VERSION = get_string(name="AZURE_OPENAI_API_VERSION", default="
 OL_LLM_AZURE_DECISION_ENDPOINT = get_string(
     name="OL_LLM_AZURE_DECISION_ENDPOINT", default=""
 )
+# A server speaking the System One decision API, for ol-llm's system-one: models:
+# Ollama or llama-server for local development (e.g.
+# http://host.docker.internal:11434 from the web container), or a hosted provider.
+# ol-llm appends /v1/systemone. The API key is sent as a bearer token, if set;
+# Ollama needs none. Neither applies to azure-decision: models, which use the
+# Entra token above rather than a key.
+OL_LLM_SYSTEMONE_BASE_URL = get_string(name="OL_LLM_SYSTEMONE_BASE_URL", default="")
+OL_LLM_SYSTEMONE_API_KEY = get_string(name="OL_LLM_SYSTEMONE_API_KEY", default="")
+# The decision model ol-llm builds for mit-learn's decision use cases, as
+# provider:model. The provider picks the server: azure-decision: for the Azure
+# Foundry account above, system-one: for OL_LLM_SYSTEMONE_BASE_URL (e.g. a local
+# Ollama model).
+OL_LLM_DECISION_MODEL = get_string(
+    name="OL_LLM_DECISION_MODEL", default="azure-decision:Decision-1.1"
+)
 
 # Hedged embedding requests: if the first request for a search query has not
 # come back within EMBEDDING_HEDGE_DELAY_SECONDS, send backup requests and use

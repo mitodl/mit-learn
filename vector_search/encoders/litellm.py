@@ -20,7 +20,7 @@ from main.azure_openai import (
     is_azure_model,
     strip_azure_prefix,
 )
-from main.llm import configure_ol_llm
+from main.llm import APP_NAME, configure_ol_llm
 from vector_search.encoders.base import BaseEncoder
 
 log = logging.getLogger()
@@ -45,7 +45,6 @@ litellm.cache = Cache(
 
 configure_ol_llm()
 
-APP_NAME = "mit-learn"
 NO_ATTRIBUTION = ol_llm.Attribution()
 
 
