@@ -127,9 +127,9 @@ _ME_ONLY = extend_schema(
 )
 
 
-# Any value but "me" 404s at routing, whether or not that user exists:
-# usernames are emails, and serving other users' profiles exposed them and told
-# an anonymous caller which accounts exist.
+# Any value but "me" 404s at routing, whether or not that user exists.
+# Serving profiles by username told anonymous callers which accounts exist
+# (mitodl/hq#14350).
 @extend_schema_view(retrieve=_ME_ONLY, update=_ME_ONLY, partial_update=_ME_ONLY)
 class ProfileViewSet(
     mixins.RetrieveModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet
