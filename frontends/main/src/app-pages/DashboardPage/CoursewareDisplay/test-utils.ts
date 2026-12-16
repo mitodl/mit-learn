@@ -81,12 +81,8 @@ const setupOrderHistory = ({
   if (runId !== undefined) {
     lines.push(
       factories.orders.line({
-        product: factories.orders.product({
-          purchasable_object: {
-            id: runId,
-            title: "Some Run",
-            course: { id: faker.number.int(), title: "Some Course" },
-          },
+        product: factories.orders.lineProduct({
+          purchasable_object: factories.orders.lineCourseRun({ id: runId }),
         }),
       }),
     )
@@ -94,12 +90,8 @@ const setupOrderHistory = ({
   if (programId !== undefined) {
     lines.push(
       factories.orders.line({
-        product: factories.orders.product({
-          purchasable_object: {
-            id: programId,
-            title: "Some Program",
-            readable_id: "program-v1:MITxT+SysEng",
-          },
+        product: factories.orders.lineProduct({
+          purchasable_object: factories.orders.lineProgram({ id: programId }),
         }),
       }),
     )
