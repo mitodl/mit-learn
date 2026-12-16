@@ -13,6 +13,7 @@ from django.db import transaction
 from django.db.models import F, Max, Prefetch, Q
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 from isodate import parse_duration
+from mitol.common.serializers import BaseSerializer
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -1099,13 +1100,20 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
 
     @extend_schema_field({"type": "array", "items": {"type": "string"}})
     def get_languages(self, serialized_resource):
-        """Get the languages for a course"""
-        languages = []
-        for run in serialized_resource.get("runs", []):
-            if run.get("languages"):
-                languages.extend(run["languages"])
+        """
+        Get the languages for a course. A run's languages are left blank when
+        it is in English, so once any run has languages, a blank run counts
+        as English. Only MITx Online sets run languages, so a resource from
+        any other source has none and lists none.
+        """
+        runs = serialized_resource.get("runs", [])
+        languages = {
+            language for run in runs for language in run.get("languages") or []
+        }
+        if languages and any(not run.get("languages") for run in runs):
+            languages.add("en")
         # sorted for the same reason as get_instructors
-        return sorted(set(languages)) if len(languages) > 0 else None
+        return sorted(languages) or None
 
     @extend_schema_field({"type": "string"})
     def get_offered_by(self, serialized_resource):
@@ -1238,12 +1246,19 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         """Get the topics for a course"""
         return [topic["name"] for topic in serialized_resource.get("topics", [])]
 
-    def render_document(self):
-        """Render the course information object"""
+    def render_document(self, exclude_fields=()):
+        """
+        Render the course information object
+
+        Args:
+            exclude_fields (iterable of str): field names to leave out
+        """
         data = self.data
         display_sections = dict(self.fields)
         rendered_data = {}
         for section, field in display_sections.items():
+            if section in exclude_fields:
+                continue
             display_text = data.get(section)
             if display_text is not None:
                 rendered_data[field.help_text] = display_text
@@ -1254,11 +1269,16 @@ class LearningResourceMetadataDisplaySerializer(serializers.Serializer):
         resource_type = self.instance.get("resource_type", "course")
         return f"# Information about this {resource_type}:"
 
-    def render_markdown(self):
-        """Render the whole resource metadata document as markdown"""
-        return (
-            f"{self._document_heading()}\n\n{json_to_markdown(self.render_document())}"
-        )
+    def render_markdown(self, document=None):
+        """
+        Render the whole resource metadata document as markdown
+
+        Args:
+            document (dict): a pre-rendered document, used instead of render_document()
+        """
+        if document is None:
+            document = self.render_document()
+        return f"{self._document_heading()}\n\n{json_to_markdown(document)}"
 
     def render_chunks(self):
         """Convert resource info to markdown chunks"""
@@ -2249,3 +2269,36 @@ class CredentialMetadataSerializer(serializers.Serializer):
             " Absent when every configured field was generated."
         ),
     )
+
+
+class FeaturedListSerializer(BaseSerializer):
+    """
+    A featured list: the resource list behind it, and the ids of the list's
+    published resources, in the list's order.
+    """
+
+    # Expects only slots with a learning path, and the path's published items
+    # prefetched into `featured_items` (see FeaturedListViewSet). The path
+    # itself may be unpublished: staff keep these paths out of the learning
+    # paths API that way.
+    required_prefetches: list[str] = ["learning_path"]
+    resource_list_id = serializers.SerializerMethodField()
+    title = serializers.SerializerMethodField()
+    description = serializers.SerializerMethodField()
+    resource_ids = serializers.SerializerMethodField()
+
+    def get_resource_list_id(self, instance) -> int:
+        return instance.learning_path_id
+
+    def get_title(self, instance) -> str:
+        return instance.learning_path.title
+
+    def get_description(self, instance) -> str:
+        return instance.learning_path.description or ""
+
+    def get_resource_ids(self, instance) -> list[int]:
+        return [item.child_id for item in instance.learning_path.featured_items]
+
+    class Meta:
+        model = models.FeaturedList
+        fields = ["slug", "resource_list_id", "title", "description", "resource_ids"]

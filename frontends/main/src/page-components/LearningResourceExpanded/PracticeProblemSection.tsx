@@ -11,7 +11,7 @@ import {
 } from "@remixicon/react"
 import type { DocumentResource } from "api"
 import type { User } from "api/hooks/user"
-import type { LearningResourceCardProps as CardProps } from "ol-components"
+import type { LearningResourceListCardCondensedProps as CardProps } from "ol-components"
 import { resourceDrawerSearch } from "@/common/urls"
 import ProblemMarkdown from "./ProblemMarkdown"
 import { resourceDrawerPushUrl } from "../LearningResourceDrawer/resourceDrawerPushUrl"

@@ -308,6 +308,40 @@ describe("Learning Resource Expanded", () => {
     })
   })
 
+  test("Renders a run without languages as English next to a run with them", () => {
+    const resource = factories.learningResources.resource({
+      resource_type: ResourceTypeEnum.Course,
+      runs: [
+        factories.learningResources.run({ languages: ["el"] }),
+        factories.learningResources.run({ languages: null }),
+      ],
+    })
+
+    setup({ resource })
+
+    const section = screen.getByTestId("drawer-info-items")
+
+    within(section).getByText((_content, node) => {
+      return node?.textContent === ["English", "Greek"].join(SEPARATOR) || false
+    })
+  })
+
+  test("Does not render languages when no run has any", () => {
+    const resource = factories.learningResources.resource({
+      resource_type: ResourceTypeEnum.Course,
+      runs: [
+        factories.learningResources.run({ languages: null }),
+        factories.learningResources.run({ languages: [] }),
+      ],
+    })
+
+    setup({ resource })
+
+    const section = screen.getByTestId("drawer-info-items")
+
+    expect(within(section).queryByText("Languages:")).not.toBeInTheDocument()
+  })
+
   test("Renders info section video duration correctly", () => {
     const resource = factories.learningResources.resource({
       resource_type: ResourceTypeEnum.Video,

@@ -242,7 +242,10 @@ const CTAButton = styled(ButtonLink)(({ theme }) => ({
   },
 }))
 
-const UAIAnnouncementCard: React.FC = () => {
+/** `className` lets a page set the card's margins. */
+const UAIAnnouncementCard: React.FC<{ className?: string }> = ({
+  className,
+}) => {
   const showUAICard = useFeatureFlag(FeatureFlags.UniversalAI)
 
   const ctaHref = programPageView({
@@ -262,7 +265,7 @@ const UAIAnnouncementCard: React.FC = () => {
   }
 
   return (
-    <Card>
+    <Card className={className}>
       <CardHeader>
         <HeaderEyebrow>New on MIT Learn</HeaderEyebrow>
         <HeaderMeta>

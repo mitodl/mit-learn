@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.django_db]
         (None, None, False, False),
         (None, True, True, True),
         (None, True, False, True),
-        (None, False, True, True),
+        (None, False, True, False),
         (None, False, False, False),
         (True, None, True, True),
         (True, None, False, True),

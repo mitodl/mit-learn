@@ -418,9 +418,13 @@ def send_template_email(user, subject, template, context, *, is_transactional: b
         template(str): Path to an html template
         context(dict): context vars used in rendering the template
         is_transactional(bool): If true the email bypasses the user's
-            email_optin setting and always sends, so no unsubscribe URL
-            is included. Otherwise an unsubscribe URL is included.
+            email_optin setting and is_active flag and always sends, so no
+            unsubscribe URL is included. Otherwise an unsubscribe URL is
+            included.
     """
+    if not is_transactional and not user.is_active:
+        log.debug("Not sending email to user %s: user is inactive", user.id)
+        return None
     if not is_transactional and not user_has_email_optin(user):
         log.debug("Not sending email to user %s: opted out of email", user.id)
         return None

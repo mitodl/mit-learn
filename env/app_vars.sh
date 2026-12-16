@@ -19,7 +19,6 @@ echo >>.env
 echo "# Vault Static Vars" >>.env
 echo "ALLOWED_HOSTS=["*"]" >>.env
 echo "AWS_STORAGE_BUCKET_NAME=ol-mitlearn-app-storage-qa" >>.env
-echo "CORS_ALLOWED_ORIGIN_REGEXES=['^.+ocw-next.netlify.app$']" >>.env
 echo "CSAIL_BASE_URL=https://cap.csail.mit.edu/" >>.env
 echo "CSRF_COOKIE_DOMAIN=.rc.learn.mit.edu" >>.env
 echo "MICROMASTERS_CMS_API_URL=https://micromasters.mit.edu/api/v0/wagtail/" >>.env
@@ -72,7 +71,7 @@ echo "POSTHOG_UI_HOST=https://us.posthog.com" >>.env
 echo "POSTHOG_PROJECT_ID=63497" >>.env
 echo >>.env
 echo "# Interpolated Vars" >>.env
-echo 'CORS_ALLOWED_ORIGINS=["https://mitopen-rc.odl.mit.edu", "https://ocw-next.netlify.app", "https://ol-devops-ci.odl.mit.edu", "https://draft-qa.ocw.mit.edu", "https://live-qa.ocw.mit.edu"]' >>.env
+echo 'CORS_ALLOWED_ORIGINS=["https://mitopen-rc.odl.mit.edu", "https://ol-devops-ci.odl.mit.edu", "https://draft-qa.ocw.mit.edu", "https://live-qa.ocw.mit.edu"]' >>.env
 echo 'CSRF_TRUSTED_ORIGINS=["https://api.mitopen-rc.odl.mit.edu", "https://mitopen-rc.odl.mit.edu"]' >>.env
 echo "KEYCLOAK_BASE_URL=https://sso-qa.ol.mit.edu/" >>.env
 echo "MAILGUN_FROM_EMAIL=MIT Open <no-reply@discussions-mail.odl.mit.edu" >>.env

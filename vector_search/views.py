@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections import Counter
 from itertools import chain
 
@@ -17,14 +18,12 @@ from learning_resources.constants import GROUP_CONTENT_FILE_CONTENT_VIEWERS
 from main.utils import cache_page_for_anonymous_users, db_sync_to_async
 from main.views import AsyncAPIView
 from vector_search.constants import (
-    COLLECTION_PARAM_MAP,
-    CONTENT_FILES_COLLECTION_NAME,
     CONTENT_FILES_RETRIEVE_PAYLOAD,
+    CONTENT_FILES_SEARCH_COLLECTION_NAME,
     DEFAULT_EMPTY_QUERY_ORDER_BY,
     NULLABLE_ORDER_BY_KEYS,
     ORDER_BY_MISSING_TAIL_DEFAULT,
     ORDER_BY_MISSING_TAIL_ORDER,
-    QDRANT_RESOURCE_PARAM_MAP,
     RESOURCES_COLLECTION_NAME,
 )
 from vector_search.serializers import (
@@ -42,16 +41,109 @@ from vector_search.utils import (
     async_qdrant_client,
     best_run_ids_for_resources,
     check_missing_content_file_ids,
+    collection_param_map,
+    content_vector,
     dense_encoder,
     order_by_query,
     qdrant_query_conditions,
+    resource_content_sparse_vector_name,
+    resource_content_vector_name,
     resources_payload_selector,
     score_formula_overrides,
     score_formula_query,
     sparse_encoder,
+    usable_content_vectors,
 )
 
 log = logging.getLogger(__name__)
+
+
+# How long a check of the resources collection's content vectors is trusted
+CONTENT_VECTORS_CHECK_SECONDS = 300
+_content_vectors_checked = {}
+
+
+class ContentVectorsUnavailableError(Exception):
+    """A request asked for a content arm whose vector the collection lacks."""
+
+    def __init__(self, field):
+        super().__init__(field)
+        self.field = field
+
+
+async def _available_content_vectors():
+    """
+    Return the content vector names the resources collection has, checking at
+    most every CONTENT_VECTORS_CHECK_SECONDS.
+
+    Querying a vector the collection lacks (before update_qdrant_indexes adds
+    it), or one of another size, is a Qdrant error, not empty results.
+    """
+    wanted = (resource_content_vector_name(), resource_content_sparse_vector_name())
+    now = time.monotonic()
+    checked = _content_vectors_checked.get(wanted)
+    if checked and now - checked[0] < CONTENT_VECTORS_CHECK_SECONDS:
+        return checked[1]
+    try:
+        collection = await async_qdrant_client(
+            RESOURCES_COLLECTION_NAME
+        ).get_collection(RESOURCES_COLLECTION_NAME)
+        # Off the event loop: the size check can ask the encoder its size
+        available = await db_sync_to_async(usable_content_vectors)(
+            collection.config.params
+        )
+    except Exception:
+        log.exception("Could not read the content vectors of the resources collection")
+        return frozenset()
+    if missing := set(wanted) - available:
+        log.warning(
+            "Resources collection has no usable %s; skipping those content arms",
+            ", ".join(sorted(missing)),
+        )
+    _content_vectors_checked[wanted] = (now, available)
+    return available
+
+
+async def _content_arm_weights(search_collection, keyword_weight, rescore_weight):
+    """
+    Return the RRF weights of the content keyword and rescore arms, 0 for an
+    arm that won't run. A weight of None comes from the server setting.
+
+    An arm whose vector the collection lacks is dropped if the setting turned
+    it on, and refused (ContentVectorsUnavailableError) if the request did.
+    """
+    if search_collection != RESOURCES_COLLECTION_NAME:
+        return 0, 0
+    arms = {
+        "content_keyword_weight": (
+            keyword_weight,
+            settings.VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT,
+            resource_content_sparse_vector_name(),
+        ),
+        "content_rescore_weight": (
+            rescore_weight,
+            settings.VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT,
+            resource_content_vector_name(),
+        ),
+    }
+    weights = {}
+    available = None
+    for field, (requested, configured, vector_name) in arms.items():
+        weight = configured if requested is None else requested
+        if field == "content_rescore_weight" and (
+            settings.QDRANT_RESOURCE_CONTENT_MAX_CHUNKS <= 0
+        ):
+            # No chunks are embedded, so there is nothing to rescore with
+            weight = 0
+        if weight > 0:
+            if available is None:
+                available = await _available_content_vectors()
+            if vector_name not in available:
+                if requested is not None:
+                    raise ContentVectorsUnavailableError(field)
+                weight = 0
+        weights[field] = weight
+    return weights["content_keyword_weight"], weights["content_rescore_weight"]
 
 
 def _normalize_score_cutoff(value, hybrid_search_enabled):
@@ -184,6 +276,8 @@ class QdrantView(AsyncAPIView):
         hybrid_search,
         score_cutoff: float | None,
         score_overrides: dict | None = None,
+        content_weight: float | None = None,
+        content_keyword_weight: float | None = None,
     ):
         search_params = {
             "collection_name": search_collection,
@@ -242,37 +336,79 @@ class QdrantView(AsyncAPIView):
                 )
                 or identity_formula_query
             )
+
+            def arm(formula, query, using, min_score=None):
+                """
+                Search one vector, then rescore its candidates by formula.
+                min_score applies to the raw score, before any boosts.
+                """
+                return models.Prefetch(
+                    query=formula,
+                    limit=prefetch_limit,
+                    prefetch=[
+                        models.Prefetch(
+                            filter=search_filter,
+                            query=query,
+                            using=using,
+                            limit=prefetch_limit,
+                            score_threshold=min_score,
+                        )
+                    ],
+                )
+
             prefetch_params = [
-                models.Prefetch(
-                    query=sparse_formula_query,
-                    limit=prefetch_limit,
-                    prefetch=[
-                        models.Prefetch(
-                            filter=search_filter,
-                            query=sparse_query,
-                            using=encoder_sparse.model_short_name(),
-                            limit=prefetch_limit,
-                        )
-                    ],
+                arm(
+                    sparse_formula_query,
+                    sparse_query,
+                    encoder_sparse.model_short_name(),
                 ),
-                models.Prefetch(
-                    query=dense_formula_query,
-                    limit=prefetch_limit,
-                    prefetch=[
-                        models.Prefetch(
-                            filter=search_filter,
-                            query=dense_query,
-                            using=encoder_dense.model_short_name(),
-                            limit=prefetch_limit,
-                        )
-                    ],
-                ),
+                arm(dense_formula_query, dense_query, encoder_dense.model_short_name()),
             ]
+            fusion_weights = [1.0, 1.0]
+            content_keyword_weight, content_weight = await _content_arm_weights(
+                search_collection, content_keyword_weight, content_weight
+            )
+            if content_keyword_weight:
+                # Keyword search over full content text; can find resources
+                # the metadata arms missed.
+                prefetch_params.append(
+                    arm(
+                        sparse_formula_query,
+                        sparse_query,
+                        resource_content_sparse_vector_name(),
+                        # None, not 0: hashed sparse scores can be negative
+                        min_score=settings.VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE
+                        or None,
+                    )
+                )
+                fusion_weights.append(content_keyword_weight)
+            if content_weight:
+                # Rescore every other arm's candidates by their best content
+                # chunk (MaxSim). It only reorders; it can't add candidates.
+                prefetch_params.append(
+                    models.Prefetch(
+                        prefetch=list(prefetch_params),
+                        query=[content_vector(dense_query)],
+                        using=resource_content_vector_name(),
+                        limit=len(prefetch_params) * prefetch_limit,
+                        score_threshold=settings.VECTOR_SEARCH_CONTENT_MIN_SCORE,
+                        # Score the stored vectors, not the binary-quantized copy
+                        params=models.SearchParams(
+                            quantization=models.QuantizationSearchParams(ignore=True)
+                        ),
+                    )
+                )
+                fusion_weights.append(content_weight)
+            fusion_query = (
+                models.FusionQuery(fusion=models.Fusion.RRF)
+                if len(fusion_weights) == 2  # noqa: PLR2004
+                else models.RrfQuery(rrf=models.Rrf(weights=fusion_weights))
+            )
             if order_by and "score_threshold" not in search_params:
                 # Nest: vector prefetches → fusion prefetch → order_by query
                 search_params["prefetch"] = models.Prefetch(
                     prefetch=prefetch_params,
-                    query=models.FusionQuery(fusion=models.Fusion.RRF),
+                    query=fusion_query,
                     limit=prefetch_limit,
                 )
                 search_params["query"] = order_by_query(
@@ -280,7 +416,7 @@ class QdrantView(AsyncAPIView):
                 )
             else:
                 search_params["prefetch"] = prefetch_params
-                search_params["query"] = models.FusionQuery(fusion=models.Fusion.RRF)
+                search_params["query"] = fusion_query
         else:
             dense_query = await db_sync_to_async(encoder_dense.embed_query)(
                 query_string
@@ -446,7 +582,7 @@ class QdrantView(AsyncAPIView):
         """
         Execute vector search and return hydrated hits
         """
-        client = async_qdrant_client()
+        client = async_qdrant_client(search_collection)
         encoder_dense = dense_encoder()
         encoder_sparse = sparse_encoder()
 
@@ -482,6 +618,8 @@ class QdrantView(AsyncAPIView):
                 hybrid_search,
                 score_cutoff,
                 score_formula_overrides(params),
+                content_weight=params.get("content_rescore_weight"),
+                content_keyword_weight=params.get("content_keyword_weight"),
             )
 
             if grouped:
@@ -587,9 +725,7 @@ class QdrantView(AsyncAPIView):
                 "aggregations": aggregations,
             }
 
-        param_map = COLLECTION_PARAM_MAP.get(
-            search_collection, QDRANT_RESOURCE_PARAM_MAP
-        )
+        param_map = collection_param_map(search_collection)
 
         for agg_key in aggregation_keys:
             qdrant_field = param_map.get(agg_key)
@@ -623,7 +759,7 @@ class QdrantView(AsyncAPIView):
         """
         Compute total count and aggregations/facets
         """
-        client = async_qdrant_client()
+        client = async_qdrant_client(search_collection)
         search_filter = qdrant_query_conditions(
             params, collection_name=search_collection
         )
@@ -759,17 +895,24 @@ class LearningResourcesVectorSearchView(QdrantView):
             )
             score_cutoff = request_data.data.get("score_cutoff")
 
-            response = await self.async_vector_search(
-                query_text,
-                order_by=order_by,
-                limit=limit,
-                offset=offset,
-                # Anonymous callers may only ever see published resources
-                # (test_mode resources are embedded but kept published=False)
-                params={**request_data.data, "published": True},
-                hybrid_search=hybrid_search,
-                score_cutoff=score_cutoff,
-            )
+            try:
+                response = await self.async_vector_search(
+                    query_text,
+                    order_by=order_by,
+                    limit=limit,
+                    offset=offset,
+                    # Anonymous callers may only ever see published resources
+                    # (test_mode resources are embedded but kept published=False)
+                    params={**request_data.data, "published": True},
+                    hybrid_search=hybrid_search,
+                    score_cutoff=score_cutoff,
+                )
+            except ContentVectorsUnavailableError as exc:
+                message = (
+                    "Content vectors are not available on this collection "
+                    "yet; omit this or set it to 0."
+                )
+                return Response({exc.field: [message]}, status=400)
             if request_data.data.get("dev_mode"):
                 return Response(response)
             else:
@@ -833,8 +976,10 @@ class ContentFilesVectorSearchView(QdrantView):
             limit = request_data.data.get("limit", 10)
             offset = request_data.data.get("offset", 0)
             collection_name_override = request_data.data.get("collection_name")
-            collection_name = CONTENT_FILES_COLLECTION_NAME
-            if collection_name_override:
+            collection_name = CONTENT_FILES_SEARCH_COLLECTION_NAME
+            # Syllabus chat names "content_files" explicitly: that means the
+            # configured content-file search collection, wherever it is
+            if collection_name_override and collection_name_override != "content_files":
                 collection_name = (
                     f"{settings.QDRANT_BASE_COLLECTION_NAME}.{collection_name_override}"
                 )
@@ -878,7 +1023,7 @@ class ContentFilesVectorSearchView(QdrantView):
                     # missing default collection is ours and stays a 500, even
                     # when named (OCW sends collection_name=content_files).
                     if (
-                        collection_name != CONTENT_FILES_COLLECTION_NAME
+                        collection_name != CONTENT_FILES_SEARCH_COLLECTION_NAME
                         and exc.code() == grpc.StatusCode.NOT_FOUND
                     ):
                         return Response(

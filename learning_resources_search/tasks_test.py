@@ -1637,6 +1637,25 @@ def test_email_grouping_function(mocked_api, mocker):
     assert len(template_data[user_ids[0]]) == 1
 
 
+def test_get_percolated_rows_skips_inactive_users(mocked_api, mocker):
+    """Inactive users subscribed to a matching query get no digest rows"""
+    resource = LearningResourceFactory.create(is_course=True)
+    active_user = UserFactory.create()
+    inactive_user = UserFactory.create(is_active=False)
+    query = PercolateQueryFactory.create(
+        source_type=PercolateQuery.CHANNEL_SUBSCRIPTION_TYPE
+    )
+    query.users.set([active_user, inactive_user])
+    mocker.patch(
+        "learning_resources_search.tasks.percolate_matches_for_document",
+        return_value=PercolateQuery.objects.filter(id=query.id),
+    )
+
+    rows = _get_percolated_rows([resource], PercolateQuery.CHANNEL_SUBSCRIPTION_TYPE)
+
+    assert [row["user_id"] for row in rows] == [active_user.id]
+
+
 def test_digest_email_template(mocked_api, mocker, mocked_celery):
     """
     Test that email digest for percolated matches contains the

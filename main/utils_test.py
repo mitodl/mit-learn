@@ -12,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import caches
 from django.http import QueryDict
 from django.utils.decorators import method_decorator
+from requests import RequestException
 from rest_framework.renderers import BrowsableAPIRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -829,3 +830,65 @@ def test_run_on_worker_loop_does_not_reuse_an_inherited_loop(
     # The inherited loop is dropped, never closed: its fd belongs to the
     # parent too, and closing it in a child would break the parent's.
     assert not parent_loop.is_closed()
+
+
+def test_clear_views_caches_and_purge_pages(mocker):
+    """
+    Clears each Redis prefix first, then hard-purges each page once by its
+    path key
+    """
+    manager = mocker.Mock()
+    manager.attach_mock(
+        mocker.patch("main.utils.clear_views_cache"), "clear_views_cache"
+    )
+    manager.attach_mock(
+        mocker.patch("main.utils.call_fastly_purge_surrogate_keys"), "purge_keys"
+    )
+
+    main_utils.clear_views_caches_and_purge_pages(
+        ["featured_resources", "featured_lists"],
+        ["https://learn.example/c/unit/mitx", "/", "/"],
+    )
+
+    assert manager.mock_calls == [
+        mocker.call.clear_views_cache(key_prefix="featured_resources"),
+        mocker.call.clear_views_cache(key_prefix="featured_lists"),
+        mocker.call.purge_keys(["path:/c/unit/mitx", "path:/"], timeout=5),
+    ]
+
+
+def test_clear_views_caches_and_purge_pages_purges_after_redis_failure(mocker):
+    """A failed Redis clear must not skip the other prefixes or the purge"""
+    mock_clear = mocker.patch(
+        "main.utils.clear_views_cache", side_effect=Exception("redis down")
+    )
+    mock_purge_keys = mocker.patch("main.utils.call_fastly_purge_surrogate_keys")
+
+    main_utils.clear_views_caches_and_purge_pages(["a", "b"], ["/"])
+
+    assert mock_clear.call_count == 2
+    mock_purge_keys.assert_called_once()
+
+
+def test_clear_views_caches_and_purge_pages_purges_in_batches(mocker):
+    """Keys are purged in batches, and a failed batch doesn't skip the rest"""
+    mocker.patch("main.utils.clear_views_cache")
+    mocker.patch("main.utils.FASTLY_PURGE_BATCH_SIZE", 2)
+    mock_purge_keys = mocker.patch(
+        "main.utils.call_fastly_purge_surrogate_keys",
+        side_effect=[RequestException("fastly down"), None],
+    )
+
+    main_utils.clear_views_caches_and_purge_pages(
+        [],
+        [
+            "https://learn.example/c/unit/mitx",
+            "https://learn.example/c/topic/math",
+            "/",
+        ],
+    )
+
+    assert [c.args[0] for c in mock_purge_keys.call_args_list] == [
+        ["path:/c/unit/mitx", "path:/c/topic/math"],
+        ["path:/"],
+    ]

@@ -23,6 +23,7 @@ from django.conf import settings
 from litellm import batch_completion
 from PIL import Image, ImageDraw
 
+import learning_resources.litellm_models  # noqa: F401 registers gpt-6-luna
 from learning_resources.converters.figures import (
     MAX_FIGURE_PAGE_FRACTION,
     Figure,

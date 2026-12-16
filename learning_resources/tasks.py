@@ -42,6 +42,7 @@ from learning_resources.etl import (
     warehouse_media,
     warehouse_mitxonline,
     warehouse_ocw,
+    warehouse_view_counts,
     warehouse_xpro,
     youtube,
 )
@@ -822,8 +823,12 @@ def get_podcast_transcripts(*, overwrite=False):
 
 @app.task(acks_late=True, reject_on_worker_lost=True)
 def get_learning_resource_views():
-    """Load learning resource views from the PostHog ETL."""
-
+    """
+    Load learning resource views from the PostHog ETL, until the warehouse owns
+    (posthog, view_count) and SyncViewCountsTask writes the counts.
+    """
+    if not warehouse_view_counts.may_write_view_counts():
+        return
     pipelines.posthog_etl()
 
 
@@ -2140,8 +2145,9 @@ SyncOCWCoursesTask = app.register_task(SyncOCWCoursesTask())
 def queue_warehouse_syncs(view_names):
     """
     Queue a full run of each warehouse sync that one of the named views reruns
-    (see WAREHOUSE_VIEW_SYNCS): the catalog syncs, and the Canvas content-file
-    sync, which loads only the runs whose fingerprint changed.
+    (see WAREHOUSE_VIEW_SYNCS): the catalog syncs, the Canvas content-file
+    sync, which loads only the runs whose fingerprint changed, and the view
+    counts sync.
 
     A source's syncs are chained in WAREHOUSE_VIEW_SYNCS order, and the sources
     run side by side. Each sync checks ownership when it runs, so this queues
@@ -2467,6 +2473,35 @@ class SyncCanvasContentFilesTask(SyncContentFilesTask):
 SyncCanvasContentFilesTask = app.register_task(SyncCanvasContentFilesTask())
 
 
+class SyncViewCountsTask(BaseWarehouseETLTask):
+    """
+    Warehouse-pull sync of LearningResource.view_count, replacing
+    get_learning_resource_views once ETLSourceOwnership names the warehouse for
+    (posthog, view_count). Always a full sync: the view holds one row per
+    resource, and a full read is what keeps a count right.
+    """
+
+    name = "learning_resources.tasks.SyncViewCountsTask"
+    table_name = warehouse_view_counts.VIEW_COUNTS_VIEW
+    writes = (
+        warehouse_view_counts.VIEW_COUNTS_SOURCE,
+        [warehouse_view_counts.VIEW_COUNT],
+    )
+
+    def fetch_and_upsert(
+        self,
+        conn,
+        *,
+        since=None,  # noqa: ARG002
+        allow_mass_unpublish: bool = False,  # noqa: ARG002
+    ) -> int:
+        """Read the view counts view and write the counts that changed."""
+        return warehouse_view_counts.sync_view_counts(iter_rows(conn, self.view_name))
+
+
+SyncViewCountsTask = app.register_task(SyncViewCountsTask())
+
+
 # The warehouse syncs, each with the views whose rebuild reruns it, in the order a
 # batch naming several queues them: programs look their courses up, so a
 # source's programs follow its courses. A program's course view reruns it too:
@@ -2507,4 +2542,5 @@ WAREHOUSE_VIEW_SYNCS = (
             warehouse_content_files.CANVAS_VIEW,
         },
     ),
+    (SyncViewCountsTask, {warehouse_view_counts.VIEW_COUNTS_VIEW}),
 )

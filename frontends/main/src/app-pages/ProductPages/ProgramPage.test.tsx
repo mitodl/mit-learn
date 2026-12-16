@@ -916,9 +916,16 @@ describe("ProgramPage", () => {
       )
       setupApis({ program, page })
       renderWithProviders(<ProgramPage readableId={program.readable_id} />)
+      await screen.findByRole("heading", { name: page.title })
 
+      // The button waits on a third request (the HubSpot form) after the page
+      // loads, which can outlast the 1s default on a busy CI runner.
       expect(
-        await screen.findByRole("button", { name: "Stay Updated" }),
+        await screen.findByRole(
+          "button",
+          { name: "Stay Updated" },
+          { timeout: 3000 },
+        ),
       ).toBeInTheDocument()
     })
 

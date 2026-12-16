@@ -9,6 +9,7 @@ from langchain_litellm import ChatLiteLLM
 from litellm import get_max_tokens
 from typing_extensions import TypedDict
 
+import learning_resources.litellm_models  # noqa: F401 registers gpt-6-luna
 from learning_resources.exceptions import (
     FlashcardsGenerationError,
     SummaryGenerationError,

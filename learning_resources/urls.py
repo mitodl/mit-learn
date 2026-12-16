@@ -90,6 +90,9 @@ router.register(
 )
 
 router.register(r"featured", views.FeaturedViewSet, basename="featured_api")
+router.register(
+    r"featured_lists", views.FeaturedListViewSet, basename="featured_lists_api"
+)
 
 router.register(r"contentfiles", views.ContentFileViewSet, basename="contentfiles_api")
 router.register(r"units", views.UnitViewSet, basename="units_api")

@@ -241,10 +241,12 @@ def test_build_run_profile_claims(resource):
     assert set(claims) == {
         "ctx:aud:0",
         "ctx:prereq:0",
+        "U01:summary",
         "U01:c1",
         "U01:c2",
         "U01:s1",
         "U01:a1",
+        "U02:summary",
         "U02:c1",
         "run:summary:0",
         "run:audience:0",
@@ -297,6 +299,70 @@ def test_build_run_profile_claims(resource):
     )
 
 
+def test_build_run_profile_unit_summaries(resource):
+    """
+    Each unit's summary is a claim with no evidence, stored before the unit's
+    other claims, so ordering by id reads it first
+    """
+    profile, _ = build_run_profile(resource["run_extraction"])
+
+    _, first, second = resource["units"]
+    _, first_extraction, _ = resource["extractions"]
+    summary = profile.claims.get(display_id="U01:summary")
+    assert summary.uid == f"u:{first_extraction.key[:12]}:{first.id}:summary"
+    assert summary.kind == ProfileClaim.Kind.SUMMARY
+    assert summary.level == ProfileClaim.Level.UNIT
+    assert summary.label == "The unit teaches mechanics."
+    assert summary.description == "The unit teaches mechanics."
+    assert summary.unit == first
+    assert summary.extraction == first_extraction
+    assert summary.data == {}
+    assert not summary.evidence.exists()
+    for unit, unit_id in ((first, "U01"), (second, "U02")):
+        claims = profile.claims.filter(unit=unit).order_by("id")
+        assert claims.first().display_id == f"{unit_id}:summary"
+
+
+def test_long_summaries_are_cut_to_fit_the_label(resource):
+    """
+    A summary longer than a label can hold is cut to fit the label, and kept
+    whole as the description
+    """
+    max_length = ProfileClaim._meta.get_field("label").max_length  # noqa: SLF001
+    unit_summary = "The unit teaches mechanics. " * 50
+    run_summary = "A resource on mechanics. " * 50
+    _, first_extraction, _ = resource["extractions"]
+    first_extraction.output["summary"] = unit_summary
+    first_extraction.save()
+    resource["run_extraction"].output["summary"] = run_summary
+    resource["run_extraction"].save()
+
+    profile, _ = build_run_profile(resource["run_extraction"])
+
+    for display_id, summary in (
+        ("U01:summary", unit_summary),
+        ("run:summary:0", run_summary),
+    ):
+        claim = profile.claims.get(display_id=display_id)
+        assert len(claim.label) <= max_length
+        assert claim.label.endswith("…")
+        assert summary.startswith(claim.label[:-1])
+        assert claim.description == summary
+
+
+def test_unit_without_summary(resource):
+    """A unit extraction without a summary adds no summary claim"""
+    _, first_extraction, _ = resource["extractions"]
+    first_extraction.output["summary"] = ""
+    first_extraction.save()
+
+    profile, _ = build_run_profile(resource["run_extraction"])
+
+    assert not profile.claims.filter(display_id="U01:summary").exists()
+    assert profile.claims.filter(display_id="U01:c1").exists()
+    assert profile.claims.filter(display_id="U02:summary").exists()
+
+
 def test_build_run_profile_run_claims(resource):
     """
     The run output's summary and each item of its lists are run claims, in
@@ -327,6 +393,7 @@ def test_build_run_profile_run_claims(resource):
     summary = claims["run:summary:0"]
     assert summary.uid == f"r:{run_extraction.key[:12]}:summary:0"
     assert summary.kind == ProfileClaim.Kind.SUMMARY
+    assert summary.label == "A resource on mechanics."
     assert summary.description == "A resource on mechanics."
     assert summary.data == {"claim_ids": ["U01:c1", "ctx:aud:0"]}
     assert set(summary.cited_claims.all()) == {claims["U01:c1"], claims["ctx:aud:0"]}
@@ -584,9 +651,10 @@ def test_profile_not_rebuilt_when_current(resource):
     resource["run_extraction"].save()
     _, built = build_run_profile(resource["run_extraction"])
     assert built is True
-    assert (
-        profile.claims.get(kind=ProfileClaim.Kind.SUMMARY).description == "New summary."
+    run_summary = profile.claims.get(
+        kind=ProfileClaim.Kind.SUMMARY, level=ProfileClaim.Level.RUN
     )
+    assert run_summary.description == "New summary."
     assert RunProfile.objects.count() == 1
 
 

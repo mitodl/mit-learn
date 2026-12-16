@@ -467,6 +467,9 @@ class TestSettings(TestCase):
             "warehouse-sync-canvas-content-files-every-1-days": (
                 "learning_resources.tasks.SyncCanvasContentFilesTask"
             ),
+            "warehouse-sync-view-counts-every-3-hours": (
+                "learning_resources.tasks.SyncViewCountsTask"
+            ),
         }
         with mock.patch.dict("os.environ", REQUIRED_SETTINGS, clear=True):
             settings_vars = self.reload_settings(module="main.settings_celery")

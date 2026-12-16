@@ -38,8 +38,6 @@ export type {
   BannerBackgroundProps,
 } from "./components/Banner/Banner"
 
-export { ListCard } from "./components/Card/ListCard"
-
 export { default as Chip } from "@mui/material/Chip"
 export type { ChipProps } from "@mui/material/Chip"
 
@@ -57,8 +55,8 @@ export type { DividerProps } from "@mui/material/Divider"
 export { default as Drawer } from "@mui/material/Drawer"
 export type { DrawerProps } from "@mui/material/Drawer"
 
-export { default as Grid2 } from "@mui/material/Grid2"
-export type { Grid2Props } from "@mui/material/Grid2"
+export { default as Grid } from "@mui/material/Grid"
+export type { GridProps } from "@mui/material/Grid"
 
 export { default as List } from "@mui/material/List"
 export type { ListProps } from "@mui/material/List"
@@ -130,7 +128,6 @@ export { default as FormGroup } from "@mui/material/FormGroup"
 export { default as Slider } from "@mui/material/Slider"
 
 export * from "./components/BannerPage/BannerPage"
-export * from "./components/BaseLearningResourceCard/BaseLearningResourceCard"
 export * from "./components/Breadcrumbs/Breadcrumbs"
 export * from "./components/Card/Card"
 export * from "./components/Card/ListCardCondensed"
@@ -143,7 +140,6 @@ export * from "./components/ChoiceBox/ChoiceBoxField"
 export * from "./components/Dialog/Dialog"
 export * from "./components/FormDialog/FormDialog"
 export * from "./components/HubspotForm"
-export * from "./components/LearningResourceCard/LearningResourceCard"
 export * from "./components/LearningResourceCard/LearningResourceListCardCondensed"
 export * from "./components/LoadingSpinner/LoadingSpinner"
 export * from "./components/Logo/Logo"
@@ -199,7 +195,7 @@ export {
   HEADER_HEIGHT_MD,
 } from "./components/ThemeProvider/MITLearnGlobalStyles"
 
-export { AppRouterCacheProvider as NextJsAppRouterCacheProvider } from "@mui/material-nextjs/v15-appRouter"
+export { AppRouterCacheProvider as NextJsAppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter"
 
 export { default as useMediaQuery } from "@mui/material/useMediaQuery"
 export type { Theme } from "@mui/material/styles"

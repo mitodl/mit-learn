@@ -38,7 +38,7 @@ from main.settings_course_etl import *  # noqa: F403
 from main.settings_pluggy import *  # noqa: F403
 from openapi.settings_spectacular import open_spectacular_settings
 
-VERSION = "0.89.4"
+VERSION = "0.89.7"
 
 log = logging.getLogger()
 
@@ -842,6 +842,21 @@ QDRANT_QUERY_EMBEDDING_CACHE_TTL = get_int(
 QDRANT_BASE_COLLECTION_NAME = get_string(
     name="QDRANT_COLLECTION_NAME", default="resource_embeddings"
 )
+# The collection content-file search reads, which can be another collection, or
+# an alias, on another cluster, so moving search to a collection the data platform
+# writes (and back) is configuration. Learn's own writes and deletes always go to
+# the base collection's content_files, which stays current for a rollback. Unset,
+# search reads that collection too.
+QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME = get_string(
+    name="QDRANT_CONTENT_FILES_SEARCH_COLLECTION_NAME", default=""
+)
+QDRANT_CONTENT_FILES_SEARCH_HOST = get_string(
+    name="QDRANT_CONTENT_FILES_SEARCH_HOST", default=""
+)
+# Defaults to QDRANT_API_KEY
+QDRANT_CONTENT_FILES_SEARCH_API_KEY = get_string(
+    name="QDRANT_CONTENT_FILES_SEARCH_API_KEY", default=""
+)
 QDRANT_DENSE_MODEL = get_string(name="QDRANT_DENSE_MODEL", default=None)
 QDRANT_SPARSE_MODEL = get_string(
     name="QDRANT_SPARSE_MODEL_V2", default="sklearn/hashing_vectorizer_sparse_model"
@@ -936,6 +951,61 @@ VECTOR_SEARCH_MIN_CANDIDATES = get_int(name="VECTOR_SEARCH_MIN_CANDIDATES", defa
 # hard limit for special cases where we need to return all results without pagination
 VECTOR_SEARCH_PAGE_MAX_LIMIT = get_int("VECTOR_SEARCH_PAGE_MAX_LIMIT", 200)
 
+# RRF weights of the content arms in hybrid search (0 = off). On by default:
+# re-embedding moves attachment text out of the metadata vectors and into the
+# content vectors in the same upsert, so a re-embedded resource stays findable
+# by its attachments. Search skips an arm whose vector the collection lacks.
+#
+# Kept low so content is a modest boost: ranking 1st in both content arms must
+# add less than the gap between 1st and 2nd in both metadata arms, or a strong
+# transcript match overtakes an exact title match. Qdrant scores an arm as
+# 1/(rank/weight + k - 1), k=2, so 0.15 and 0.1 add at most 0.22 against a gap
+# of 0.33. Raising k narrows that gap faster than it shrinks the boost.
+#
+# Content chunk rescore (MaxSim); it reorders candidates, it can't add them.
+VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT = get_float(
+    name="VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT", default=0.15
+)
+
+# Keyword search over full content text; it can add candidates.
+VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT = get_float(
+    name="VECTOR_SEARCH_CONTENT_KEYWORD_WEIGHT", default=0.1
+)
+
+# Minimum best-chunk similarity for a content rank; without it RRF would rank
+# any resource that has attachments.
+VECTOR_SEARCH_CONTENT_MIN_SCORE = get_float(
+    name="VECTOR_SEARCH_CONTENT_MIN_SCORE", default=0.3
+)
+
+# Minimum sparse score for a content keyword rank (0 = off). RRF ranks a match on
+# one common word however weak it is, and this drops those. Off by default:
+# BM25 scores are unbounded and vary by query, so tune it against the deployed
+# sparse encoder; a value found with SparseHashEncoder locally won't carry over.
+VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE = get_float(
+    name="VECTOR_SEARCH_CONTENT_KEYWORD_MIN_SCORE", default=0
+)
+
+# Max content chunks embedded per resource, sampled evenly (0 = off).
+QDRANT_RESOURCE_CONTENT_MAX_CHUNKS = get_int(
+    name="QDRANT_RESOURCE_CONTENT_MAX_CHUNKS", default=64
+)
+
+# Content chunk vectors are truncated to this size (Matryoshka encoders only;
+# 0 = full). To change it: set VECTOR_SEARCH_CONTENT_RESCORE_WEIGHT to 0, delete
+# the content vector (delete_vector_name), run create_qdrant_collections, then
+# re-embed. Until then indexing and search skip the vector of the old size.
+QDRANT_RESOURCE_CONTENT_VECTOR_DIM = get_int(
+    name="QDRANT_RESOURCE_CONTENT_VECTOR_DIM", default=512
+)
+
+# Most terms kept in a resource's content sparse vector, highest weights first
+# (0 = no cap). A backstop for very long content: vocabulary levels off, so
+# few resources come near it.
+QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS = get_int(
+    name="QDRANT_RESOURCE_CONTENT_SPARSE_MAX_TERMS", default=20000
+)
+
 # Fraction of its own score a completeness = 0 resource gives up in vector
 # search, scaled linearly by incompleteness. 0 disables the penalty.
 #
@@ -998,6 +1068,21 @@ AZURE_OPENAI_API_VERSION = get_string(name="AZURE_OPENAI_API_VERSION", default="
 # ol-infrastructure; authenticates with the same Entra token provider as Azure OpenAI.
 OL_LLM_AZURE_DECISION_ENDPOINT = get_string(
     name="OL_LLM_AZURE_DECISION_ENDPOINT", default=""
+)
+# A server speaking the System One decision API, for ol-llm's system-one: models:
+# Ollama or llama-server for local development (e.g.
+# http://host.docker.internal:11434 from the web container), or a hosted provider.
+# ol-llm appends /v1/systemone. The API key is sent as a bearer token, if set;
+# Ollama needs none. Neither applies to azure-decision: models, which use the
+# Entra token above rather than a key.
+OL_LLM_SYSTEMONE_BASE_URL = get_string(name="OL_LLM_SYSTEMONE_BASE_URL", default="")
+OL_LLM_SYSTEMONE_API_KEY = get_string(name="OL_LLM_SYSTEMONE_API_KEY", default="")
+# The decision model ol-llm builds for mit-learn's decision use cases, as
+# provider:model. The provider picks the server: azure-decision: for the Azure
+# Foundry account above, system-one: for OL_LLM_SYSTEMONE_BASE_URL (e.g. a local
+# Ollama model).
+OL_LLM_DECISION_MODEL = get_string(
+    name="OL_LLM_DECISION_MODEL", default="azure-decision:Decision-1.1"
 )
 
 # Hedged embedding requests: if the first request for a search query has not

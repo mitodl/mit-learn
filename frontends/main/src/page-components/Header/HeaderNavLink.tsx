@@ -44,7 +44,7 @@ const StyledLink = styled(Link)(({ theme }) => ({
 type HeaderNavLinkProps = {
   href: string
   label: string
-  icon: React.ReactNode
+  icon?: React.ReactNode
   onClick?: () => void
 }
 

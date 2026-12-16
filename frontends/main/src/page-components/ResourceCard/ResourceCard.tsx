@@ -1,8 +1,8 @@
 import React, { useCallback, useMemo, useState } from "react"
 import NiceModal from "@ebay/nice-modal-react"
-import type { LearningResourceCardProps } from "ol-components"
-import { RiBookmarkFill, RiBookmarkLine, RiMenuAddLine } from "@remixicon/react"
-import { MenuCheckIcon } from "./MenuCheckIcon"
+import type { LearningResourceListCardCondensedProps } from "ol-components"
+import { resourceCardActions } from "./resourceCardActions"
+import type { ResourceIdCallback } from "./resourceCardActions"
 import {
   ResourceCardSkeleton,
   ResourceCardView,
@@ -37,7 +37,7 @@ export const useResourceCard = (resource?: LearningResource | null) => {
     setAnchorEl(null)
   }, [])
 
-  const handleAddToLearningPathClick: LearningResourceCardProps["onAddToLearningPathClick"] =
+  const handleAddToLearningPathClick: LearningResourceListCardCondensedProps["onAddToLearningPathClick"] =
     useMemo(() => {
       if (user?.is_authenticated && user?.is_learning_path_editor) {
         return (event, resourceId: number) => {
@@ -47,7 +47,7 @@ export const useResourceCard = (resource?: LearningResource | null) => {
       return null
     }, [user])
 
-  const handleAddToUserListClick: LearningResourceCardProps["onAddToUserListClick"] =
+  const handleAddToUserListClick: LearningResourceListCardCondensedProps["onAddToUserListClick"] =
     useMemo(() => {
       if (!user) {
         return null
@@ -85,10 +85,6 @@ const subheadingMap: Record<HeadingElement, HeadingLevel> = {
   h5: 6,
   h6: 6,
 }
-
-type ResourceIdCallback = NonNullable<
-  LearningResourceCardProps["onAddToUserListClick"]
->
 
 type CardWithActionsProps = {
   resource?: LearningResource | null
@@ -128,35 +124,13 @@ const CardWithActions: React.FC<CardWithActionsProps> = ({
     return null
   }
 
-  const actions: CardAction[] = []
-  if (onAddToLearningPathClick) {
-    actions.push({
-      label: inLearningPath
-        ? `In a learning path: ${resource.title}`
-        : `Add to learning path: ${resource.title}`,
-      filled: !!inLearningPath,
-      icon: inLearningPath ? (
-        <MenuCheckIcon aria-hidden />
-      ) : (
-        <RiMenuAddLine aria-hidden />
-      ),
-      onClick: (event) => onAddToLearningPathClick(event, resource.id),
-    })
-  }
-  if (onAddToUserListClick) {
-    actions.push({
-      label: inUserList
-        ? `Bookmarked: ${resource.title}`
-        : `Bookmark: ${resource.title}`,
-      filled: !!inUserList,
-      icon: inUserList ? (
-        <RiBookmarkFill aria-hidden />
-      ) : (
-        <RiBookmarkLine aria-hidden />
-      ),
-      onClick: (event) => onAddToUserListClick(event, resource.id),
-    })
-  }
+  const actions: CardAction[] = resourceCardActions({
+    resource,
+    inLearningPath,
+    inUserList,
+    onAddToLearningPathClick,
+    onAddToUserListClick,
+  })
 
   return (
     <ResourceCardView
