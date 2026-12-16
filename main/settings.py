@@ -21,6 +21,7 @@ from urllib.parse import urljoin
 
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
+from mitol.apigateway.settings import *  # noqa: F403
 from mitol.keycloak.settings.keycloak import *  # noqa: F403
 from mitol.scim.settings.scim import *  # noqa: F403
 
@@ -80,7 +81,9 @@ SECRET_KEY = get_string("SECRET_KEY", "terribly_unsafe_default_secret_key")
 DEBUG = get_bool("DEBUG", False)  # noqa: FBT003
 
 ALLOWED_HOSTS = ["*"]
-ALLOWED_REDIRECT_HOSTS = get_list_of_str(
+# Hosts, besides the request's own, that login, logout and account action
+# redirects (next) may point at.
+MITOL_APIGATEWAY_ALLOWED_REDIRECT_HOSTS = get_list_of_str(
     "ALLOWED_REDIRECT_HOSTS",
     [
         "open.odl.local:8062",
@@ -150,6 +153,7 @@ INSTALLED_APPS = (
     "data_fixtures",
     "vector_search",
     "ol_hubspot",
+    "mitol.apigateway.apps.ApigatewayApp",
     "mitol.scim.apps.ScimApp",
     "mitol.keycloak.apps.KeycloakApp",
     "health_check",
@@ -175,7 +179,7 @@ MIDDLEWARE = (
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "main.middleware.apisix_user.ApisixUserMiddleware",
+    "mitol.apigateway.middleware.ApisixUserMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "corsheaders.middleware.CorsMiddleware",
@@ -253,7 +257,7 @@ if DEBUG:
     MIDDLEWARE += ("nplusone.ext.django.NPlusOneMiddleware",)
 
 SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
-MITOL_NEW_USER_LOGIN_URL = get_string(
+MITOL_APIGATEWAY_NEW_USER_LOGIN_URL = get_string(
     "MITOL_NEW_USER_LOGIN_URL", "http://open.odl.local:8062/onboarding"
 )
 LOGIN_REDIRECT_URL = "/app"
@@ -261,7 +265,7 @@ LOGIN_URL = "/login"
 LOGIN_ERROR_URL = "/login"
 LOGOUT_REDIRECT_URL = "/app"
 MITOL_API_BASE_URL = get_string("MITOL_API_BASE_URL", "")
-OIDC_LOGOUT_URL = get_string(
+MITOL_APIGATEWAY_LOGOUT_URL = get_string(
     # urljoin might lead to wrong outputs with url rewrites like
     # https://api.learn.mit.edu/learn/, so using rstrip('/') instead.
     "OIDC_LOGOUT_URL",
@@ -329,48 +333,39 @@ USE_I18N = True
 
 USE_TZ = True
 
-AUTHENTICATION_BACKENDS = (
-    "oauth2_provider.backends.OAuth2Backend",
-    # the following needs to stay here to allow login of local users
-    "django.contrib.auth.backends.ModelBackend",
-    "guardian.backends.ObjectPermissionBackend",
+# APISIX gateway authentication (mitol-django-apigateway). Its other settings,
+# MITOL_APIGATEWAY_USERINFO_CREATE and MITOL_APIGATEWAY_USERINFO_UPDATE among
+# them, come from mitol.apigateway.settings.
+MITOL_APIGATEWAY_DISABLE_MIDDLEWARE = get_bool(
+    name="MITOL_APIGATEWAY_DISABLE_MIDDLEWARE",
+    default=False,
 )
-
-APISIX_USERDATA_MAP = {
-    "users.User": {
+MITOL_APIGATEWAY_USERINFO_MODEL_MAP = {
+    "user_fields": {
+        "sub": "global_id",
         "email": "email",
-        "global_id": "sub",
-        "username": "preferred_username",
-        "first_name": "given_name",
-        "last_name": "family_name",
-        "name": "name",
-        "organizations": "organization",
+        "preferred_username": "username",
+        "given_name": "first_name",
+        "family_name": "last_name",
     },
-    "profiles.Profile": {
-        "name": "name",
-        "email_optin": "emailOptIn",
+    # email_optin is left out on purpose: the gateway holds the userinfo for the
+    # life of its session, so a stale claim would undo a later unsubscribe. SCIM
+    # carries that field.
+    "additional_models": {
+        "profiles.Profile": [("name", "name", None)],
     },
 }
-DISABLE_APISIX_USER_MIDDLEWARE = get_bool(
-    name="DISABLE_APISIX_USER_MIDDLEWARE",
-    default=False,
-)
 
-# Set to True to create users that we see but aren't aware of.
-# Set to False if you're managing that elsewhere (like with SCIM).
-# Named to match mitol-django-apigateway, which we intend to port to.
-MITOL_APIGATEWAY_USERINFO_CREATE = get_bool(
-    name="MITOL_APIGATEWAY_USERINFO_CREATE",
-    default=True,
+AUTHENTICATION_BACKENDS = (
+    "mitol.apigateway.backends.ApisixRemoteUserBackend",
+    "oauth2_provider.backends.OAuth2Backend",
+    "guardian.backends.ObjectPermissionBackend",
 )
-
-# Set to True to update users we've seen before. If you set this to False, make
-# sure there's a backchannel way to update the user data (SCIM, etc) or user
-# info will fall out of sync with the IdP pretty quickly.
-MITOL_APIGATEWAY_USERINFO_UPDATE = get_bool(
-    name="MITOL_APIGATEWAY_USERINFO_UPDATE",
-    default=False,
-)
+if MITOL_APIGATEWAY_DISABLE_MIDDLEWARE:
+    # Password login for local users. Left out behind the gateway: the
+    # middleware only ends sessions a RemoteUserBackend started, so a
+    # ModelBackend session would outlive the gateway session.
+    AUTHENTICATION_BACKENDS += ("django.contrib.auth.backends.ModelBackend",)
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/1.8/howto/static-files/

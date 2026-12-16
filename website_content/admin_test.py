@@ -26,17 +26,6 @@ def admin_request(rf, admin_user):
     return request
 
 
-@pytest.fixture
-def _no_apisix(settings):
-    """
-    Let session-authenticated admin requests through.
-
-    ApisixUserMiddleware logs out any authenticated user when the X-Userinfo
-    header is absent, which the plain test client never sends.
-    """
-    settings.DISABLE_APISIX_USER_MIDDLEWARE = True
-
-
 def change_url(content):
     """Return the admin change-form URL for a content item"""
     return reverse("admin:website_content_websitecontent_change", args=(content.pk,))
@@ -117,7 +106,6 @@ def test_admin_queryset_includes_soft_deleted(content_admin, rf):
     assert titles == {live.title, deleted.title}
 
 
-@pytest.mark.usefixtures("_no_apisix")
 @pytest.mark.parametrize(
     ("query", "expect_live", "expect_deleted"),
     [
@@ -146,7 +134,6 @@ def test_changelist_lists_deleted_by_default(
     assert ("LongGoneTitle" in body) is expect_deleted
 
 
-@pytest.mark.usefixtures("_no_apisix")
 def test_changelist_has_one_deleted_filter(admin_client):
     """
     Only our filter is offered, not safedelete's raw date filter too.
@@ -220,7 +207,6 @@ def test_has_change_permission_without_object(content_admin, admin_request):
     assert content_admin.has_change_permission(admin_request) is True
 
 
-@pytest.mark.usefixtures("_no_apisix")
 def test_change_form_save_of_deleted_draft_succeeds_and_keeps_deleted(admin_client):
     """
     Saving a soft-deleted draft returns a redirect, not a 500.
@@ -239,7 +225,6 @@ def test_change_form_save_of_deleted_draft_succeeds_and_keeps_deleted(admin_clie
     assert content.deleted is not None
 
 
-@pytest.mark.usefixtures("_no_apisix")
 def test_change_form_save_of_deleted_published_is_forbidden(admin_client):
     """A soft-deleted published item cannot be edited, even by hand-crafted POST"""
     content = WebsiteContentFactory.create(title="Deleted Published", is_published=True)
@@ -255,7 +240,6 @@ def test_change_form_save_of_deleted_published_is_forbidden(admin_client):
     assert content.title == "Deleted Published"
 
 
-@pytest.mark.usefixtures("_no_apisix")
 def test_change_form_of_deleted_published_is_readonly(admin_client):
     """The deleted-published form still opens, but with nothing to edit"""
     content = WebsiteContentFactory.create(title="Deleted Published", is_published=True)
@@ -269,7 +253,6 @@ def test_change_form_of_deleted_published_is_readonly(admin_client):
     assert "read-only here" in body
 
 
-@pytest.mark.usefixtures("_no_apisix")
 def test_change_form_warns_that_saving_will_not_undelete(admin_client):
     """The deleted-draft form carries a warning above Save"""
     content = WebsiteContentFactory.create(title="Deleted Draft", is_published=False)
@@ -281,7 +264,6 @@ def test_change_form_warns_that_saving_will_not_undelete(admin_client):
     assert "Undelete selected" in body
 
 
-@pytest.mark.usefixtures("_no_apisix")
 def test_change_form_has_no_warning_for_live_rows(admin_client):
     """A row that isn't deleted gets no warning"""
     content = WebsiteContentFactory.create(title="Live Draft")
@@ -291,7 +273,6 @@ def test_change_form_has_no_warning_for_live_rows(admin_client):
     assert "Saving keeps it deleted" not in body
 
 
-@pytest.mark.usefixtures("_no_apisix")
 @pytest.mark.parametrize("is_published", [True, False])
 def test_undelete_selected_action_restores(admin_client, *, is_published):
     """
