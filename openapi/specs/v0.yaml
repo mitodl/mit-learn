@@ -409,14 +409,13 @@ paths:
   /api/v0/profiles/{user__username}/:
     get:
       operationId: profiles_retrieve
-      description: View for profile
+      description: The requesting user's own profile
       parameters:
       - in: path
         name: user__username
         schema:
           type: string
-          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
-            only.
+        description: Only the literal "me" is accepted.
         required: true
       tags:
       - profiles
@@ -429,14 +428,13 @@ paths:
           description: ''
     put:
       operationId: profiles_update
-      description: View for profile
+      description: The requesting user's own profile
       parameters:
       - in: path
         name: user__username
         schema:
           type: string
-          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
-            only.
+        description: Only the literal "me" is accepted.
         required: true
       tags:
       - profiles
@@ -460,14 +458,13 @@ paths:
           description: ''
     patch:
       operationId: profiles_partial_update
-      description: View for profile
+      description: The requesting user's own profile
       parameters:
       - in: path
         name: user__username
         schema:
           type: string
-          description: Required. 150 characters or fewer. Letters, digits and @/./+/-/_
-            only.
+        description: Only the literal "me" is accepted.
         required: true
       tags:
       - profiles
@@ -5432,10 +5429,6 @@ components:
           type: string
           nullable: true
           maxLength: 60
-        username:
-          type: string
-          description: Custom getter for the username
-          readOnly: true
         placename:
           type: string
           description: Custom getter for location text
@@ -5477,7 +5470,6 @@ components:
       - preference_search_filters
       - profile_image_medium
       - profile_image_small
-      - username
     ProfileRequest:
       type: object
       description: Serializer for Profile

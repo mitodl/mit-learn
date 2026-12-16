@@ -78,3 +78,17 @@
 # https://github.com/mitodl/mit-learn/pull/4390
 2026-11-27 GET /api/v0/vector_content_files_search/ the `query` request parameter `group_by` was restricted to a list of enum values
 2026-12-03 GET /api/v0/vector_content_files_search/ for the `query` request parameter `group_size`, the min was set to `1.00`
+
+# Profiles no longer carry the username. Usernames are emails, and the profile
+# endpoint served any user's profile to anonymous callers; it now serves only
+# profiles/me/. The username stays on the top-level user object.
+# https://github.com/mitodl/hq/issues/14350
+2026-12-16 GET /api/v0/profiles/{user__username}/ removed the required property `username` from the response with the `200` status
+2026-12-16 PATCH /api/v0/profiles/{user__username}/ removed the required property `username` from the response with the `200` status
+2026-12-16 PUT /api/v0/profiles/{user__username}/ removed the required property `username` from the response with the `200` status
+2026-12-16 GET /api/v0/users/ removed the required property `items/profile/username` from the response with the `200` status
+2026-12-16 POST /api/v0/users/ removed the required property `profile/username` from the response with the `201` status
+2026-12-16 GET /api/v0/users/me/ removed the required property `profile/username` from the response with the `200` status
+2026-12-16 GET /api/v0/users/{username}/ removed the required property `profile/username` from the response with the `200` status
+2026-12-16 PATCH /api/v0/users/{username}/ removed the required property `profile/username` from the response with the `200` status
+2026-12-16 PUT /api/v0/users/{username}/ removed the required property `profile/username` from the response with the `200` status

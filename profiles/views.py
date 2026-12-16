@@ -1,16 +1,15 @@
 """Views for REST APIs for channels"""
 
-from cairosvg import svg2png  # pylint:disable=no-name-in-module
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db.models import Prefetch, Q, QuerySet
-from django.http import Http404, HttpResponse, HttpResponseRedirect
-from django.shortcuts import get_object_or_404, redirect
+from django.http import Http404, HttpResponseRedirect
+from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views import View
-from django.views.decorators.cache import cache_page
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import mixins, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -29,10 +28,6 @@ from profiles.serializers import (
     ProgramCertificateSerializer,
     ProgramLetterSerializer,
     UserSerializer,
-)
-from profiles.utils import (
-    DEFAULT_PROFILE_IMAGE,
-    generate_svg_avatar,
 )
 
 
@@ -118,29 +113,39 @@ class CurrentUserRetrieveViewSet(mixins.RetrieveModelMixin, viewsets.GenericView
         return self.request.user
 
 
+# The path keeps its {user__username} parameter so the published API client's
+# signature is unchanged, but only the literal "me" is routed.
+_ME_ONLY = extend_schema(
+    parameters=[
+        OpenApiParameter(
+            "user__username",
+            str,
+            OpenApiParameter.PATH,
+            description='Only the literal "me" is accepted.',
+        )
+    ]
+)
+
+
+# Any value but "me" 404s at routing, whether or not that user exists:
+# usernames are emails, and serving other users' profiles exposed them and told
+# an anonymous caller which accounts exist.
+@extend_schema_view(retrieve=_ME_ONLY, update=_ME_ONLY, partial_update=_ME_ONLY)
 class ProfileViewSet(
     mixins.RetrieveModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet
 ):
-    """View for profile"""
+    """The requesting user's own profile"""
 
-    permission_classes = (AnonymousAccessReadonlyPermission, HasEditPermission)
+    permission_classes = (IsAuthenticated,)
     serializer_class = ProfileSerializer
-    queryset = profiles_for_serialization().filter(user__is_active=True)
+    queryset = profiles_for_serialization()
     lookup_field = "user__username"
+    lookup_value_regex = "me"
 
     def get_object(self):
-        """Get the profile"""
-
-        if self.kwargs["user__username"] == "me":
-            ensure_profile(self.request.user)
-            # Fetched through the same queryset as the by-username route so the
-            # prefetches apply; deliberately without its user__is_active filter,
-            # which this branch has never applied.
-            return get_object_or_404(
-                profiles_for_serialization(), user=self.request.user
-            )
-        else:
-            return super().get_object()
+        """Get the requesting user's profile, creating it if missing"""
+        ensure_profile(self.request.user)
+        return get_object_or_404(profiles_for_serialization(), user=self.request.user)
 
 
 class ProgramLetterViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -225,24 +230,6 @@ class UserProgramCertificateViewSet(viewsets.ViewSet):
         for backend in list(self.filter_backends):
             queryset = backend().filter_queryset(self.request, queryset, view=self)
         return queryset
-
-
-@cache_page(60 * 60 * 24)
-def name_initials_avatar_view(
-    request,  # noqa: ARG001
-    username,
-    size,
-    color,
-    bgcolor,
-):  # pylint:disable=unused-argument
-    """View for initial avatar"""
-    User = get_user_model()
-
-    user = User.objects.filter(username=username).first()
-    if not user:
-        return redirect(DEFAULT_PROFILE_IMAGE)
-    svg = generate_svg_avatar(user.profile.name, int(size), color, bgcolor)
-    return HttpResponse(svg2png(bytestring=svg), content_type="image/png")
 
 
 @method_decorator(login_required, name="dispatch")

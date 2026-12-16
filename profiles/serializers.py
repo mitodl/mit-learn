@@ -96,7 +96,6 @@ class ProfileSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField(read_only=True)
     email_optin = serializers.BooleanField(required=False, allow_null=True)
     toc_optin = serializers.BooleanField(write_only=True, required=False)
-    username = serializers.SerializerMethodField(read_only=True)
     profile_image_medium = serializers.SerializerMethodField(read_only=True)
     profile_image_small = serializers.SerializerMethodField(read_only=True)
     placename = serializers.SerializerMethodField(read_only=True)
@@ -108,10 +107,6 @@ class ProfileSerializer(serializers.ModelSerializer):
         return obj.name or " ".join(
             filter(lambda name: name, [obj.user.first_name, obj.user.last_name])
         )
-
-    def get_username(self, obj) -> str:
-        """Custom getter for the username"""  # noqa: D401
-        return str(obj.user.username)
 
     def get_profile_image_medium(self, obj) -> str:
         """Custom getter for medium profile image"""  # noqa: D401
@@ -213,7 +208,6 @@ class ProfileSerializer(serializers.ModelSerializer):
             "toc_optin",
             "bio",
             "headline",
-            "username",
             "placename",
             "location",
             "topic_interests",
@@ -229,7 +223,6 @@ class ProfileSerializer(serializers.ModelSerializer):
             "image_file_medium",
             "profile_image_small",
             "profile_image_medium",
-            "username",
             "placename",
             "preference_search_filters",
         )
