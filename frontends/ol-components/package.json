@@ -63,7 +63,7 @@
     "vite": "^8.4.1"
   },
   "peerDependencies": {
-    "@mitodl/smoot-design": "6.44.2",
+    "@mitodl/smoot-design": "6.45.0",
     "next": "^16.4.6"
   }
 }
