@@ -171,7 +171,7 @@ const SPACING: Record<
     columnGap: number
   }
 > = {
-  lg: { gutter: 32, block: 24, sectionGap: 16, columnGap: 24 },
+  lg: { gutter: 24, block: 24, sectionGap: 16, columnGap: 24 },
   md: { gutter: 16, block: 12, sectionGap: 12, columnGap: 24 },
   sm: { gutter: 16, block: 16, sectionGap: 8, columnGap: 16 },
 }
