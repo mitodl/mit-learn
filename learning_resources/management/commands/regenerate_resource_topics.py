@@ -62,7 +62,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):  # noqa: ARG002
-        """Tag each selected resource and update its search index entry"""
+        """Tag each selected resource and update its OpenSearch and Qdrant entries"""
         resource_types = options["resource_types"] or list(RESOURCE_FILTERS)
         changed = unchanged = empty = 0
         for resource_type in resource_types:
@@ -92,8 +92,11 @@ class Command(BaseCommand):
                     unchanged += 1
                     continue
                 changed += 1
+                # generate_embeddings also refreshes the resource's Qdrant
+                # payload, which vector search filters and counts topics from;
+                # it re-embeds only if the embedding text changed
                 resource_upserted_actions(
-                    resource, percolate=False, generate_embeddings=False
+                    resource, percolate=False, generate_embeddings=True
                 )
         self.stdout.write(
             self.style.SUCCESS(

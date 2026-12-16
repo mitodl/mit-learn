@@ -58,7 +58,7 @@ def test_regenerate_resource_topics(topics, mock_model_topics, mock_upserted):
     for resource in (video, episode, problem):
         assert _names(resource) == ["Biology"]
         mock_upserted.assert_any_call(
-            resource, percolate=False, generate_embeddings=False
+            resource, percolate=False, generate_embeddings=True
         )
     assert _names(course) == ["History"]
 
