@@ -283,8 +283,11 @@ describe("HomePage", () => {
     expect(within(learn).getAllByText("Free")).toHaveLength(2)
     // A free course's paid certificate, with its price.
     expect(within(learn).getByText("Certificate: $49")).toBeInTheDocument()
-    // A self-paced course.
-    expect(within(learn).getByText(/Starts: Anytime/)).toBeInTheDocument()
+    // A self-paced course. The compact card hides the "Starts" label visually
+    // but keeps it for assistive technology.
+    expect(within(learn).getByText("Starts:").parentElement).toHaveTextContent(
+      "Starts:Anytime",
+    )
 
     const earn = getCard("earn")
     await within(earn).findByRole("link", { name: pathways.earn[0].title })
