@@ -247,11 +247,12 @@ def transform_program(
     children = sorted(
         children,
         # A child program not shown as a course has no position, and the
-        # loader numbers those in list order
+        # loader numbers those in list order, so keep them in requirement
+        # tree order as the API ETL does
         key=lambda child: (
             child["child_position"] is None,
             child["child_position"] or 0,
-            child["child_readable_id"],
+            child["child_program_order"] or 0,
         ),
     )
     course_ids = [
