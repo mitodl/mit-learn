@@ -12,7 +12,11 @@ from django.urls import reverse
 from django.utils.http import urlencode
 from django.views.generic.base import RedirectView
 from mitol.apigateway.api import decode_x_header
-from mitol.apigateway.views import ApiGatewayLoginView, get_redirect_url
+from mitol.apigateway.views import (
+    ApiGatewayLoginView,
+    ApiGatewayLogoutView,
+    get_redirect_url,
+)
 
 from authentication.api import is_sso_user
 from authentication.constants import (
@@ -82,6 +86,32 @@ class CustomLoginView(ApiGatewayLoginView):
         profile.save()
 
 
+class CustomLogoutView(ApiGatewayLogoutView):
+    """Log the user out of Learn, the gateway and Keycloak"""
+
+    def get_idp_logout_url(self, request, state):
+        """
+        Return Keycloak's logout URL, for when the gateway session has expired.
+
+        Keycloak's own session can outlive it, and would sign the next person at
+        a shared computer in as this user.
+        """
+        if (
+            settings.MITOL_APIGATEWAY_DISABLE_MIDDLEWARE
+            or not settings.KEYCLOAK_CLIENT_ID
+        ):
+            # Users don't log in through Keycloak here.
+            return None
+        return keycloak_url(
+            "logout",
+            {
+                "client_id": settings.KEYCLOAK_CLIENT_ID,
+                "post_logout_redirect_uri": api_url(request, reverse("logout")),
+                "state": state,
+            },
+        )
+
+
 def get_account_action_redirect_url(request):
     """
     Get the frontend URL to return the user to once an account action finishes.
@@ -101,6 +131,28 @@ def with_query_params(url, params):
     return urlunparse(parsed._replace(query=query))
 
 
+def api_url(request, path):
+    """Return the absolute URL of path on the API domain"""
+    return (
+        f"{settings.MITOL_API_BASE_URL.removesuffix('/')}{path}"
+        if settings.MITOL_API_BASE_URL
+        else request.build_absolute_uri(path)
+    )
+
+
+def keycloak_url(endpoint, params):
+    """Return the URL of one of the realm's OpenID Connect endpoints"""
+    return "".join(
+        [
+            settings.KEYCLOAK_BASE_URL.removesuffix("/"),
+            "/realms/",
+            settings.KEYCLOAK_REALM_NAME,
+            f"/protocol/openid-connect/{endpoint}?",
+            urlencode(params),
+        ]
+    )
+
+
 def build_account_action_callback_url(request, *, next_url, action):
     """
     Build the callback URL Keycloak returns the user to.
@@ -111,13 +163,10 @@ def build_account_action_callback_url(request, *, next_url, action):
     Keycloak returns the user to the API domain, which is where APISIX (and so
     the OIDC client's registered redirect URIs) lives.
     """
-    callback_path = reverse("account-action-complete")
-    base_url = (
-        f"{settings.MITOL_API_BASE_URL.removesuffix('/')}{callback_path}"
-        if settings.MITOL_API_BASE_URL
-        else request.build_absolute_uri(callback_path)
+    return with_query_params(
+        api_url(request, reverse("account-action-complete")),
+        {"next": next_url, ACCOUNT_ACTION_PARAM: action},
     )
-    return with_query_params(base_url, {"next": next_url, ACCOUNT_ACTION_PARAM: action})
 
 
 class AccountActionStartView(RedirectView):
@@ -197,15 +246,7 @@ class AccountActionStartView(RedirectView):
             "code_challenge_method": "S256",
         }
 
-        return "".join(
-            [
-                settings.KEYCLOAK_BASE_URL.removesuffix("/"),
-                "/realms/",
-                settings.KEYCLOAK_REALM_NAME,
-                "/protocol/openid-connect/auth?",
-                urlencode(qs),
-            ]
-        )
+        return keycloak_url("auth", qs)
 
 
 class AccountActionCompleteView(RedirectView):

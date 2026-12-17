@@ -7,6 +7,7 @@ session, which conftest otherwise switches off.
 
 import json
 from base64 import b64encode
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -237,8 +238,38 @@ def test_logout_round_trip_keeps_next(  # noqa: PLR0913
     assert response.url == expected
 
 
-def test_logout_without_gateway_session(client, user):
-    """With no gateway session, logout goes straight to next"""
+def test_logout_without_gateway_session(client, user, settings):
+    """With no gateway session, logout ends Keycloak's session, then goes to next"""
+    settings.KEYCLOAK_BASE_URL = "https://sso.example.edu/"
+    settings.KEYCLOAK_REALM_NAME = "olapps"
+    settings.KEYCLOAK_CLIENT_ID = "learn-client"
+    settings.MITOL_API_BASE_URL = "https://api.learn.example.edu"
+    client.force_login(user)
+
+    response = client.get(reverse("logout"), {"next": "/search"})
+
+    url = urlsplit(response.url)
+    params = parse_qs(url.query)
+    assert url.netloc == "sso.example.edu"
+    assert url.path == "/realms/olapps/protocol/openid-connect/logout"
+    assert params["client_id"] == ["learn-client"]
+    assert params["post_logout_redirect_uri"] == [
+        "https://api.learn.example.edu/logout"
+    ]
+    assert BACKEND_SESSION_KEY not in client.session
+
+    # Keycloak sends state back, with no gateway session.
+    response = client.get(reverse("logout"), {"state": params["state"][0]})
+    assert response.url == "/search"
+
+
+@pytest.mark.parametrize(
+    ("client_id", "middleware_off"), [(None, False), ("learn-client", True)]
+)
+def test_logout_without_keycloak(client, user, settings, client_id, middleware_off):
+    """Where users don't log in through Keycloak, logout goes straight to next"""
+    settings.KEYCLOAK_CLIENT_ID = client_id
+    settings.MITOL_APIGATEWAY_DISABLE_MIDDLEWARE = middleware_off
     client.force_login(user)
 
     response = client.get(reverse("logout"), {"next": "/search"})
