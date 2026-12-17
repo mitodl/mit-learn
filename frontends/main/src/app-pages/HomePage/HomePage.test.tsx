@@ -1,4 +1,5 @@
 import React from "react"
+import invariant from "tiny-invariant"
 import { CourseResourceCertificationTypeCodeEnum } from "api"
 import { urls, setMockResponse } from "api/test-utils"
 import {
@@ -284,10 +285,15 @@ describe("HomePage", () => {
     // A free course's paid certificate, with its price.
     expect(within(learn).getByText("Certificate: $49")).toBeInTheDocument()
     // A self-paced course. The compact card hides the "Starts" label visually
-    // but keeps it for assistive technology.
-    expect(within(learn).getByText("Starts:").parentElement).toHaveTextContent(
-      "Starts:Anytime",
-    )
+    // but keeps it for assistive technology. Scoped to that course's card:
+    // the other course may have a start date, and so a "Starts:" of its own.
+    const selfPaced = within(learn)
+      .getByRole("link", { name: pathways.learn[1].title })
+      .closest("article")
+    invariant(selfPaced instanceof HTMLElement)
+    expect(
+      within(selfPaced).getByText("Starts:").parentElement,
+    ).toHaveTextContent("Starts:Anytime")
 
     const earn = getCard("earn")
     await within(earn).findByRole("link", { name: pathways.earn[0].title })
