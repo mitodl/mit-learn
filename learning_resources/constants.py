@@ -4,6 +4,7 @@ from django.db.models import TextChoices
 from named_enum import ExtendedEnum
 
 FAVORITES_TITLE = "Favorites"
+FAVORITES_DESCRIPTION = "My Favorites"
 
 
 class RunStatus(ExtendedEnum):

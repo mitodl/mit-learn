@@ -5,9 +5,16 @@ from django.contrib.auth import get_user_model
 from django.core.management import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Max, Q
+from keycloak.exceptions import KeycloakError
+from mitol.keycloak import api as keycloak_api
 
-from learning_resources.constants import FAVORITES_TITLE, PrivacyLevel
+from learning_resources.constants import (
+    FAVORITES_DESCRIPTION,
+    FAVORITES_TITLE,
+    PrivacyLevel,
+)
 from learning_resources.models import UserList
+from profiles.api import sync_email_optin_to_keycloak
 from profiles.models import Profile, ProgramCertificate, ProgramLetter
 from profiles.views import user_certificates
 from users.management.commands.backfill_global_id import (
@@ -147,58 +154,77 @@ def merge_profile(old, kept):
     return taken, differ
 
 
-def get_favorites(user):
-    """Return the user's Favorites lists, the one Learn made first leading"""
-    return list(
-        UserList.objects.filter(author=user, title=FAVORITES_TITLE).order_by("id")
-    )
+def opted_out(user):
+    """Return True if the user opted out of email"""
+    return Profile.objects.filter(user=user, email_optin=False).exists()
 
 
-def would_expose_favorites(old, kept):
-    """Return True if private favorites would join a list others can read"""
-    target, *others = [*get_favorites(kept), *get_favorites(old)] or [None]
-    return any(
-        target.privacy_level != PrivacyLevel.private.value
-        and other.privacy_level == PrivacyLevel.private.value
-        for other in others
-        if other.author_id == old.id
-    )
-
-
-def merge_favorites(old, kept):
+def lock_favorites(old, kept):
     """
-    Combine the Favorites lists, which Learn looks up by title, one per user.
+    Return the Favorites lists a merge combines, locked so they can't change.
 
-    The other lists move whole, so this runs before they do.
+    Learn looks the list up by title and expects one per user. The kept
+    account's is used if it has one, and otherwise the old account's first.
 
-    :returns: the learning resource ids added to the kept list, the ones it
-        already had, and the ids of the lists that were emptied and deleted
+    :returns: the list to keep, and the old account's lists to empty into it
+    :rtype: tuple[UserList | None, list[UserList]]
+    """
+    lists = list(
+        UserList.objects.select_for_update()
+        .filter(author__in=[old, kept], title=FAVORITES_TITLE)
+        .order_by("id")
+    )
+    old_lists = [favorites for favorites in lists if favorites.author_id == old.id]
+    kept_lists = [favorites for favorites in lists if favorites.author_id == kept.id]
+    target = next(iter([*kept_lists, *old_lists]), None)
+    return target, [favorites for favorites in old_lists if favorites != target]
+
+
+def favorites_skip_reason(target, emptied):
+    """Return why these Favorites lists can't be combined, or None"""
+    if any(
+        favorites.description not in ("", FAVORITES_DESCRIPTION)
+        or favorites.privacy_level != PrivacyLevel.private.value
+        for favorites in emptied
+    ):
+        # Anyone can call a list Favorites. Deleting this one would lose its
+        # description or break its share link.
+        return "the old account's Favorites list was customized"
+    if emptied and target.privacy_level != PrivacyLevel.private.value:
+        return "private favorites would join a list others can read"
+    return None
+
+
+def merge_favorites(target, emptied):
+    """
+    Move the items of some Favorites lists into another, and delete the lists.
+
+    The old account's other lists move whole, so this runs before they do.
+
+    :returns: the learning resource ids added to the list, the ones it already
+        had, and the ids of the lists that were emptied and deleted
     :rtype: tuple[list[int], list[int], list[int]]
     """
     added, already_there, deleted = [], [], []
-    old_lists = get_favorites(old)
-    favorites = next(iter([*get_favorites(kept), *old_lists]), None)
-    if favorites is None:
+    if target is None:
         return added, already_there, deleted
-    present = set(favorites.children.values_list("child_id", flat=True))
-    last = favorites.children.aggregate(last=Max("position"))["last"]
+    present = set(target.children.values_list("child_id", flat=True))
+    last = target.children.aggregate(last=Max("position"))["last"]
     position = 0 if last is None else last + 1
-    for other in old_lists:
-        if other == favorites:
-            continue
-        for item in other.children.order_by("position", "id"):
+    for favorites in emptied:
+        for item in favorites.children.order_by("position", "id"):
             if item.child_id in present:
                 already_there.append(item.child_id)
                 continue
-            item.parent = favorites
+            item.parent = target
             item.position = position
             item.save()
             position += 1
             present.add(item.child_id)
             added.append(item.child_id)
-        favorites.topics.add(*other.topics.all())
-        deleted.append(other.id)
-        other.delete()
+        target.topics.add(*favorites.topics.all())
+        deleted.append(favorites.id)
+        favorites.delete()
     return added, already_there, deleted
 
 
@@ -358,8 +384,8 @@ class Command(BaseCommand):
 
     This moves them to the second account and deactivates the first. Where both
     accounts have a value, the second account's is kept, except that an email
-    opt-out on either one is. It only reports what it would do unless --commit is
-    given.
+    opt-out on either one is, and Keycloak is told about it. It only reports what
+    it would do unless --commit is given.
     """
 
     help = __doc__
@@ -404,16 +430,44 @@ class Command(BaseCommand):
         merged = 0
         for user_id in list(forked.values_list("id", flat=True)):
             with transaction.atomic():
-                merged += self.merge(user_id, options["scim_id_from"])
+                kept = self.merge(user_id, options["scim_id_from"])
                 if not options["commit"]:
                     transaction.set_rollback(True)
+            if kept is None:
+                continue
+            merged += 1
+            # After the commit, because Keycloak answers this with a SCIM update.
+            if options["commit"] and opted_out(kept):
+                self.opt_out_in_keycloak(kept)
 
         if options["commit"]:
             self.stdout.write(f"Merged {merged} accounts")
         else:
             self.stdout.write(f"Dry run: would merge {merged} accounts. Nothing saved.")
 
-    def skip_reason(self, old, kept):
+    def opt_out_in_keycloak(self, user):
+        """
+        Tell Keycloak the learner opted out of email.
+
+        Its SCIM updates set email_optin, and one that doesn't say otherwise
+        opts the learner in.
+        """
+        if keycloak_api.is_admin_client_configured():
+            try:
+                sync_email_optin_to_keycloak(user, email_optin=False)
+            except KeycloakError as exc:
+                reason = type(exc).__name__
+            else:
+                self.stdout.write("  Keycloak told about the email opt-out")
+                return
+        else:
+            reason = "its admin client isn't configured"
+        self.stdout.write(
+            f"  Keycloak NOT told that user_id={user.id} opted out of email "
+            f"({reason}). Set it there, or its next update opts them back in"
+        )
+
+    def skip_reason(self, old, kept, favorites):
         """Return why a pair has to be left for a person, or None"""
         if not (old.is_active and kept.is_active):
             # Someone may have deactivated it on purpose.
@@ -424,16 +478,17 @@ class Command(BaseCommand):
         if old.email and others.filter(email__iexact=old.email).exists():
             # The address may be someone else's now, and certificates go by it.
             return "a third account has the old account's email"
-        if would_expose_favorites(old, kept):
-            return "private favorites would join a list others can read"
-        return None
+        if old.unsubscribe_uuid and kept.unsubscribe_uuid:
+            # An account has one uuid, and the links in sent emails don't expire.
+            return "both accounts have been sent unsubscribe links"
+        return favorites_skip_reason(*favorites)
 
     def merge(self, user_id, scim_id_from):
         """
         Merge one forked account, reporting ids and field names but no values.
 
-        :returns: True if it was merged, False if it was skipped
-        :rtype: bool
+        :returns: the kept account, or None if the pair was skipped
+        :rtype: User | None
         """
         # Locked in id order. A login or a SCIM update can have changed either
         # row since the list was made, so check them again.
@@ -455,7 +510,7 @@ class Command(BaseCommand):
             or old.scim_external_id != kept.global_id
         ):
             self.stdout.write(f"user_id={old.id} skipped: no longer a forked account")
-            return False
+            return None
 
         self.stdout.write(f"user_id={old.id} into user_id={kept.id}")
         self.stdout.write(
@@ -463,25 +518,21 @@ class Command(BaseCommand):
             f"kept one, which {'has' if kept.scim_external_id else 'lacks'} an "
             "external id"
         )
-        if reason := self.skip_reason(old, kept):
+        favorites = lock_favorites(old, kept)
+        if reason := self.skip_reason(old, kept, favorites):
             self.stdout.write(f"  skipped: {reason}")
-            return False
+            return None
 
         self.report("left on the old account", left_behind(old))
         if old.email.lower() != kept.email.lower():
             self.stdout.write("  the emails differ, the kept account's stays")
-        if old.unsubscribe_uuid and kept.unsubscribe_uuid:
-            self.stdout.write("  unsubscribe links sent to the old account will break")
 
         taken, differ = merge_profile(old, kept)
         self.report("profile fields taken from the old account", taken)
         self.report("profile fields that differ, kept account's stays", differ)
-        if "email_optin" in taken and not old.profile.email_optin:
-            self.stdout.write(
-                "  opted out on the old account: check that Keycloak says so too, "
-                "or its next update opts them back in"
-            )
-        added, already_there, deleted = merge_favorites(old, kept)
+        if opted_out(kept):
+            self.stdout.write("  opted out of email, which --commit tells Keycloak")
+        added, already_there, deleted = merge_favorites(*favorites)
         self.report("favorites added", added)
         self.report("favorites already there", already_there)
         self.report("favorites lists deleted", deleted)
@@ -500,7 +551,7 @@ class Command(BaseCommand):
         lettered, unmatched = keep_certificates(certificates, kept)
         self.report("certificates kept with a new letter", lettered)
         self.report("certificates that no longer match", unmatched)
-        return True
+        return kept
 
     def report(self, name, items):
         """Write one line of the report, if there's anything to say"""
