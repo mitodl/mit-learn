@@ -267,7 +267,7 @@ def test_logout_without_gateway_session(client, user, settings):
     ("client_id", "middleware_off"), [(None, False), ("learn-client", True)]
 )
 def test_logout_without_keycloak(client, user, settings, client_id, middleware_off):
-    """Where users don't log in through Keycloak, logout goes straight to next"""
+    """Without Keycloak or our client ID for it, logout goes straight to next"""
     settings.KEYCLOAK_CLIENT_ID = client_id
     settings.MITOL_APIGATEWAY_DISABLE_MIDDLEWARE = middleware_off
     client.force_login(user)

@@ -100,7 +100,7 @@ class CustomLogoutView(ApiGatewayLogoutView):
             settings.MITOL_APIGATEWAY_DISABLE_MIDDLEWARE
             or not settings.KEYCLOAK_CLIENT_ID
         ):
-            # Users don't log in through Keycloak here.
+            # No Keycloak login to end, or no client ID to end it with.
             return None
         return keycloak_url(
             "logout",
