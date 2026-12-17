@@ -144,9 +144,9 @@ def parse_date(text_date: str) -> datetime:
     return dt_utc
 
 
-# Assume US/Eastern (where MIT is) when no timezone is given, always return UTC
+# Assume Eastern time (where MIT is) when no timezone is given, always return UTC
 DATEPARSER_SETTINGS = {
-    "TIMEZONE": "US/Eastern",
+    "TIMEZONE": "America/New_York",
     "RETURN_AS_TIMEZONE_AWARE": True,
     "TO_TIMEZONE": "UTC",
 }
@@ -166,7 +166,7 @@ def parse_time(date_str: str, time: FormattedTime) -> datetime | None:
     zone = US_TIMEZONES.get(time.tz.upper())
     return dateparser.parse(
         f"{date_str} {time.hour}{time.minute} {time.ampm} {'' if zone else time.tz}",
-        settings={**DATEPARSER_SETTINGS, "TIMEZONE": zone or "US/Eastern"},
+        settings={**DATEPARSER_SETTINGS, "TIMEZONE": zone or "America/New_York"},
     )
 
 
