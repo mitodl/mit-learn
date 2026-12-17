@@ -136,7 +136,7 @@ def parse_date(text_date: str) -> datetime:
         try:
             dt_utc = (
                 dateparser.parse(text_date)
-                .replace(tzinfo=ZoneInfo("US/Eastern"))
+                .replace(tzinfo=ZoneInfo("America/New_York"))
                 .astimezone(UTC)
             )
         except:  # noqa: E722
