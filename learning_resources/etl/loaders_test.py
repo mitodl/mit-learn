@@ -83,6 +83,7 @@ from learning_resources.etl.practice_problems_test import (
     _node,
     structured_markdown,
 )
+from learning_resources.etl.problem_assessment import concepts_checksum
 from learning_resources.etl.utils import get_s3_prefix_for_source
 from learning_resources.etl.xpro import _parse_datetime
 from learning_resources.factories import (
@@ -4657,6 +4658,66 @@ def test_load_learning_materials_practice_problems_reloaded(mocker, settings):
     content_file.save()
     loaders.load_learning_materials(run, [])
     assert LearningResource.objects.get(id=ids["1"]).published is False
+
+
+@pytest.fixture
+def mock_assess(mocker):
+    """Judge problem 2 unlikely to stand on its own, and problem 1 likely to"""
+
+    def assess(problem, _course_title):
+        problem.challenge_level = "foundational"
+        problem.standalone_probability = 0.1 if problem.number == "2" else 0.9
+
+    return mocker.patch(
+        "learning_resources.etl.loaders.assess_problem", side_effect=assess
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("mock_assess")
+def test_load_learning_materials_practice_problems_quality(
+    mocker, settings, django_capture_on_commit_callbacks
+):
+    """Problems unlikely to stand on their own are stored but not published"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    settings.PRACTICE_PROBLEM_MIN_STANDALONE_PROBABILITY = 0
+    run, content_file = _practice_problem_setup()
+    mock_index = mocker.patch("learning_resources.etl.loaders.update_index")
+    mock_tag = mocker.patch("learning_resources.tasks.tag_practice_problem_concepts")
+
+    # no threshold: the answers are only recorded
+    with django_capture_on_commit_callbacks(execute=True):
+        loaders.load_learning_materials(run, [content_file.id])
+    good = PracticeProblem.objects.get(number="1")
+    bad = PracticeProblem.objects.get(number="2")
+    assert good.challenge_level == "foundational"
+    assert bad.standalone_probability == 0.1
+    assert bad.learning_resource.published is True
+    mock_tag.delay.assert_called_once_with([good.id, bad.id])
+
+    # with one, a problem already published is unpublished
+    settings.PRACTICE_PROBLEM_MIN_STANDALONE_PROBABILITY = 0.5
+    mock_tag.reset_mock()
+    mock_index.reset_mock()
+    with django_capture_on_commit_callbacks(execute=True):
+        loaders.load_learning_materials(run, [content_file.id])
+    bad = PracticeProblem.objects.get(id=bad.id)
+    good = PracticeProblem.objects.get(id=good.id)
+    assert bad.learning_resource.published is False
+    assert good.learning_resource.published is True
+    assert list(run.learning_resource.children.values_list("child_id", flat=True)) == [
+        good.learning_resource_id
+    ]
+    mock_index.assert_any_call(bad.learning_resource, False)  # noqa: FBT003
+    mock_tag.delay.assert_called_once_with([good.id])
+
+    # concepts are not read again while the problem is the same
+    good.concepts_checksum = concepts_checksum(good, run.learning_resource.title)
+    good.save()
+    mock_tag.reset_mock()
+    with django_capture_on_commit_callbacks(execute=True):
+        loaders.load_learning_materials(run, [content_file.id])
+    mock_tag.delay.assert_not_called()
 
 
 @pytest.mark.django_db

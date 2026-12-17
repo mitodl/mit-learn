@@ -1217,6 +1217,21 @@ CREATE_HIDDEN_OCW_LEARNING_MATERIALS = get_bool(
     "CREATE_HIDDEN_OCW_LEARNING_MATERIALS", default=False
 )
 
+# Practice problems a decision model finds less likely than this to stand on
+# their own (unlike "Axler, page 19, exercise 5.") are not published. 0 publishes
+# every problem and only records the probability, to choose a threshold from.
+# Choose one per OL_LLM_DECISION_MODEL: models' probabilities are not comparable.
+PRACTICE_PROBLEM_MIN_STANDALONE_PROBABILITY = get_float(
+    name="PRACTICE_PROBLEM_MIN_STANDALONE_PROBABILITY", default=0.0
+)
+# Practice problems with a figure likelier than this to be cut off (badly
+# cropped, with sliced text) are not published. 1 publishes every problem and
+# only records the probability. It is 1 for a figure with text on its border, so
+# any lower value rejects those.
+PRACTICE_PROBLEM_MAX_FIGURE_CUT_OFF_PROBABILITY = get_float(
+    name="PRACTICE_PROBLEM_MAX_FIGURE_CUT_OFF_PROBABILITY", default=1.0
+)
+
 # separate secret keys for unsubscribe
 UNSUBSCRIBE_SECRET_KEY = get_string("UNSUBSCRIBE_SECRET_KEY", None)
 if not UNSUBSCRIBE_SECRET_KEY:

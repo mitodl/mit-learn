@@ -1015,6 +1015,8 @@ paths:
             - url
             - resource_type_group
             - resource_category
+            - challenge_level
+            - concept
             - published
             - next_start_date
             - views
@@ -1039,6 +1041,8 @@ paths:
               * `url` - Url
               * `resource_type_group` - Resource Type Group
               * `resource_category` - Resource Category
+              * `challenge_level` - Challenge Level
+              * `concept` - Concept
               * `published` - Published
               * `next_start_date` - Next Start Date
               * `views` - Views
@@ -1050,9 +1054,9 @@ paths:
           `ocw_topic` - Ocw Topic\n* `level` - Level\n* `department` - Department\n*
           `platform` - Platform\n* `offered_by` - Offered By\n* `delivery` - Delivery\n*
           `title` - Title\n* `url` - Url\n* `resource_type_group` - Resource Type
-          Group\n* `resource_category` - Resource Category\n* `published` - Published\n*
-          `next_start_date` - Next Start Date\n* `views` - Views\n* `created_on` -
-          Created On"
+          Group\n* `resource_category` - Resource Category\n* `challenge_level` -
+          Challenge Level\n* `concept` - Concept\n* `published` - Published\n* `next_start_date`
+          - Next Start Date\n* `views` - Views\n* `created_on` - Created On"
       - in: query
         name: certification
         schema:
@@ -1079,6 +1083,23 @@ paths:
           Credential\n* `professional` - Professional Certificate\n* `completion`
           - Certificate of Completion\n* `none` - No Certificate"
       - in: query
+        name: challenge_level
+        schema:
+          type: array
+          items:
+            enum:
+            - foundational
+            - intermediate
+            - stretch
+            type: string
+            description: |-
+              * `foundational` - Foundational
+              * `intermediate` - Intermediate
+              * `stretch` - Stretch
+        description: "The challenge level of the practice problem             \n\n*
+          `foundational` - Foundational\n* `intermediate` - Intermediate\n* `stretch`
+          - Stretch"
+      - in: query
         name: completeness_penalty
         schema:
           type: number
@@ -1088,6 +1109,14 @@ paths:
         description: Fraction of its own score a resource with completeness 0 gives
           up, scaled linearly by incompleteness. 0 disables the penalty. Defaults
           to the server's configured weight when omitted.
+      - in: query
+        name: concept
+        schema:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        description: The name of a concept the practice problem practices
       - in: query
         name: content_keyword_weight
         schema:
@@ -1762,6 +1791,20 @@ components:
       - Yes, I am looking for a certificate
       - No, I am not looking for a certificate
       - Not Sure
+    ChallengeLevelEnum:
+      enum:
+      - foundational
+      - intermediate
+      - stretch
+      type: string
+      description: |-
+        * `foundational` - Foundational
+        * `intermediate` - Intermediate
+        * `stretch` - Stretch
+      x-enum-descriptions:
+      - Foundational
+      - Intermediate
+      - Stretch
     Channel:
       oneOf:
       - $ref: '#/components/schemas/TopicChannel'
@@ -5295,11 +5338,31 @@ components:
         points:
           type: string
           readOnly: true
+        challenge_level:
+          readOnly: true
+          description: |-
+            Its challenge level; blank if it was not judged
+
+            * `foundational` - Foundational
+            * `intermediate` - Intermediate
+            * `stretch` - Stretch
+          oneOf:
+          - $ref: '#/components/schemas/ChallengeLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        concepts:
+          type: array
+          items:
+            type: string
+            maxLength: 256
+          readOnly: true
+          description: The concepts it practices, as named by a language model
         source:
           allOf:
           - $ref: '#/components/schemas/PracticeProblemSource'
           readOnly: true
       required:
+      - challenge_level
+      - concepts
       - context
       - document_title
       - number

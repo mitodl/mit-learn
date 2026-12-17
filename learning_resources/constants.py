@@ -395,6 +395,16 @@ LEARNING_RESOURCE_SORTBY_OPTIONS = {
 }
 
 
+class PracticeProblemChallengeLevel(ExtendedEnum):
+    """
+    Enum for a practice problem's challenge level, easiest first
+    """
+
+    foundational = "Foundational"
+    intermediate = "Intermediate"
+    stretch = "Stretch"
+
+
 class LevelType(ExtendedEnum):
     """
     Enum for resource (run) level.

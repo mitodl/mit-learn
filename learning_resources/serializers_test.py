@@ -249,7 +249,10 @@ def test_serialize_document_resource_with_content_files():
 def test_serialize_practice_problem_resource():
     """A practice problem is serialized with its source, without its solution"""
     problem = factories.PracticeProblemFactory.create(
-        pages=[2, 3], context="Take $g = 9.8$."
+        pages=[2, 3],
+        context="Take $g = 9.8$.",
+        challenge_level="stretch",
+        concepts=["Kinematics"],
     )
     problem.refresh_from_db()
     run = problem.content_file.run
@@ -267,6 +270,8 @@ def test_serialize_practice_problem_resource():
         "pages": [2, 3],
         "topics": [],
         "points": "",
+        "challenge_level": "stretch",
+        "concepts": ["Kinematics"],
         "source": {
             "course_id": run.learning_resource.id,
             "course_title": run.learning_resource.title,
