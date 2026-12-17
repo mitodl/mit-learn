@@ -18,6 +18,7 @@ from retry import retry
 from learning_resources.constants import (
     CONTENT_TYPE_PAGE,
     CONTENT_TYPE_VIDEO,
+    OCW_DEFAULT_LICENSE,
     VALID_FILE_TYPES,
     Availability,
     Format,
@@ -345,6 +346,7 @@ def transform_contentfile(
         "content_tags": contentfile_data.get("learning_resource_types"),
         "published": True,
         "file_extension": file_extension,
+        "license": contentfile_data.get("license") or OCW_DEFAULT_LICENSE,
     }
 
     if not file_s3_path.startswith("courses"):

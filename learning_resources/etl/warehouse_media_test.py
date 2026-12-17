@@ -8,6 +8,8 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from learning_resources.constants import (
+    CC_LICENSES_URL,
+    OCW_DEFAULT_LICENSE,
     LearningResourceRelationTypes,
     LearningResourceType,
     PlatformType,
@@ -697,6 +699,33 @@ def test_sync_youtube_as_a_shadow_compares_content_file_topics_as_they_are(
     assert unchanged[LearningResourceType.video.name].details["changed"] == {}
     assert changed[LearningResourceType.video.name].details["changed"] == {
         "vid-a": {"topics": [["Physics"], ["Optics", "Physics"]]}
+    }
+
+
+def test_sync_youtube_as_a_shadow_compares_content_file_licenses(
+    warehouse_owns_youtube,
+):
+    """load_video_with_content_file copies its content file's license to the video"""
+    run = LearningResourceRunFactory.create(published=True)
+    content_file = ContentFileFactory.create(
+        youtube_id="vid-a", run=run, license=OCW_DEFAULT_LICENSE
+    )
+    views = (
+        [channel_row()],
+        [playlist_row("PL-ocw", create_videos=0)],
+        [membership_row("PL-ocw", "vid-a", 0)],
+        [video_row("vid-a")],
+    )
+    sync_and_load_youtube(*views)
+    by_nc = f"{CC_LICENSES_URL}by-nc/4.0/"
+
+    unchanged = shadow_youtube(*views)
+    ContentFile.objects.filter(id=content_file.id).update(license=by_nc)
+    changed = shadow_youtube(*views)
+
+    assert unchanged[LearningResourceType.video.name].details["changed"] == {}
+    assert changed[LearningResourceType.video.name].details["changed"] == {
+        "vid-a": {"video.license": [OCW_DEFAULT_LICENSE, by_nc]}
     }
 
 

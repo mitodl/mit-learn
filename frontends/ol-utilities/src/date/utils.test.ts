@@ -30,6 +30,25 @@ describe("formatDurationHuman", () => {
   })
 })
 
+describe("formatDuration", () => {
+  test.each([
+    { value: "PT45S", short: "45 sec", long: "45 seconds" },
+    { value: "PT12M", short: "12 min", long: "12 minutes" },
+    { value: "PT1H1M", short: "1 hr 1 min", long: "1 hour 1 minute" },
+    { value: "PT2H", short: "2 hr", long: "2 hours" },
+    // nearest minute, carried into the hour
+    { value: "PT59M40S", short: "1 hr", long: "1 hour" },
+    { value: "PT1M29S", short: "1 min", long: "1 minute" },
+  ])("$value reads '$short' or '$long'", ({ value, short, long }) => {
+    expect(u.formatDuration(value)).toBe(short)
+    expect(u.formatDuration(value, "long")).toBe(long)
+  })
+
+  test.each(["PT0S", ""])("%p has no duration", (value) => {
+    expect(u.formatDuration(value)).toBe("")
+  })
+})
+
 describe("formatCalendarDays", () => {
   const FAKE_NOW = "2024-01-15T12:00:00Z"
 
