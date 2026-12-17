@@ -12,6 +12,7 @@ import { NewsEditor } from "./NewsEditor"
 import type { WebsiteContent } from "api/v1"
 import type { JSONContent } from "@tiptap/react"
 import { renderWithProviders } from "@/test-utils"
+import { selectInEditor } from "@/test-utils/editor"
 
 /**
  * Publishing now asks for confirmation, so a draft -> published save takes a
@@ -163,10 +164,8 @@ describe("NewsEditor - Content Editing and Saving", () => {
 
       // Awaited: under load the editor's content mounts after its container.
       const heading = await screen.findByRole("heading", { level: 1 })
-      await userEvent.click(heading)
-
-      await userEvent.keyboard("{Control>}a{/Control}{Delete}")
-      await userEvent.type(heading, "Updated Title")
+      await selectInEditor(heading, "all")
+      await userEvent.keyboard("Updated Title")
 
       const updateButton = await screen.findByRole(
         "button",
@@ -223,10 +222,8 @@ describe("NewsEditor - Content Editing and Saving", () => {
 
       const article = await setupEditor(initialContent, 201, "Article Title")
 
-      const paragraph = screen.getByText("Original paragraph text")
-      await userEvent.click(paragraph)
-      await userEvent.keyboard("{Control>}a{/Control}")
-      await userEvent.type(paragraph, " with some more text")
+      await selectInEditor(screen.getByText("Original paragraph text"))
+      await userEvent.keyboard(" with some more text")
 
       const updateButton = await screen.findByRole("button", {
         name: /Update|Publish/,
@@ -355,8 +352,7 @@ describe("NewsEditor - Content Editing and Saving", () => {
         heading = h1!
       })
 
-      await userEvent.click(heading!)
-      await userEvent.keyboard("{Control>}a{/Control}")
+      await selectInEditor(heading!, "all")
       await userEvent.keyboard("{Delete}")
 
       await waitFor(() => {
@@ -407,8 +403,8 @@ describe("NewsEditor - Content Editing and Saving", () => {
         editor.querySelector("h1") || editor.querySelector("[data-placeholder]")
       if (!heading) throw new Error("Heading element not found")
 
-      await userEvent.click(heading)
-      await userEvent.type(heading, "Article Title")
+      await selectInEditor(heading)
+      await userEvent.keyboard("Article Title")
 
       await waitFor(() => {
         expect(updateButton).not.toBeDisabled()
@@ -452,10 +448,8 @@ describe("NewsEditor - Content Editing and Saving", () => {
         AUTOSAVE_DELAY_MS,
       )
 
-      const paragraph = screen.getByText("Content")
-      await userEvent.click(paragraph)
-      await userEvent.keyboard("{Control>}a{/Control}")
-      await userEvent.type(paragraph, "Updated content")
+      await selectInEditor(screen.getByText("Content"), "all")
+      await userEvent.keyboard("Updated content")
 
       const updatedNewsItem = {
         ...newsItem,
@@ -525,10 +519,8 @@ describe("NewsEditor - Content Editing and Saving", () => {
         { code: 500 },
       )
 
-      const paragraph = screen.getByText("Content")
-      await userEvent.click(paragraph)
-      await userEvent.keyboard("{Control>}a{/Control}")
-      await userEvent.type(paragraph, "Updated content")
+      await selectInEditor(screen.getByText("Content"), "all")
+      await userEvent.keyboard("Updated content")
 
       const updateButton = await screen.findByRole("button", {
         name: /Update|Publish/,
@@ -578,10 +570,8 @@ describe("NewsEditor - Content Editing and Saving", () => {
         editor.querySelector("h1") || editor.querySelector("[data-placeholder]")
       if (!heading) throw new Error("Heading element not found")
 
-      await userEvent.click(heading)
-
-      await userEvent.keyboard("{Control>}a{/Control}")
-      await userEvent.type(heading, "My Article", { delay: 0 })
+      await selectInEditor(heading)
+      await userEvent.keyboard("My Article")
 
       // Wait for the text to be updated in the editor
       await waitFor(() => {
