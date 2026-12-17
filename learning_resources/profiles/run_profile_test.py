@@ -44,7 +44,7 @@ def _evidence(source_id="S01", **fields):
     }
 
 
-def _unit_output(files, concepts=(), skills=(), assumed=()):
+def _unit_output(files, concepts=(), skills=(), prerequisites=()):
     return {
         "summary": "The unit teaches mechanics.",
         "concepts": [
@@ -68,16 +68,16 @@ def _unit_output(files, concepts=(), skills=(), assumed=()):
             }
             for index, label in enumerate(skills, 1)
         ],
-        "assumed_knowledge": [
+        "prerequisites": [
             {
-                "id": f"a{index}",
+                "id": f"p{index}",
                 "label": label,
                 "description": f"Relies on {label}.",
                 "how_used": "in worked examples",
                 "flagged_as_prior": True,
                 "evidence": [_evidence(), _evidence("S02")],
             }
-            for index, label in enumerate(assumed, 1)
+            for index, label in enumerate(prerequisites, 1)
         ],
         "assessment_expectations": [],
         "extraction_notes": [],
@@ -156,7 +156,7 @@ def resource():
             first_files,
             concepts=[("Newton's second law", "taught"), ("Vectors", "used")],
             skills=["Draw a free-body diagram"],
-            assumed=["Derivatives"],
+            prerequisites=["Derivatives"],
         ),
     )
     second_extraction = ClaimExtractionFactory.create(
@@ -171,7 +171,7 @@ def resource():
             "summary": "A resource on mechanics.",
             "summary_claim_ids": ["U01:c1", "ctx:aud:0"],
             "audience": [{"text": "First-years.", "claim_ids": ["ctx:aud:0"]}],
-            "main_topics": [
+            "concepts": [
                 {
                     "label": "Dynamics",
                     "description": "Forces and motion.",
@@ -179,16 +179,14 @@ def resource():
                     "concept_claim_ids": ["U01:c1"],
                 }
             ],
-            "learning_outcomes": [
-                {"text": "Draw free-body diagrams.", "claim_ids": ["U01:s1"]}
-            ],
-            "inferred_preparation": [
+            "skills": [{"text": "Draw free-body diagrams.", "claim_ids": ["U01:s1"]}],
+            "prerequisites": [
                 {
                     "label": "Derivatives",
                     "description": "Differentiate polynomials.",
                     "rationale": "Used in U01.",
                     "first_needed_unit_id": "U01",
-                    "assumed_claim_ids": ["U01:a1"],
+                    "prerequisite_claim_ids": ["U01:p1"],
                     "taught_before_first_use_claim_ids": [],
                     "taught_after_first_use_claim_ids": ["U02:c1"],
                     "confidence": "high",
@@ -196,7 +194,7 @@ def resource():
                     "review_note": "taught later",
                 }
             ],
-            "excluded_inferred_preparation": [],
+            "excluded_prerequisites": [],
             "coverage_limitations": [
                 {"text": "U02 has no assessments.", "claim_ids": ["U02", "ctx:notes"]},
                 {"text": "Truncated: 1.", "claim_ids": [], "from_code": True},
@@ -245,14 +243,14 @@ def test_build_run_profile_claims(resource):
         "U01:c1",
         "U01:c2",
         "U01:s1",
-        "U01:a1",
+        "U01:p1",
         "U02:summary",
         "U02:c1",
         "run:summary:0",
         "run:audience:0",
-        "run:topic:0",
-        "run:outcome:0",
-        "run:preparation:0",
+        "run:concept:0",
+        "run:skill:0",
+        "run:prerequisite:0",
         "run:limitation:0",
         "run:limitation:1",
     }
@@ -269,8 +267,8 @@ def test_build_run_profile_claims(resource):
         "teaching_status": "taught",
         "content_file_ref": None,
     }
-    assert claims["U01:a1"].kind == ProfileClaim.Kind.ASSUMED
-    assert claims["U01:a1"].data["how_used"] == "in worked examples"
+    assert claims["U01:p1"].kind == ProfileClaim.Kind.PREREQUISITE
+    assert claims["U01:p1"].data["how_used"] == "in worked examples"
     assert claims["U02:c1"].unit == second
     prerequisite = claims["ctx:prereq:0"]
     assert prerequisite.kind == ProfileClaim.Kind.CONTEXT
@@ -287,7 +285,7 @@ def test_build_run_profile_claims(resource):
     assert claims["ctx:aud:0"].data == {"field": "stated_audience"}
 
     _, first_files, _ = resource["files"]
-    evidence = list(claims["U01:a1"].evidence.order_by("id"))
+    evidence = list(claims["U01:p1"].evidence.order_by("id"))
     assert [item.content_file for item in evidence] == first_files
     assert evidence[0].content_checksum == first_files[0].checksum
     assert evidence[0].passage == "a quoted passage here"
@@ -379,9 +377,9 @@ def test_build_run_profile_run_claims(resource):
     assert [claim.display_id for claim in run_claims] == [
         "run:summary:0",
         "run:audience:0",
-        "run:topic:0",
-        "run:outcome:0",
-        "run:preparation:0",
+        "run:concept:0",
+        "run:skill:0",
+        "run:prerequisite:0",
         "run:limitation:0",
         "run:limitation:1",
     ]
@@ -403,42 +401,44 @@ def test_build_run_profile_run_claims(resource):
     assert audience.description == "First-years."
     assert list(audience.cited_claims.all()) == [claims["ctx:aud:0"]]
 
-    topic = claims["run:topic:0"]
-    assert topic.kind == ProfileClaim.Kind.TOPIC
-    assert topic.label == "Dynamics"
-    assert topic.description == "Forces and motion."
-    assert list(topic.cited_claims.all()) == [claims["U01:c1"]]
-    assert list(topic.cited_units.all()) == [first]
+    concept = claims["run:concept:0"]
+    assert concept.level == ProfileClaim.Level.RUN
+    assert concept.kind == ProfileClaim.Kind.CONCEPT
+    assert concept.label == "Dynamics"
+    assert concept.description == "Forces and motion."
+    assert list(concept.cited_claims.all()) == [claims["U01:c1"]]
+    assert list(concept.cited_units.all()) == [first]
 
-    outcome = claims["run:outcome:0"]
-    assert outcome.uid == f"r:{run_extraction.key[:12]}:outcome:0"
-    assert outcome.kind == ProfileClaim.Kind.OUTCOME
-    assert outcome.label == "Draw free-body diagrams."
-    assert outcome.description == "Draw free-body diagrams."
-    assert outcome.data == {"claim_ids": ["U01:s1"]}
-    assert list(outcome.cited_claims.all()) == [claims["U01:s1"]]
-    assert not outcome.cited_units.exists()
+    skill = claims["run:skill:0"]
+    assert skill.uid == f"r:{run_extraction.key[:12]}:skill:0"
+    assert skill.level == ProfileClaim.Level.RUN
+    assert skill.kind == ProfileClaim.Kind.SKILL
+    assert skill.label == "Draw free-body diagrams."
+    assert skill.description == "Draw free-body diagrams."
+    assert skill.data == {"claim_ids": ["U01:s1"]}
+    assert list(skill.cited_claims.all()) == [claims["U01:s1"]]
+    assert not skill.cited_units.exists()
 
 
 def test_build_run_profile_run_claims_cite_units(resource):
-    """Preparation items and limitations link the units they name or cite"""
+    """Prerequisites and limitations link the units they name or cite"""
     profile, _ = build_run_profile(resource["run_extraction"])
 
     _, first, second = resource["units"]
     claims = {claim.display_id: claim for claim in profile.claims.all()}
-    preparation = claims["run:preparation:0"]
-    assert preparation.kind == ProfileClaim.Kind.PREPARATION
-    assert preparation.label == "Derivatives"
-    assert preparation.description == "Differentiate polynomials."
-    assert preparation.data["rationale"] == "Used in U01."
-    assert preparation.data["review_note"] == "taught later"
-    assert preparation.data["taught_after_first_use_claim_ids"] == ["U02:c1"]
-    assert "label" not in preparation.data
-    assert "description" not in preparation.data
-    assert set(preparation.cited_claims.all()) == {claims["U01:a1"], claims["U02:c1"]}
-    assert list(claims["U02:c1"].cited_by.all()) == [preparation]
+    prerequisite = claims["run:prerequisite:0"]
+    assert prerequisite.kind == ProfileClaim.Kind.PREREQUISITE
+    assert prerequisite.label == "Derivatives"
+    assert prerequisite.description == "Differentiate polynomials."
+    assert prerequisite.data["rationale"] == "Used in U01."
+    assert prerequisite.data["review_note"] == "taught later"
+    assert prerequisite.data["taught_after_first_use_claim_ids"] == ["U02:c1"]
+    assert "label" not in prerequisite.data
+    assert "description" not in prerequisite.data
+    assert set(prerequisite.cited_claims.all()) == {claims["U01:p1"], claims["U02:c1"]}
+    assert list(claims["U02:c1"].cited_by.all()) == [prerequisite]
     # first needed in U01, taught in U02
-    assert set(preparation.cited_units.all()) == {first, second}
+    assert set(prerequisite.cited_units.all()) == {first, second}
 
     limitation, from_code = claims["run:limitation:0"], claims["run:limitation:1"]
     assert limitation.kind == ProfileClaim.Kind.LIMITATION
@@ -457,8 +457,10 @@ def test_changed_file_evidence_left_out(resource):
 
     profile, _ = build_run_profile(resource["run_extraction"])
 
-    assumed = profile.claims.get(display_id="U01:a1")
-    assert [item.content_file for item in assumed.evidence.all()] == [first_files[0]]
+    prerequisite = profile.claims.get(display_id="U01:p1")
+    assert [item.content_file for item in prerequisite.evidence.all()] == [
+        first_files[0]
+    ]
 
 
 @pytest.mark.parametrize(
@@ -483,8 +485,8 @@ def test_unread_file_change_keeps_evidence(resource, change):
 
     profile, _ = build_run_profile(resource["run_extraction"])
 
-    assumed = profile.claims.get(display_id="U01:a1")
-    evidence = list(assumed.evidence.order_by("id"))
+    prerequisite = profile.claims.get(display_id="U01:p1")
+    evidence = list(prerequisite.evidence.order_by("id"))
     assert [item.content_file for item in evidence] == first_files
     assert evidence[1].content_checksum == first_files[1].checksum
 
@@ -511,7 +513,7 @@ def test_evidence_spans_offset_into_raw_content(resource):
         )
     span = {"span_start": 7, "span_end": 28}
     output = extraction.output
-    output["assumed_knowledge"][0]["evidence"] = [
+    output["prerequisites"][0]["evidence"] = [
         _evidence(**span),
         _evidence("S02", **span),
     ]
@@ -520,7 +522,7 @@ def test_evidence_spans_offset_into_raw_content(resource):
 
     profile, _ = build_run_profile(resource["run_extraction"])
 
-    evidence = list(profile.claims.get(display_id="U01:a1").evidence.order_by("id"))
+    evidence = list(profile.claims.get(display_id="U01:p1").evidence.order_by("id"))
     assert [item.content_file for item in evidence] == first_files
     assert [(item.span_start, item.span_end) for item in evidence] == [
         (7, 28),
@@ -546,8 +548,8 @@ def test_source_without_text_checksum(resource, checksum_matches):
 
     profile, _ = build_run_profile(resource["run_extraction"])
 
-    assumed = profile.claims.get(display_id="U01:a1")
-    assert [item.content_file for item in assumed.evidence.order_by("id")] == (
+    prerequisite = profile.claims.get(display_id="U01:p1")
+    assert [item.content_file for item in prerequisite.evidence.order_by("id")] == (
         first_files if checksum_matches else first_files[:1]
     )
 
@@ -567,8 +569,8 @@ def test_source_without_text_checksum_stale_file_checksum(resource):
 
     profile, _ = build_run_profile(resource["run_extraction"])
 
-    assumed = profile.claims.get(display_id="U01:a1")
-    assert [item.content_file for item in assumed.evidence.order_by("id")] == (
+    prerequisite = profile.claims.get(display_id="U01:p1")
+    assert [item.content_file for item in prerequisite.evidence.order_by("id")] == (
         first_files[:1]
     )
 
@@ -689,8 +691,8 @@ def test_profile_rebuilt_when_file_recreated(resource, replace):
     profile, built = build_run_profile(resource["run_extraction"])
 
     assert built is True
-    assumed = profile.claims.get(display_id="U01:a1")
-    assert [item.content_file for item in assumed.evidence.order_by("id")] == [
+    prerequisite = profile.claims.get(display_id="U01:p1")
+    assert [item.content_file for item in prerequisite.evidence.order_by("id")] == [
         first_files[0],
         new,
     ]

@@ -1754,9 +1754,9 @@ class RunProfile(TimestampedModel):
 class ProfileClaim(models.Model):
     """
     One claim of a run profile: a unit's claim or summary, a context claim, or
-    an item of the run extraction (its summary, an audience, main topic,
-    learning outcome, inferred preparation or coverage limitation), which
-    cites the unit and context claims it rests on
+    an item of the run extraction (its summary, an audience, concept, skill,
+    prerequisite or coverage limitation), which cites the unit and context
+    claims it rests on
     """
 
     class Level(models.TextChoices):
@@ -1764,9 +1764,11 @@ class ProfileClaim(models.Model):
         RUN = "run", "Run"
 
     class Kind(models.TextChoices):
+        # a unit's claims; the run extraction's concepts, skills and
+        # prerequisites too, at the run level
         CONCEPT = "concept", "Concept"
         SKILL = "skill", "Skill"
-        ASSUMED = "assumed", "Assumed knowledge"
+        PREREQUISITE = "prerequisite", "Prerequisite"
         ASSESSMENT = "assessment", "Assessment expectation"
         # the context unit's claims
         CONTEXT = "context", "Context"
@@ -1774,20 +1776,17 @@ class ProfileClaim(models.Model):
         # unit level
         SUMMARY = "summary", "Summary"
         AUDIENCE = "audience", "Audience"
-        TOPIC = "topic", "Main topic"
-        OUTCOME = "outcome", "Learning outcome"
-        PREPARATION = "preparation", "Inferred preparation"
         LIMITATION = "limitation", "Coverage limitation"
 
     profile = models.ForeignKey(
         RunProfile, related_name="claims", on_delete=models.CASCADE
     )
     # stable across rebuilds while the extraction and unit are unchanged:
-    # "u:91be07aa13cd:4211:a4" (extraction key, unit id, claim id), or
+    # "u:91be07aa13cd:4211:p4" (extraction key, unit id, claim id), or
     # "r:91be07aa13cd:summary:0" for a run claim
     uid = models.CharField(max_length=64)
-    # the id the run step cites it by: "U03:a4", "ctx:prereq:0"; run claims
-    # have ids of their own: "run:summary:0", "run:outcome:0", "run:preparation:0";
+    # the id the run step cites it by: "U03:p4", "ctx:prereq:0"; run claims
+    # have ids of their own: "run:summary:0", "run:skill:0", "run:prerequisite:0";
     # a unit's summary is "U03:summary"
     display_id = models.CharField(max_length=32)
     level = models.CharField(max_length=16, choices=Level.choices)
@@ -1813,8 +1812,8 @@ class ProfileClaim(models.Model):
     cited_claims = models.ManyToManyField(
         "self", symmetrical=False, blank=True, related_name="cited_by"
     )
-    # run claim -> the units it names: a topic's units, where a preparation
-    # item is first needed and taught, a unit a limitation cites
+    # run claim -> the units it names: a concept's units, where a prerequisite
+    # is first needed and taught, a unit a limitation cites
     cited_units = models.ManyToManyField(
         Unit, related_name="citing_profile_claims", blank=True
     )

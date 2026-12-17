@@ -65,17 +65,17 @@ def _unit_out(prompt):
                     ],
                 }
             ],
-            "assumed_knowledge": [],
+            "prerequisites": [],
             "assessment_expectations": [],
             "extraction_notes": [],
         }
     )
 
 
-def _assumed(source_id, text, label, *, flagged_as_prior=False):
+def _prerequisite(source_id, text, label, *, flagged_as_prior=False):
     return {
         "label": label,
-        "description": f"{label}, assumed",
+        "description": f"{label}, a prerequisite",
         "how_used": "Used without explanation",
         "flagged_as_prior": flagged_as_prior,
         "evidence": [{"source_id": source_id, "passage": text, "locator": None}],
@@ -83,12 +83,12 @@ def _assumed(source_id, text, label, *, flagged_as_prior=False):
 
 
 def _part_out(prompt):
-    """Return a part's extraction: a unit's, with assumed knowledge"""
+    """Return a part's extraction: a unit's, with prerequisites"""
     output = _unit_out(prompt).model_dump()
     source_id, text = _SOURCE.findall(prompt)[0]
-    output["assumed_knowledge"] = [
-        _assumed(source_id, text, "Newton's second law"),
-        _assumed(source_id, text, "Algebra", flagged_as_prior="PART 2 " in prompt),
+    output["prerequisites"] = [
+        _prerequisite(source_id, text, "Newton's second law"),
+        _prerequisite(source_id, text, "Algebra", flagged_as_prior="PART 2 " in prompt),
     ]
     return UnitExtraction.model_validate(output)
 
@@ -105,7 +105,7 @@ def _merged(label, part_claim_ids, **fields):
 def _merge_out(_prompt):
     """Return a merge of a two-part unit's parts, with claims code should drop"""
     concept = {"kind": "concept", "teaching_status": "used"}
-    assumed = {"how_used": "Used without explanation", "flagged_as_prior": False}
+    prerequisite = {"how_used": "Used without explanation", "flagged_as_prior": False}
     return UnitMergeExtraction.model_validate(
         {
             "summary": "The whole unit teaches forces.",
@@ -115,11 +115,11 @@ def _merge_out(_prompt):
                 _merged("Mislabeled", ["P1:s1"], **concept),
             ],
             "skills": [_merged("Draw a free-body diagram", ["P1:s1", "P2:s1"])],
-            "assumed_knowledge": [_merged("Algebra", ["P1:a2", "P2:a2"], **assumed)],
-            # each part assumes Newton's second law, which the parts teach
-            "taught_assumed_knowledge": [
-                {"part_claim_id": "P1:a1", "taught_by": ["P1:c1"]},
-                {"part_claim_id": "P2:a1", "taught_by": ["P2:c1"]},
+            "prerequisites": [_merged("Algebra", ["P1:p2", "P2:p2"], **prerequisite)],
+            # each part needs Newton's second law, which the parts teach
+            "taught_prerequisites": [
+                {"part_claim_id": "P1:p1", "taught_by": ["P1:c1"]},
+                {"part_claim_id": "P2:p1", "taught_by": ["P2:c1"]},
             ],
             "assessment_expectations": [],
             "extraction_notes": ["Merged notes"],
@@ -465,7 +465,7 @@ def test_unit_over_budget_split(fake_llm):
     assert "=== SOURCE S01" not in second
     assert "## Part 1 of 2 (sources S01-S01)" in merge
     assert "- [P2:c1] [taught] (concept) Newton's second law:" in merge
-    assert "- [P2:a2] Algebra: Algebra, assumed" in merge
+    assert "- [P2:p2] Algebra: Algebra, a prerequisite" in merge
     assert "=== SOURCE" not in merge
 
     parts = _parts(unit)
@@ -543,15 +543,15 @@ def test_split_unit_claims_resolved(fake_llm):
     [skill] = output["skills"]
     assert skill["id"] == "s1"
     assert len(skill["evidence"]) == 2
-    # the assumed items the merge says the unit teaches are left out, and
+    # the prerequisites the merge says the unit teaches are left out, and
     # flagged_as_prior is kept from the part that set it
-    [assumed] = output["assumed_knowledge"]
-    assert assumed["label"] == "Algebra"
-    assert assumed["id"] == "a1"
-    assert assumed["flagged_as_prior"] is True
-    assert output["taught_assumed_knowledge"] == [
-        {"part_claim_id": "P1:a1", "taught_by": ["P1:c1"]},
-        {"part_claim_id": "P2:a1", "taught_by": ["P2:c1"]},
+    [prerequisite] = output["prerequisites"]
+    assert prerequisite["label"] == "Algebra"
+    assert prerequisite["id"] == "p1"
+    assert prerequisite["flagged_as_prior"] is True
+    assert output["taught_prerequisites"] == [
+        {"part_claim_id": "P1:p1", "taught_by": ["P1:c1"]},
+        {"part_claim_id": "P2:p1", "taught_by": ["P2:c1"]},
     ]
     notes = output["extraction_notes"]
     assert notes[0] == "Merged notes"
@@ -563,7 +563,7 @@ def test_split_unit_claims_resolved(fake_llm):
 def test_merge_cannot_strengthen_part_claims(fake_llm):
     """
     The merge's own status and prior flag are replaced by the cited claims',
-    and assumed knowledge it says a merely mentioned concept teaches is kept
+    and a prerequisite it says a merely mentioned concept teaches is kept
     """
 
     def answer(extractor, prompt):
@@ -571,12 +571,12 @@ def test_merge_cannot_strengthen_part_claims(fake_llm):
         output = parsed.model_dump()
         if extractor.schema is UnitMergeExtraction:
             output["concepts"][0]["teaching_status"] = "taught"
-            for item in output["assumed_knowledge"]:
+            for item in output["prerequisites"]:
                 item["flagged_as_prior"] = True
         else:
             for concept in output["concepts"]:
                 concept["teaching_status"] = "mentioned"
-            for item in output["assumed_knowledge"]:
+            for item in output["prerequisites"]:
                 item["flagged_as_prior"] = False
         return extractor.schema.model_validate(output), raw
 
@@ -587,15 +587,15 @@ def test_merge_cannot_strengthen_part_claims(fake_llm):
 
     [concept] = output["concepts"]
     assert concept["teaching_status"] == "mentioned"
-    # no part teaches Newton's second law, so the parts' assumed items for it
+    # no part teaches Newton's second law, so the parts' prerequisites for it
     # are kept, and none is flagged, like the parts' items
-    assert [item["part_claim_ids"] for item in output["assumed_knowledge"]] == [
-        ["P1:a2", "P2:a2"],
-        ["P1:a1"],
-        ["P2:a1"],
+    assert [item["part_claim_ids"] for item in output["prerequisites"]] == [
+        ["P1:p2", "P2:p2"],
+        ["P1:p1"],
+        ["P2:p1"],
     ]
-    assert not any(item["flagged_as_prior"] for item in output["assumed_knowledge"])
-    assert output["taught_assumed_knowledge"] == []
+    assert not any(item["flagged_as_prior"] for item in output["prerequisites"])
+    assert output["taught_prerequisites"] == []
 
 
 def _answer_merge(merge_output):
@@ -620,42 +620,40 @@ def _answer_merge(merge_output):
         (["P9:c1"], True),
     ],
 )
-def test_taught_assumed_knowledge_checked(fake_llm, taught_by, kept):
+def test_taught_prerequisites_checked(fake_llm, taught_by, kept):
     """
-    An assumed item the merge leaves out is left out only when the merge
+    A prerequisite the merge leaves out is left out only when the merge
     cites a part concept that teaches or reviews it
     """
     output = _merge_out("").model_dump()
-    output["taught_assumed_knowledge"][0]["taught_by"] = taught_by
+    output["taught_prerequisites"][0]["taught_by"] = taught_by
     fake_llm.side_effect = _answer_merge(output)
     _split_budget()
 
     output = _generate(_build_unit()).output
 
-    assumed_ids = [item["part_claim_ids"] for item in output["assumed_knowledge"]]
-    assert (["P1:a1"] in assumed_ids) is kept
-    assert [entry["part_claim_id"] for entry in output["taught_assumed_knowledge"]] == (
-        ["P2:a1"] if kept else ["P1:a1", "P2:a1"]
+    prerequisite_ids = [item["part_claim_ids"] for item in output["prerequisites"]]
+    assert (["P1:p1"] in prerequisite_ids) is kept
+    assert [entry["part_claim_id"] for entry in output["taught_prerequisites"]] == (
+        ["P2:p1"] if kept else ["P1:p1", "P2:p1"]
     )
     notes = output["extraction_notes"]
-    assert any(note.startswith("Kept assumed knowledge 'P1:a1'") for note in notes) is (
-        kept
-    )
+    assert any(note.startswith("Kept prerequisite 'P1:p1'") for note in notes) is (kept)
 
 
-def test_taught_assumed_item_cited_by_merge_kept(fake_llm):
-    """An assumed item the merge both keeps and says the unit teaches is kept"""
+def test_taught_prerequisite_cited_by_merge_kept(fake_llm):
+    """A prerequisite the merge both keeps and says the unit teaches is kept"""
     output = _merge_out("").model_dump()
-    output["assumed_knowledge"][0]["part_claim_ids"].append("P1:a1")
+    output["prerequisites"][0]["part_claim_ids"].append("P1:p1")
     fake_llm.side_effect = _answer_merge(output)
     _split_budget()
 
     output = _generate(_build_unit()).output
 
-    [assumed] = output["assumed_knowledge"]
-    assert assumed["part_claim_ids"] == ["P1:a2", "P2:a2", "P1:a1"]
-    assert [entry["part_claim_id"] for entry in output["taught_assumed_knowledge"]] == [
-        "P2:a1"
+    [prerequisite] = output["prerequisites"]
+    assert prerequisite["part_claim_ids"] == ["P1:p2", "P2:p2", "P1:p1"]
+    assert [entry["part_claim_id"] for entry in output["taught_prerequisites"]] == [
+        "P2:p1"
     ]
 
 
@@ -690,15 +688,15 @@ def test_merge_left_out_claims_added_back(fake_llm):
     output = _merge_out("").model_dump()
     output["concepts"] = []
     output["skills"] = [_merged("Free-body diagrams", ["P1:s1"])]
-    output["assumed_knowledge"] = [
+    output["prerequisites"] = [
         _merged(
             "Algebra",
-            ["P1:a2"],
+            ["P1:p2"],
             how_used="Used without explanation",
             flagged_as_prior=False,
         )
     ]
-    output["taught_assumed_knowledge"] = []
+    output["taught_prerequisites"] = []
     fake_llm.side_effect = _answer_merge(output)
     _split_budget()
 
@@ -718,18 +716,16 @@ def test_merge_left_out_claims_added_back(fake_llm):
         ("Free-body diagrams", ["P1:s1"]),
         ("Draw a free-body diagram", ["P2:s1"]),
     ]
-    assert [item["part_claim_ids"] for item in output["assumed_knowledge"]] == [
-        ["P1:a2"],
-        ["P1:a1"],
-        ["P2:a1"],
-        ["P2:a2"],
+    assert [item["part_claim_ids"] for item in output["prerequisites"]] == [
+        ["P1:p2"],
+        ["P1:p1"],
+        ["P2:p1"],
+        ["P2:p2"],
     ]
     notes = output["extraction_notes"]
     assert "Added back concepts the merge left out: P1:c1, P2:c1" in notes
     assert "Added back skills the merge left out: P2:s1" in notes
-    assert (
-        "Added back assumed knowledge the merge left out: P1:a1, P2:a1, P2:a2" in notes
-    )
+    assert "Added back prerequisites the merge left out: P1:p1, P2:p1, P2:p2" in notes
 
 
 def _unit_rows(unit):

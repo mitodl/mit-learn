@@ -14,7 +14,7 @@ and stored at the unit_part level, and a merge call combines the parts'
 claims into the unit's claims. Merged claims cite the part claims they come
 from, and their evidence is carried over from those claims, so the unit's
 stored output has the same form whether it was split or not. The merge call
-decides which part claims are the same, and which assumed knowledge another
+decides which part claims are the same, and which prerequisites another
 part teaches; code checks only the part claim ids it cites, and adds back a
 part claim it leaves out without a reason. There is no fallback: a merge
 call over the merge stage's input budget, or one with no valid response,
@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 CLAIM_PREFIXES = {
     "concepts": "c",
     "skills": "s",
-    "assumed_knowledge": "a",
+    "prerequisites": "p",
     "assessment_expectations": "t",
 }
 # strongest first: a concept taught in one part and used in another is taught
@@ -130,7 +130,7 @@ def _part_header(unit_header: str, index: int, sources: list[Source]) -> str:
         f"{unit_header}\nPART {index} of the unit: sources {sources[0].source_id}-"
         f"{sources[-1].source_id}. The unit is too long to read at once, so its"
         " other parts are extracted separately and merged afterwards. Extract"
-        " only from these sources, and report assumed knowledge without deciding"
+        " only from these sources, and report prerequisites without deciding"
         " whether another part of the unit teaches it."
     )
 
@@ -211,7 +211,7 @@ def _part_claim_line(claim_id: str, field: str, claim: dict) -> str:
     if field == "concepts":
         line += f" [{claim['teaching_status']}] ({claim['kind']})"
     line += f" {claim['label']}: {claim['description']}"
-    if field == "assumed_knowledge":
+    if field == "prerequisites":
         line += (
             f" | used: {claim['how_used']}"
             f" | flagged_as_prior={claim['flagged_as_prior']}"
@@ -224,7 +224,7 @@ def _part_claim_line(claim_id: str, field: str, claim: dict) -> str:
 _CLAIM_LIST_HEADINGS = {
     "concepts": "Concepts",
     "skills": "Skills",
-    "assumed_knowledge": "Assumed knowledge",
+    "prerequisites": "Prerequisites",
     "assessment_expectations": "Assessment expectations",
 }
 
@@ -266,20 +266,20 @@ def _parts_block(
     return "\n".join(lines)
 
 
-def _taught_assumed(
+def _taught_prerequisites(
     output: dict, part_claims: dict[str, tuple[str, dict]], notes: list[str]
 ) -> dict[str, list[str]]:
     """
-    Return the part assumed items the merge left out because the unit teaches
+    Return the part prerequisites the merge left out because the unit teaches
     them, as part claim id: the ids of the part concepts that teach them.
 
-    An entry counts only when it names a part's assumed item and cites a part
+    An entry counts only when it names a part's prerequisite and cites a part
     concept whose status is taught or reviewed; the rest are noted.
     """
     taught = {}
-    for entry in output.pop("taught_assumed_knowledge", []):
-        assumed_ids = _cited_part_claim_ids(
-            [entry["part_claim_id"]], part_claims, {"assumed_knowledge"}
+    for entry in output.pop("taught_prerequisites", []):
+        prerequisite_ids = _cited_part_claim_ids(
+            [entry["part_claim_id"]], part_claims, {"prerequisites"}
         )
         concept_ids = [
             claim_id
@@ -288,11 +288,11 @@ def _taught_assumed(
             )
             if part_claims[claim_id][1]["teaching_status"] in TEACHING_STATUSES
         ]
-        if assumed_ids and concept_ids:
-            taught[assumed_ids[0]] = concept_ids
+        if prerequisite_ids and concept_ids:
+            taught[prerequisite_ids[0]] = concept_ids
         else:
             notes.append(
-                f"Kept assumed knowledge {entry['part_claim_id'][:20]!r}: the merge"
+                f"Kept prerequisite {entry['part_claim_id'][:20]!r}: the merge"
                 " left it out without citing a part concept that teaches it"
             )
     return taught
@@ -306,7 +306,7 @@ def _complete_merged_claims(
     number the claims.
 
     The evidence was verified in the part calls. A concept takes the strongest
-    status any cited concept has, and an assumed item is flagged as prior if
+    status any cited concept has, and a prerequisite is flagged as prior if
     any cited one is.
 
     The output's part_keys are the keys of the parts its claims cite, in unit
@@ -337,7 +337,7 @@ def _complete_merged_claims(
                     (c["content_file_ref"] for c in cited if c.get("content_file_ref")),
                     None,
                 )
-            if field == "assumed_knowledge":
+            if field == "prerequisites":
                 merged["flagged_as_prior"] = any(
                     claim["flagged_as_prior"] for claim in cited
                 )
@@ -351,13 +351,13 @@ def resolve_merged_claims(
     Turn a merge output's part claim citations into evidence, and check it.
 
     The merge model decides which part claims are the same claim, and which
-    assumed knowledge the unit teaches; code checks only the ids it cites.
+    prerequisites the unit teaches; code checks only the ids it cites.
     Each merged claim keeps only the part claims of its own list that exist,
     and is dropped when none are left. A part claim that no merged claim
     cites is added back as a claim of its own, so the merge can't lose what
-    a part found, except an assumed item the merge lists in
-    taught_assumed_knowledge with a part concept that teaches or reviews it.
-    Those are kept in the output's taught_assumed_knowledge. Each claim is
+    a part found, except a prerequisite the merge lists in
+    taught_prerequisites with a part concept that teaches or reviews it.
+    Those are kept in the output's taught_prerequisites. Each claim is
     then completed with _complete_merged_claims.
 
     Args:
@@ -370,7 +370,7 @@ def resolve_merged_claims(
     """
     part_claims = _part_claims_by_id(part_extractions)
     notes = []
-    taught = _taught_assumed(output, part_claims, notes)
+    taught = _taught_prerequisites(output, part_claims, notes)
     for field, heading in _CLAIM_LIST_HEADINGS.items():
         kept = []
         for merged in output[field]:
@@ -398,8 +398,8 @@ def resolve_merged_claims(
                 + ", ".join(claim_id for claim_id, _ in uncited)
             )
         output[field] = kept
-        if field == "assumed_knowledge":
-            output["taught_assumed_knowledge"] = [
+        if field == "prerequisites":
+            output["taught_prerequisites"] = [
                 {"part_claim_id": claim_id, "taught_by": concept_ids}
                 for claim_id, concept_ids in taught.items()
                 if claim_id not in cited

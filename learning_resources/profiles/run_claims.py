@@ -7,7 +7,7 @@ only for runs without bins so far: every unit is treated as an ordered step.
 
 The model's output is checked in code before it is stored: cited ids that
 aren't in the input are dropped. The model says which concept claims teach
-each preparation item before it is first needed and which teach it later; code
+each prerequisite before it is first needed and which teach it later; code
 keeps only the ones that are taught or reviewed concepts and drops the items
 taught before first use.
 
@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 _KINDS_BY_PREFIX = {
     "c": ("concept", "Concepts"),
     "s": ("skill", "Skills"),
-    "a": ("assumed", "Assumed knowledge"),
+    "p": ("prerequisite", "Prerequisites"),
     "t": ("assessment", "Assessment expectations"),
 }
 # claim lists in a unit output: their kind and heading. Built from the unit
@@ -186,7 +186,9 @@ def _context_block(output: dict | None) -> str:
     claims_by_id = context_claims_by_id(output)
     lines = [f"- [{claim_id}] {text}" for claim_id, text in claims_by_id.items()]
     if output:
-        lines.insert(0, f"Prerequisites status: {output['prerequisites_status']}")
+        lines.insert(
+            0, f"Declared prerequisites status: {output['prerequisites_status']}"
+        )
         outline = "; ".join(
             f"{entry['unit_label']} {entry['title']}"
             for entry in output.get("instructional_outline", [])
@@ -200,7 +202,7 @@ def _claim_line(claim_id: str, kind: str, claim: dict) -> str:
     status = claim.get("teaching_status")
     line = f"- [{claim_id}]{f' [{status}]' if status else ''} {claim['label']}:"
     line += f" {claim['description'][:200]}"
-    if kind == "assumed":
+    if kind == "prerequisite":
         evidence = claim.get("evidence") or [{}]
         line += (
             f" | used: {claim['how_used'][:120]}"
@@ -259,11 +261,11 @@ def _run_key(
 
 
 # --------------------------------------------------------------------------- checks
-def split_inferred_preparation(
-    preparation: list[dict], records: list[UnitRecord]
+def split_prerequisites(
+    prerequisites: list[dict], records: list[UnitRecord]
 ) -> tuple[list[dict], list[dict]]:
     """
-    Split inferred preparation into what's kept and what the course teaches.
+    Split the run's prerequisites into what's kept and what the course teaches.
 
     The model names the concept claims that teach or review each item at or
     before its first use, and the ones that do later;
@@ -271,7 +273,7 @@ def split_inferred_preparation(
     or reviewed concepts. An item
     taught before first use is dropped; one taught only later is kept with a
     review note. The reported first-needed unit is the earliest of the unit
-    the model names and the units whose assumed claims it cites.
+    the model names and the units whose prerequisite claims it cites.
 
     Returns:
         tuple of (list, list): the kept items, and the dropped ones with their
@@ -279,13 +281,13 @@ def split_inferred_preparation(
     """
     order_of = {record.display_id: record.order for record in records}
     kept, excluded = [], []
-    for candidate in preparation:
+    for candidate in prerequisites:
         item = dict(candidate)
         # the model's unit can come after a cited first use. Context and
         # unknown ids have no order.
         orders = [
             order_of.get(claim_id.split(":")[0])
-            for claim_id in item["assumed_claim_ids"]
+            for claim_id in item["prerequisite_claim_ids"]
         ]
         orders.append(order_of.get(item.get("first_needed_unit_id")))
         first = min(filter(None, orders), default=None)
@@ -325,23 +327,23 @@ def split_inferred_preparation(
     return kept, excluded
 
 
-def _drop_ungrounded_outcomes(output: dict, claims_by_id: dict) -> list[str]:
-    """Drop learning outcomes that cite no skill and no taught or reviewed concept"""
+def _drop_ungrounded_skills(output: dict, claims_by_id: dict) -> list[str]:
+    """Drop run skills that cite no unit skill and no taught or reviewed concept"""
 
     def grounds(claim_id):
         kind, claim = claims_by_id.get(claim_id, (None, {}))
         return kind == "skill" or _is_taught_concept(kind, claim)
 
     grounded, notes = [], []
-    for item in output["learning_outcomes"]:
+    for item in output["skills"]:
         if any(grounds(claim_id) for claim_id in item["claim_ids"]):
             grounded.append(item)
         else:
             notes.append(
-                f"Dropped learning outcome {item['text'][:80]!r}: it cites no skill"
+                f"Dropped skill {item['text'][:80]!r}: it cites no skill"
                 " or taught concept"
             )
-    output["learning_outcomes"] = grounded
+    output["skills"] = grounded
     return notes
 
 
@@ -354,9 +356,9 @@ def drop_unsupported_citations(
     """
     Remove cited ids that aren't in the input, and what is left unsupported.
 
-    Learning outcomes must also cite a skill, or a taught or reviewed concept:
-    one supported only by assessments or assumed knowledge is dropped. The
-    teaching a preparation item cites keeps only taught or reviewed concepts.
+    Skills must also cite a unit skill, or a taught or reviewed concept:
+    one supported only by assessments or unit prerequisites is dropped. The
+    teaching a prerequisite cites keeps only taught or reviewed concepts.
 
     Args:
         output (dict): the model's output, changed in place
@@ -398,7 +400,7 @@ def drop_unsupported_citations(
     # the summary is kept, since the profile needs one, but nothing backs it
     if not output["summary_claim_ids"]:
         notes.append("Summary cites no known claim")
-    for field in ("audience", "learning_outcomes", "coverage_limitations"):
+    for field in ("audience", "skills", "coverage_limitations"):
         # ctx:notes is offered only for limitations no claim fits
         valid_ids = (
             known_ids | unit_ids | {CONTEXT_NOTES_ID}
@@ -408,22 +410,22 @@ def drop_unsupported_citations(
         output[field] = filter_items(
             output[field], field, "claim_ids", claim_ids=valid_ids
         )
-    notes += _drop_ungrounded_outcomes(output, claims_by_id)
-    output["main_topics"] = filter_items(
-        output["main_topics"],
-        "main topic",
+    notes += _drop_ungrounded_skills(output, claims_by_id)
+    output["concepts"] = filter_items(
+        output["concepts"],
+        "concept",
         "concept_claim_ids",
         concept_claim_ids=teaching_ids,
         unit_ids=unit_ids,
     )
-    output["inferred_preparation"] = filter_items(
-        output["inferred_preparation"],
-        "inferred preparation",
-        "assumed_claim_ids",
-        assumed_claim_ids={
+    output["prerequisites"] = filter_items(
+        output["prerequisites"],
+        "prerequisite",
+        "prerequisite_claim_ids",
+        prerequisite_claim_ids={
             claim_id
             for claim_id, (kind, _) in claims_by_id.items()
-            if kind == "assumed"
+            if kind == "prerequisite"
         },
         taught_before_first_use_claim_ids=teaching_ids,
         taught_after_first_use_claim_ids=teaching_ids,
@@ -447,9 +449,9 @@ def _check_and_complete_output(
     output["extraction_notes"] += drop_unsupported_citations(
         output, claims_by_id, unit_ids, context_output
     )
-    kept, excluded = split_inferred_preparation(output["inferred_preparation"], records)
-    output["inferred_preparation"] = kept
-    output["excluded_inferred_preparation"] = excluded
+    kept, excluded = split_prerequisites(output["prerequisites"], records)
+    output["prerequisites"] = kept
+    output["excluded_prerequisites"] = excluded
     truncated = sum(
         1
         for record in records
@@ -476,7 +478,7 @@ def _check_and_complete_output(
             )
         ],
     }
-    output["concepts"] = [
+    output["taught_concepts"] = [
         {
             "claim_id": claim_id,
             "unit_id": claim_id.split(":")[0],
