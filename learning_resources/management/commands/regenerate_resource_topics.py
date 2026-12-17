@@ -104,8 +104,9 @@ class Command(BaseCommand):
                     if resource is None:
                         skipped += 1
                         continue
+                    before = sorted(topic.name for topic in resource.topics.all())
                     load_topics(resource, topics_data)
-                    if sorted(topic.name for topic in resource.topics.all()) == old:
+                    if sorted(topic.name for topic in resource.topics.all()) == before:
                         unchanged += 1
                         continue
                     changed += 1
