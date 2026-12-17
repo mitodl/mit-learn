@@ -32,6 +32,7 @@ import { analytics } from "@/common/analytics"
 import { PostHogEvents } from "@/common/constants"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
+import { useExploreHref } from "@/common/useExploreHref"
 
 /**
  * The redesign's links, in place of "For Organizations": the same places as
@@ -261,6 +262,7 @@ const UserView: FunctionComponent<{ redesign?: boolean }> = ({ redesign }) => {
 const Header: FunctionComponent = () => {
   const [drawerOpen, toggleDrawer] = useToggle(false)
   const redesign = useFeatureFlag(FeatureFlags.HomePageRedesign)
+  const exploreHref = useExploreHref()
   const desktopTrigger = React.useRef<HTMLButtonElement>(null)
   const mobileTrigger = React.useRef<HTMLButtonElement>(null)
   const menuClick = () => {
@@ -288,7 +290,7 @@ const Header: FunctionComponent = () => {
               {REDESIGN_NAV_LINKS.map(({ label, href, event }) => (
                 <HeaderNavLink
                   key={label}
-                  href={href}
+                  href={href === EXPLORE ? exploreHref : href}
                   label={label}
                   onClick={() =>
                     analytics.navItemClicked(event, { placement: "headerBar" })

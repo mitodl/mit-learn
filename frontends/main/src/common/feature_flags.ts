@@ -20,6 +20,12 @@ export enum FeatureFlags {
   CyberSaleBanner = "cyber-sale-banner",
   /** The redesigned home page and its header. Off: the current ones. */
   HomePageRedesign = "home-page-redesign",
+  /**
+   * The Explore page at /explore, and the Explore links that go to it. Off:
+   * /explore is not found, and those links go to the learning materials
+   * search.
+   */
+  ExplorePageRedesign = "explore-page-redesign",
 }
 
 /** Flag values the Next.js server evaluated for this document. */

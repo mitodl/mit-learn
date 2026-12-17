@@ -357,11 +357,20 @@ export const SEARCH_LEARNING_MATERIAL = querifiedSearchUrl({
   resource_type_group: "learning_material",
 })
 
+export const SEARCH_VIDEOS = querifiedSearchUrl({
+  resource_type: "video",
+  sortby: "new",
+})
+
 /**
  * Explore: free learning materials. Explore, Learn and Earn are where the
- * header's links and the home page's cards of those names go.
+ * header's links and the home page's cards of those names go. With the
+ * explore-page-redesign flag on, Explore goes to EXPLORE_PAGE instead; see
+ * useExploreHref.
  */
 export const EXPLORE = SEARCH_LEARNING_MATERIAL
+/** The Explore page, behind the explore-page-redesign flag. */
+export const EXPLORE_PAGE = "/explore"
 /** Learn: free courses. */
 export const LEARN = SEARCH_FREE_COURSE
 /** Earn: certificates and credentials. */
