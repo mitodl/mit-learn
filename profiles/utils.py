@@ -42,8 +42,6 @@ IMAGE_FIELDS = {
 IMAGE_PATH_MAX_LENGTH = 100
 GRAVATAR_IMAGE_URL = "https://www.gravatar.com/avatar/{}.jpg"
 
-DEFAULT_PROFILE_IMAGE = urljoin(settings.STATIC_URL, "images/avatar_default.png")
-
 
 def generate_gravatar_image(user, image_field=None):
     """
@@ -69,15 +67,13 @@ def generate_gravatar_image(user, image_field=None):
 
 def image_uri(profile, image_field=IMAGE_SMALL):
     """Return the correctly formatted profile image URI for a user"""
-    if profile:
-        image_file = getattr(profile, f"{image_field}_file")
-        if not image_file.name:
-            image_file = getattr(profile, image_field)
-            if not image_file:
-                return generate_gravatar_image(profile.user, image_field)
-            return image_file
-        return image_file.url
-    return DEFAULT_PROFILE_IMAGE
+    image_file = getattr(profile, f"{image_field}_file")
+    if not image_file.name:
+        image_file = getattr(profile, image_field)
+        if not image_file:
+            return generate_gravatar_image(profile.user, image_field)
+        return image_file
+    return image_file.url
 
 
 # These functions are referenced in migrations so be careful refactoring
