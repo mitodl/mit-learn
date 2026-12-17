@@ -755,7 +755,9 @@ KEYCLOAK_REALM_NAME = get_string(
 # code. Deliberately has no default: the account action callback URL has to be a
 # registered redirect URI on this client, so guessing a client here fails at
 # Keycloak with an opaque error. Deployed environments must set it (mitxonline
-# does the same with `ol-mitxonline-client`).
+# does the same with `ol-mitxonline-client`). Logout also uses it to end a
+# Keycloak session that outlived the gateway's, and leaves that session alone
+# without it.
 KEYCLOAK_CLIENT_ID = get_string(
     name="KEYCLOAK_CLIENT_ID",
     default=None,
