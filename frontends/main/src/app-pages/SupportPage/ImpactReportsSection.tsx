@@ -6,7 +6,13 @@ import { Section, SectionInner, SectionTitle } from "./SectionLayout"
 import { IMPACT_REPORT_URLS } from "./links"
 
 const REPORT_COVER_MOBILE_RATIO = "368 / 210"
-const COMPACT_TEXT_MIN_WIDTH = "200px"
+const COMPACT_TEXT_MIN_WIDTH = "206px"
+/**
+ * Below this width the featured report goes above the other two, as on
+ * tablets: beside it, their covers would be too narrow for the cover text and
+ * the "View Impact Report" link on one line.
+ */
+const ONE_COLUMN = 1040
 
 const Inner = styled(SectionInner)(({ theme }) => ({
   display: "flex",
@@ -25,14 +31,19 @@ const Header = styled.div(({ theme }) => ({
 }))
 
 const Description = styled.p(({ theme }) => ({
-  ...theme.typography.body1Loose,
+  ...theme.typography.body1,
+  fontSize: theme.typography.pxToRem(18),
+  lineHeight: theme.typography.pxToRem(26),
   margin: 0,
+  [theme.breakpoints.down("sm")]: {
+    ...theme.typography.body1Loose,
+  },
 }))
 
 const Cards = styled.div(({ theme }) => ({
   display: "flex",
   gap: "40px",
-  [theme.breakpoints.down("md")]: {
+  [theme.breakpoints.down(ONE_COLUMN)]: {
     flexDirection: "column",
     gap: "16px",
   },
@@ -72,7 +83,7 @@ const FeaturedCard = styled(Card)(({ theme }) => ({
   flex: "680 1 0",
   minWidth: 0,
   flexDirection: "column",
-  [theme.breakpoints.down("md")]: {
+  [theme.breakpoints.down(ONE_COLUMN)]: {
     flex: "none",
   },
 }))
@@ -104,7 +115,7 @@ const Cover = styled("div", {
           minHeight: "370px",
           gap: "48px",
           padding: "40px 56px",
-          [theme.breakpoints.down("md")]: {
+          [theme.breakpoints.down(ONE_COLUMN)]: {
             flex: "none",
             minHeight: 0,
             aspectRatio: "679 / 372",
@@ -277,6 +288,7 @@ const ViewReport = styled.span(({ theme }) => ({
   alignItems: "center",
   alignSelf: "flex-start",
   gap: "8px",
+  whiteSpace: "nowrap",
   color: theme.custom.colors.mitRed,
   svg: {
     width: "18px",

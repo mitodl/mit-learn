@@ -81,9 +81,13 @@ const Description = styled.p(({ theme }) => ({
   },
 }))
 
+/**
+ * The text column is as tall as the photo: the story is centred in it and the
+ * avatars and arrows sit at its bottom, so they stay put as stories change.
+ */
 const Content = styled.div(({ theme }) => ({
   display: "flex",
-  alignItems: "center",
+  alignItems: "stretch",
   gap: "56px",
   [theme.breakpoints.down("md")]: {
     flexDirection: "column",
@@ -117,17 +121,26 @@ const Photo = styled.div(({ theme }) => ({
   },
 }))
 
-const Right = styled.div({
+/**
+ * At least as tall as the photo at the design width, with or without one, so
+ * the avatars and arrows stay put whatever the story.
+ */
+const Right = styled.div(({ theme }) => ({
   flex: "1 1 0",
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
   gap: "48px",
-})
+  [theme.breakpoints.up("md")]: {
+    minHeight: "590px",
+  },
+}))
 
 const Story = styled.div({
+  flex: "1 0 auto",
   display: "flex",
   flexDirection: "column",
+  justifyContent: "center",
   gap: "24px",
 })
 
@@ -236,6 +249,11 @@ const Arrows = styled.div({
   padding: "8px",
 })
 
+/** Silver gray, as in the design; it wraps around, so it is never disabled. */
+const PreviousButton = styled(ActionButton)(({ theme }) => ({
+  color: theme.custom.colors.silverGray,
+}))
+
 /** Roughly the loaded content's height, so the page doesn't jump. */
 const ContentSkeleton = styled(Skeleton)(({ theme }) => ({
   height: "640px",
@@ -250,10 +268,18 @@ const TestimonialAvatar: React.FC<{ attestation: Attestation }> = ({
   attestation,
 }) => {
   const src = attestation.avatar_medium ?? attestation.avatar
+  // A portrait that fails to load shows the initials, as a missing one does.
+  const [failed, setFailed] = useState(false)
   return (
     <Avatar>
-      {src ? (
-        <Image src={mediaUrl(src)} alt="" fill sizes="64px" />
+      {src && !failed ? (
+        <Image
+          src={mediaUrl(src)}
+          alt=""
+          fill
+          sizes="64px"
+          onError={() => setFailed(true)}
+        />
       ) : (
         initials(attestation.attestant_name)
       )}
@@ -276,31 +302,31 @@ const TestimonialContent: React.FC<{
   const step = (by: number) =>
     setSelected((i) => (inRange(i) + by + count) % count)
 
-  const hasLeft = Boolean(attestation.cover || shareStoryUrl)
+  const sharePrompt = shareStoryUrl ? (
+    <Prompt>
+      Has MIT helped you learn?
+      <TextLink href={shareStoryUrl} {...newTab}>
+        Share your story
+        <RiArrowRightLine aria-hidden />
+      </TextLink>
+    </Prompt>
+  ) : null
 
   return (
     <Content>
-      {hasLeft ? (
+      {/* Without a cover, the story takes the whole width and the share
+          prompt follows it. */}
+      {attestation.cover ? (
         <Left>
-          {attestation.cover ? (
-            <Photo>
-              <Image
-                src={mediaUrl(attestation.cover)}
-                alt={extras?.imageAlt ?? ""}
-                fill
-                sizes="(max-width: 900px) 100vw, 520px"
-              />
-            </Photo>
-          ) : null}
-          {shareStoryUrl ? (
-            <Prompt>
-              Has MIT helped you learn?
-              <TextLink href={shareStoryUrl} {...newTab}>
-                Share your story
-                <RiArrowRightLine aria-hidden />
-              </TextLink>
-            </Prompt>
-          ) : null}
+          <Photo>
+            <Image
+              src={mediaUrl(attestation.cover)}
+              alt={extras?.imageAlt ?? ""}
+              fill
+              sizes="(max-width: 900px) 100vw, 520px"
+            />
+          </Photo>
+          {sharePrompt}
         </Left>
       ) : null}
       <Right>
@@ -338,14 +364,14 @@ const TestimonialContent: React.FC<{
               </AvatarButton>
             ))}
             <Arrows>
-              <ActionButton
+              <PreviousButton
                 variant="text"
                 size="medium"
                 aria-label="Show previous story"
                 onClick={() => step(-1)}
               >
                 <RiArrowLeftLine aria-hidden />
-              </ActionButton>
+              </PreviousButton>
               <ActionButton
                 variant="primary"
                 size="medium"
@@ -357,6 +383,7 @@ const TestimonialContent: React.FC<{
             </Arrows>
           </Picker>
         ) : null}
+        {attestation.cover ? null : sharePrompt}
       </Right>
     </Content>
   )

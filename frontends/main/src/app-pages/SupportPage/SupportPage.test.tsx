@@ -1,5 +1,6 @@
 import React from "react"
 import {
+  fireEvent,
   renderWithProviders,
   screen,
   user,
@@ -443,6 +444,23 @@ describe("SupportPage", () => {
       ).toBeNull()
     })
 
+    test("an avatar whose portrait fails to load shows the initials", async () => {
+      const other = factories.testimonial({
+        attestant_name: "Someone Else",
+        quote: "Another quote.",
+      })
+      mockTestimonials([FREESIA, other])
+      renderWithProviders(<SupportPage />)
+      await findQuote()
+      const avatar = screen.getByRole("button", {
+        name: "Show Someone Else’s story",
+      })
+      expect(avatar).not.toHaveTextContent("SE")
+      fireEvent.error(avatar.querySelector("img")!)
+      expect(avatar.querySelector("img")).toBeNull()
+      expect(avatar).toHaveTextContent("SE")
+    })
+
     test("leaves out the section when there is no testimonial", async () => {
       mockTestimonials([])
       renderWithProviders(<SupportPage />)
@@ -556,6 +574,20 @@ describe("SupportPage", () => {
       const section = sectionOf(SECTION_TITLES.testimonial)
       const prompt = within(section).getByText("Has MIT helped you learn?")
       within(prompt).getByRole("link", { name: "Share your story" })
+    })
+
+    test("without a cover, the testimonial shows the prompt after the story", async () => {
+      process.env.NEXT_PUBLIC_SUPPORT_SHARE_STORY_URL = SHARE_STORY_URL
+      mockTestimonials([{ ...FREESIA, cover: null }])
+      renderWithProviders(<SupportPage />)
+      const quote = await findQuote()
+      const section = sectionOf(SECTION_TITLES.testimonial)
+      const prompt = within(section).getByText("Has MIT helped you learn?")
+      within(prompt).getByRole("link", { name: "Share your story" })
+      expect(
+        quote.compareDocumentPosition(prompt) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
     })
 
     test("uses the configured URL with surrounding whitespace trimmed", async () => {
