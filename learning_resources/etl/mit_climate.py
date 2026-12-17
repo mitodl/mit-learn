@@ -38,7 +38,7 @@ def transform_article(article_data: dict):
     )
     created_on = (
         dateutil.parser.parse(article_data["created"])
-        .replace(tzinfo=ZoneInfo("US/Eastern"))
+        .replace(tzinfo=ZoneInfo("America/New_York"))
         .astimezone(UTC)
         if article_data.get("created")
         else None
