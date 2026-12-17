@@ -5,7 +5,6 @@ from django.contrib.auth import get_user_model
 from django.core.management import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Max, Q
-from keycloak.exceptions import KeycloakError
 from mitol.keycloak import api as keycloak_api
 
 from learning_resources.constants import (
@@ -270,6 +269,10 @@ def keep_certificates(certificates, kept):
     :rtype: tuple[list[str], list[str]]
     """
     matched = set(user_certificates(kept).values_list("pk", flat=True))
+    # A letter keeps a revoked certificate the learner's too, if it's reinstated.
+    matched.update(
+        ProgramLetter.objects.filter(user=kept).values_list("certificate_id", flat=True)
+    )
     unmatched = [cert for cert in certificates if cert.pk not in matched]
     lettered = [cert for cert in unmatched if cert.has_program_letter]
     ProgramLetter.objects.bulk_create(
@@ -431,13 +434,14 @@ class Command(BaseCommand):
         for user_id in list(forked.values_list("id", flat=True)):
             with transaction.atomic():
                 kept = self.merge(user_id, options["scim_id_from"])
+                # Read before the commit: a SCIM update waiting for these rows
+                # can opt the learner back in as soon as they are released.
+                opt_out = kept is not None and opted_out(kept)
                 if not options["commit"]:
                     transaction.set_rollback(True)
-            if kept is None:
-                continue
-            merged += 1
-            # After the commit, because Keycloak answers this with a SCIM update.
-            if options["commit"] and opted_out(kept):
+            merged += kept is not None
+            # After the commit, so a SCIM update Keycloak answers with sees it.
+            if options["commit"] and opt_out:
                 self.opt_out_in_keycloak(kept)
 
         if options["commit"]:
@@ -452,16 +456,16 @@ class Command(BaseCommand):
         Its SCIM updates set email_optin, and one that doesn't say otherwise
         opts the learner in.
         """
-        if keycloak_api.is_admin_client_configured():
-            try:
+        Profile.objects.filter(user=user).update(email_optin=False)
+        reason = "its admin client isn't configured"
+        try:
+            if keycloak_api.is_admin_client_configured():
                 sync_email_optin_to_keycloak(user, email_optin=False)
-            except KeycloakError as exc:
-                reason = type(exc).__name__
-            else:
                 self.stdout.write("  Keycloak told about the email opt-out")
                 return
-        else:
-            reason = "its admin client isn't configured"
+        except Exception as exc:  # noqa: BLE001
+            # Whatever it is, this merge is saved and the next ones can go on.
+            reason = type(exc).__name__
         self.stdout.write(
             f"  Keycloak NOT told that user_id={user.id} opted out of email "
             f"({reason}). Set it there, or its next update opts them back in"
@@ -478,6 +482,13 @@ class Command(BaseCommand):
         if old.email and others.filter(email__iexact=old.email).exists():
             # The address may be someone else's now, and certificates go by it.
             return "a third account has the old account's email"
+        if (
+            ProgramLetter.objects.filter(certificate__in=old_certificates(old, kept))
+            .exclude(user__in=[old, kept])
+            .exists()
+        ):
+            # They had the old account's email before, so whose is it?
+            return "a third account has a letter for one of the certificates"
         if old.unsubscribe_uuid and kept.unsubscribe_uuid:
             # An account has one uuid, and the links in sent emails don't expire.
             return "both accounts have been sent unsubscribe links"

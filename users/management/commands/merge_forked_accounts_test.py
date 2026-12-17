@@ -32,6 +32,7 @@ from users.management.commands.merge_forked_accounts import (
     COMBINED_RELATIONS,
     LEFT_RELATIONS,
     MOVED_RELATIONS,
+    Command,
 )
 from website_content.factories import WebsiteContentFactory
 from website_content.models import WebsiteContent
@@ -303,12 +304,40 @@ def test_does_not_tell_keycloak_without_an_opt_out(old, kept, mock_keycloak):
     mock_keycloak.update_user.assert_not_called()
 
 
-@pytest.mark.parametrize("configured", [True, False])
-def test_reports_an_opt_out_keycloak_missed(old, kept, mock_keycloak, configured):
+def test_opt_out_survives_a_scim_update_after_the_commit(
+    mocker, old, kept, mock_keycloak
+):
+    """A SCIM update that waited for the merge can't cancel the opt-out"""
+    Profile.objects.filter(user=old).update(email_optin=False)
+    original = Command.opt_out_in_keycloak
+
+    def scim_update_first(self, user):
+        Profile.objects.filter(user=user).update(email_optin=True)
+        original(self, user)
+
+    mocker.patch.object(Command, "opt_out_in_keycloak", scim_update_first)
+
+    assert "Keycloak told about the email opt-out" in merge()
+
+    assert Profile.objects.get(user=kept).email_optin is False
+    mock_keycloak.update_user.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("configured", "error"),
+    [
+        (True, KeycloakConnectionError("down")),
+        (True, TypeError("unexpected response")),
+        (False, None),
+    ],
+)
+def test_reports_an_opt_out_keycloak_missed(
+    old, kept, mock_keycloak, configured, error
+):
     """The merge stands, and the output says what is left to do by hand"""
     Profile.objects.filter(user=kept).update(email_optin=False)
     mock_keycloak.is_admin_client_configured.return_value = configured
-    mock_keycloak.update_user.side_effect = KeycloakConnectionError("down")
+    mock_keycloak.update_user.side_effect = error
 
     output = merge()
 
@@ -475,6 +504,32 @@ def test_keeps_one_letter_per_certificate(old, kept):
     letter.refresh_from_db()
     assert duplicate.user == old
     assert letter.user == kept
+
+
+def test_skips_if_a_third_account_has_the_letter(old, kept):
+    """A certificate someone else already claimed isn't given to the learner"""
+    certificate = ProgramCertificateFactory.create(user_email=old.email)
+    third = UserFactory.create()
+    ProgramLetterFactory.create(user=third, certificate=certificate)
+
+    assert "skipped: a third account has a letter for one of the" in merge()
+
+    assert list(user_certificates(third)) == [certificate]
+    assert not user_certificates(kept).exists()
+
+
+def test_revoked_certificate_with_a_moved_letter_still_matches(old, kept):
+    """The letter keeps it the learner's, so there is nothing to report"""
+    certificate = ProgramCertificateFactory.create(
+        user_email=old.email, is_revoked=True
+    )
+    ProgramLetterFactory.create(user=old, certificate=certificate)
+
+    assert "certificates that no longer match" not in merge()
+
+    certificate.is_revoked = False
+    certificate.save()
+    assert list(user_certificates(kept)) == [certificate]
 
 
 def test_moved_letter_is_not_duplicated(old, kept):
