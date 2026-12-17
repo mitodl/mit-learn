@@ -4,7 +4,7 @@ from io import StringIO
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 
 from content_feedback.factories import ContentFeedbackFactory
 from learning_resources.constants import FAVORITES_TITLE, PrivacyLevel
@@ -47,11 +47,10 @@ def kept():
 
 @pytest.fixture
 def old(kept):
-    """Return the account Learn forked from, the only one Keycloak wrote to"""
-    old = UserFactory.create(global_id=None, scim_external_id=kept.global_id)
+    """Return the account Learn forked from"""
     User.objects.filter(id=kept.id).update(scim_external_id=None)
     kept.refresh_from_db()
-    return old
+    return UserFactory.create(global_id=None, scim_external_id=kept.global_id)
 
 
 def run(*args):
@@ -63,7 +62,7 @@ def run(*args):
 
 def merge(*args):
     """Run the command for real and return its output"""
-    return run("--commit", *args)
+    return run("--commit", "--scim-id-from", "old", *args)
 
 
 def test_every_user_relation_is_accounted_for():
@@ -212,6 +211,16 @@ def test_skips_if_private_favorites_would_be_exposed(old, kept):
     assert old_favorites.author == old
 
 
+def test_skips_if_second_old_favorites_would_be_exposed(old):
+    """The same goes for two lists on the old account"""
+    for level in (PrivacyLevel.unlisted, PrivacyLevel.private):
+        UserListFactory.create(
+            author=old, title=FAVORITES_TITLE, privacy_level=level.value
+        )
+
+    assert "skipped: private favorites would join a list others can read" in merge()
+
+
 def test_keeps_email_opt_out(old, kept):
     """Moving subscriptions doesn't start emailing someone who opted out"""
     Profile.objects.filter(user=old).update(email_optin=False)
@@ -221,6 +230,7 @@ def test_keeps_email_opt_out(old, kept):
 
     assert Profile.objects.get(user=kept).email_optin is False
     assert "taken from the old account: email_optin" in output
+    assert "check that Keycloak says so too" in output
 
 
 def test_keeps_certificates_matched_by_old_email(old, kept):
@@ -239,17 +249,61 @@ def test_keeps_certificates_matched_by_old_email(old, kept):
 
 
 @pytest.mark.parametrize("source", ["old", "kept"])
-def test_asks_which_scim_id_keycloak_uses(old, kept, source):
-    """If Keycloak may have written to both accounts, someone has to look it up"""
-    User.objects.filter(id=kept.id).update(scim_external_id=kept.global_id)
+def test_keeps_the_scim_id_it_is_told_to(old, kept, source):
+    """Keycloak's next write has to reach the kept account"""
     scim_id = {"old": old, "kept": kept}[source].scim_id
 
-    output = merge()
-    assert "skipped: both accounts have Keycloak's external id" in output
+    output = run()
+    assert f"scim_id: {old.scim_id} on the old account, {kept.scim_id} on" in output
+    with pytest.raises(CommandError, match="--commit needs --scim-id-from"):
+        run("--commit")
     assert User.objects.get(id=old.id).is_active
 
-    assert "Merged 1 accounts" in merge("--scim-id-from", source)
+    merge("--scim-id-from", source)
     assert User.objects.get(scim_id=scim_id) == kept
+
+
+def test_skips_if_old_email_is_someone_elses(old, kept):
+    """A certificate for a shared address can't be given to either person"""
+    third = UserFactory.create(email=old.email.upper())
+    certificate = ProgramCertificateFactory.create(user_email=old.email)
+
+    assert "skipped: a third account has the old account's email" in merge()
+
+    assert not user_certificates(kept).exists()
+    assert not user_certificates(third).exists()
+    old.refresh_from_db()
+    assert list(user_certificates(old)) == [certificate]
+
+
+def test_skips_two_old_accounts_for_one_kept(old):
+    """Only one of them can be the account Keycloak writes to"""
+    UserFactory.create(global_id=None, scim_external_id=old.scim_external_id)
+
+    output = merge()
+
+    assert output.count("skipped: a third account has the same external id") == 2
+    assert "Merged 0 accounts" in output
+
+
+def test_ignores_certificates_both_emails_match(old, kept):
+    """Emails that only differ in case match the same certificates"""
+    User.objects.filter(id=old.id).update(email=kept.email.upper())
+    certificate = ProgramCertificateFactory.create(user_email=kept.email)
+
+    output = merge()
+
+    assert list(user_certificates(kept)) == [certificate]
+    assert "certificates" not in output
+
+
+def test_reports_revoked_certificates(old, kept):
+    """A revoked certificate is reported, because it can be reinstated"""
+    certificate = ProgramCertificateFactory.create(
+        user_email=old.email, is_revoked=True
+    )
+
+    assert f"certificates that no longer match: {certificate.pk}" in merge()
 
 
 def test_reports_broken_unsubscribe_links(old):
@@ -323,8 +377,11 @@ def test_keeps_one_letter_per_certificate(old, kept):
 
     output = merge()
 
-    assert f"letters moved: {letter.id}" in output
-    assert f"letters left, the kept account has its own: {duplicate.id}" in output
+    assert f"letters moved, by certificate: {letter.certificate_id}" in output
+    assert f"has its own, by certificate: {certificate.pk}" in output
+    # Anyone can read a letter whose id they have.
+    assert str(letter.id) not in output
+    assert str(duplicate.id) not in output
     duplicate.refresh_from_db()
     letter.refresh_from_db()
     assert duplicate.user == old

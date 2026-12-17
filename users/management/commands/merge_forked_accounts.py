@@ -8,7 +8,7 @@ from django.db.models import Max, Q
 
 from learning_resources.constants import FAVORITES_TITLE, PrivacyLevel
 from learning_resources.models import UserList
-from profiles.models import Profile, ProgramLetter
+from profiles.models import Profile, ProgramCertificate, ProgramLetter
 from profiles.views import user_certificates
 from users.management.commands.backfill_global_id import (
     claimed_elsewhere,
@@ -81,7 +81,7 @@ def forked_users():
 
 def is_blank(value):
     """Return True if a profile field was never filled in. False is an answer."""
-    return value is None or value in ("", [], {})
+    return not value and value is not False
 
 
 def compare_profiles(old_profile, profile):
@@ -98,11 +98,13 @@ def compare_profiles(old_profile, profile):
         value, kept_value = getattr(old_profile, field), getattr(profile, field)
         if is_blank(value) or value == kept_value:
             continue
+        if field in PROFILE_FLAGS and not value:
+            continue
         if field in PROFILE_IMAGE_FIELDS:
             # One picture in several sizes, so all of it or none of it.
             is_taken = not has_image
         elif field in PROFILE_FLAGS:
-            is_taken = value
+            is_taken = True
         else:
             # An opt-out stands, since the old account's subscriptions move.
             is_taken = is_blank(kept_value) or (field == "email_optin" and not value)
@@ -154,14 +156,12 @@ def get_favorites(user):
 
 def would_expose_favorites(old, kept):
     """Return True if private favorites would join a list others can read"""
-    favorites = get_favorites(kept)
-    return (
-        bool(favorites)
-        and favorites[0].privacy_level != PrivacyLevel.private.value
-        and any(
-            old_favorites.privacy_level == PrivacyLevel.private.value
-            for old_favorites in get_favorites(old)
-        )
+    target, *others = [*get_favorites(kept), *get_favorites(old)] or [None]
+    return any(
+        target.privacy_level != PrivacyLevel.private.value
+        and other.privacy_level == PrivacyLevel.private.value
+        for other in others
+        if other.author_id == old.id
     )
 
 
@@ -209,8 +209,9 @@ def move_letters(old, kept):
     Learn expects one letter per user and certificate. A letter left behind
     still opens at its shared link, which doesn't depend on its user.
 
-    :returns: the ids of the letters moved, and of the letters left
-    :rtype: tuple[list[uuid.UUID], list[uuid.UUID]]
+    :returns: the certificate ids of the letters moved, and of the letters left.
+        Not the letter ids: anyone who has one can read the learner's letter.
+    :rtype: tuple[list[str | None], list[str | None]]
     """
     kept_certificates = set(
         ProgramLetter.objects.filter(user=kept, certificate__isnull=False).values_list(
@@ -220,31 +221,30 @@ def move_letters(old, kept):
     moved, left = [], []
     for letter in ProgramLetter.objects.filter(user=old).order_by("id"):
         if letter.certificate_id in kept_certificates:
-            left.append(letter.id)
+            left.append(letter.certificate_id)
             continue
         if letter.certificate_id is not None:
             kept_certificates.add(letter.certificate_id)
-        moved.append(letter.id)
-    ProgramLetter.objects.filter(id__in=moved).update(user=kept)
+        letter.user = kept
+        letter.save(update_fields=["user"])
+        moved.append(letter.certificate_id)
     return moved, left
 
 
-def keep_certificates(old, kept):
+def keep_certificates(certificates, kept):
     """
-    Keep the certificates that only match the old account's email.
+    Keep the certificates that only matched the old account's email.
 
     A letter makes a certificate its user's whatever their email is, so this
-    creates one where the program has letters. Run it after move_letters.
+    creates one where the program has letters. It won't for a revoked one.
 
+    :param certificates: what the old account matched. Pass them once it is
+        retired, when only the kept account's own matches are left.
     :returns: the ids of the certificates kept, and of those that no longer match
     :rtype: tuple[list[str], list[str]]
     """
     matched = set(user_certificates(kept).values_list("pk", flat=True))
-    unmatched = [
-        certificate
-        for certificate in user_certificates(old).order_by("pk")
-        if certificate.pk not in matched
-    ]
+    unmatched = [cert for cert in certificates if cert.pk not in matched]
     lettered = [cert for cert in unmatched if cert.has_program_letter]
     ProgramLetter.objects.bulk_create(
         ProgramLetter(user=kept, certificate=cert) for cert in lettered
@@ -298,24 +298,28 @@ def left_behind(old):
     return left
 
 
-def scim_source(kept):
+def old_certificates(old, kept):
     """
-    Return which account Keycloak's SCIM client writes to, or None if unclear.
+    Return the old account's certificates, and revoked ones for its email.
 
-    It addresses a row by scim_id, and creating or replacing a user sets
-    scim_external_id. If only the old account has one, it was never told about
-    the kept account.
+    A revocation can be reversed, and the certificate then has to match someone.
     """
-    return None if kept.scim_external_id else "old"
+    certificates = list(user_certificates(old).order_by("pk"))
+    if old.email and old.email.lower() != kept.email.lower():
+        certificates += ProgramCertificate.objects.filter(
+            user_email__iexact=old.email, is_revoked=True
+        ).order_by("pk")
+    return certificates
 
 
 def retire(old, kept, *, scim_id_from):
     """
     Deactivate the old account and release what identifies the learner.
 
-    Keycloak would otherwise go on updating the old row, and could reactivate
-    it. The gateway refuses to create an account whose email only an inactive
-    one holds, and usernames are unique.
+    Keycloak's SCIM client addresses a row by scim_id, so it would otherwise go
+    on updating the old row, and could reactivate it. Usernames are unique, and
+    mitol-django-apigateway, which Learn is moving to, refuses to create an
+    account whose email only an inactive one holds.
     """
     scim_id, external_id = old.scim_id, old.scim_external_id
     unsubscribe_uuid = old.unsubscribe_uuid
@@ -373,19 +377,22 @@ class Command(BaseCommand):
             action="append",
             help="Only merge this old account. Can be given more than once.",
         )
-
         parser.add_argument(
             "--scim-id-from",
             choices=["old", "kept"],
             help=(
-                "Which account Keycloak's SCIM client writes to, for pairs where "
-                "both have its external id. Those are skipped without it. Check "
-                "the mapping in Keycloak, and use --user-id."
+                "Which account Keycloak's SCIM client writes to, which the kept "
+                "account takes the scim_id of. --commit needs it, and Learn can't "
+                "tell. Look up the scim_ids a dry run prints in Keycloak's "
+                "mapping, and use --user-id if the pairs aren't all the same."
             ),
         )
 
     def handle(self, *args, **options):  # noqa: ARG002
         """Merge each forked account, one transaction per account"""
+        if options["commit"] and options["scim_id_from"] is None:
+            msg = "--commit needs --scim-id-from"
+            raise CommandError(msg)
         forked = forked_users().order_by("id")
         if options["user_id"]:
             forked = forked.filter(id__in=options["user_id"])
@@ -406,17 +413,17 @@ class Command(BaseCommand):
         else:
             self.stdout.write(f"Dry run: would merge {merged} accounts. Nothing saved.")
 
-    def skip_reason(self, old, kept, scim_id_from):
+    def skip_reason(self, old, kept):
         """Return why a pair has to be left for a person, or None"""
         if not (old.is_active and kept.is_active):
             # Someone may have deactivated it on purpose.
             return "one of the accounts is inactive"
-        if scim_id_from is None:
-            return (
-                "both accounts have Keycloak's external id, so pass --scim-id-from "
-                f"(scim_id is {old.scim_id} on the old one, {kept.scim_id} on the "
-                "kept one)"
-            )
+        others = User.objects.exclude(id__in=[old.id, kept.id])
+        if others.filter(scim_external_id=old.scim_external_id).exists():
+            return "a third account has the same external id"
+        if old.email and others.filter(email__iexact=old.email).exists():
+            # The address may be someone else's now, and certificates go by it.
+            return "a third account has the old account's email"
         if would_expose_favorites(old, kept):
             return "private favorites would join a list others can read"
         return None
@@ -451,8 +458,12 @@ class Command(BaseCommand):
             return False
 
         self.stdout.write(f"user_id={old.id} into user_id={kept.id}")
-        scim_id_from = scim_source(kept) or scim_id_from
-        if reason := self.skip_reason(old, kept, scim_id_from):
+        self.stdout.write(
+            f"  scim_id: {old.scim_id} on the old account, {kept.scim_id} on the "
+            f"kept one, which {'has' if kept.scim_external_id else 'lacks'} an "
+            "external id"
+        )
+        if reason := self.skip_reason(old, kept):
             self.stdout.write(f"  skipped: {reason}")
             return False
 
@@ -465,16 +476,18 @@ class Command(BaseCommand):
         taken, differ = merge_profile(old, kept)
         self.report("profile fields taken from the old account", taken)
         self.report("profile fields that differ, kept account's stays", differ)
+        if "email_optin" in taken and not old.profile.email_optin:
+            self.stdout.write(
+                "  opted out on the old account: check that Keycloak says so too, "
+                "or its next update opts them back in"
+            )
         added, already_there, deleted = merge_favorites(old, kept)
         self.report("favorites added", added)
         self.report("favorites already there", already_there)
         self.report("favorites lists deleted", deleted)
         moved, left = move_letters(old, kept)
-        self.report("letters moved", moved)
-        self.report("letters left, the kept account has its own", left)
-        lettered, unmatched = keep_certificates(old, kept)
-        self.report("certificates kept with a new letter", lettered)
-        self.report("certificates that no longer match", unmatched)
+        self.report("letters moved, by certificate", moved)
+        self.report("letters left, the kept account has its own, by certificate", left)
         self.report("subscriptions moved", move_subscriptions(old, kept))
         for label, field in (
             ("learning_resources.UserList", "author"),
@@ -482,11 +495,11 @@ class Command(BaseCommand):
         ):
             self.report(f"{label} moved", move_rows(label, field, old, kept))
 
-        self.stdout.write(
-            f"  scim_id: {old.scim_id if scim_id_from == 'old' else kept.scim_id}"
-            f" (the {scim_id_from} account's)"
-        )
+        certificates = old_certificates(old, kept)
         retire(old, kept, scim_id_from=scim_id_from)
+        lettered, unmatched = keep_certificates(certificates, kept)
+        self.report("certificates kept with a new letter", lettered)
+        self.report("certificates that no longer match", unmatched)
         return True
 
     def report(self, name, items):
