@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 
 from content_feedback.factories import ContentFeedbackFactory
-from learning_resources.constants import FAVORITES_TITLE
+from learning_resources.constants import FAVORITES_TITLE, PrivacyLevel
 from learning_resources.factories import (
     LearningPathFactory,
     LearningResourceTopicFactory,
@@ -19,6 +19,7 @@ from learning_resources_search.factories import PercolateQueryFactory
 from main.factories import GroupFactory, UserFactory
 from profiles.factories import ProgramCertificateFactory, ProgramLetterFactory
 from profiles.models import Profile
+from profiles.views import user_certificates
 from users.management.commands.merge_forked_accounts import (
     COMBINED_RELATIONS,
     LEFT_RELATIONS,
@@ -46,8 +47,11 @@ def kept():
 
 @pytest.fixture
 def old(kept):
-    """Return the account Learn forked from"""
-    return UserFactory.create(global_id=None, scim_external_id=kept.global_id)
+    """Return the account Learn forked from, the only one Keycloak wrote to"""
+    old = UserFactory.create(global_id=None, scim_external_id=kept.global_id)
+    User.objects.filter(id=kept.id).update(scim_external_id=None)
+    kept.refresh_from_db()
+    return old
 
 
 def run(*args):
@@ -89,7 +93,7 @@ def test_dry_run_saves_nothing(old, kept):
     assert old.is_active
     assert old.email == email
     assert f"user_id={old.id} into user_id={kept.id}" in output
-    assert f"learning_resources.UserList: {user_list.id}" in output
+    assert f"learning_resources.UserList moved: {user_list.id}" in output
     assert "Dry run: would merge 1 accounts. Nothing saved." in output
 
 
@@ -123,6 +127,7 @@ def test_retires_old_account(old, kept):
     kept.save()
     unsubscribe_uuid = old.unsubscribe_uuid
     email, username = old.email, old.username
+    scim_id, external_id = old.scim_id, old.scim_external_id
 
     assert "Merged 1 accounts" in merge()
 
@@ -130,7 +135,10 @@ def test_retires_old_account(old, kept):
     kept.refresh_from_db()
     assert not old.is_active
     assert not old.has_usable_password()
+    # Keycloak's next write to the id it knows reaches the kept account.
     assert old.scim_external_id is None
+    assert User.objects.get(scim_id=scim_id) == kept
+    assert kept.scim_external_id == external_id
     assert kept.is_active
     assert kept.unsubscribe_uuid == unsubscribe_uuid
     assert not User.objects.filter(email=email).exists()
@@ -149,8 +157,10 @@ def test_combines_favorites(old, kept):
         for n in (1, 2)
     )
 
-    merge()
+    output = merge()
 
+    assert f"favorites added: {first.id}, {second.id}" in output
+    assert f"favorites already there: {shared.id}" in output
     assert UserList.objects.get(title=FAVORITES_TITLE) == favorites
     assert list(favorites.children.values_list("child_id", "position")) == [
         (shared.id, 4),
@@ -168,6 +178,104 @@ def test_moves_favorites_if_kept_has_none(old, kept):
 
     assert UserList.objects.get(author=kept) == old_favorites
     assert list(old_favorites.children.all()) == [item]
+
+
+def test_combines_two_old_favorites_lists(old, kept):
+    """The kept account gets one Favorites list even if the old one had two"""
+    first, second = UserListFactory.create_batch(2, author=old, title=FAVORITES_TITLE)
+    items = [
+        UserListRelationshipFactory.create(parent=parent, position=0).child_id
+        for parent in (first, second)
+    ]
+
+    merge()
+
+    favorites = UserList.objects.get(author=kept, title=FAVORITES_TITLE)
+    assert (
+        list(favorites.children.order_by("position").values_list("child_id", flat=True))
+        == items
+    )
+
+
+def test_skips_if_private_favorites_would_be_exposed(old, kept):
+    """Private favorites don't join a list that anyone with its link can read"""
+    UserListFactory.create(
+        author=kept, title=FAVORITES_TITLE, privacy_level=PrivacyLevel.unlisted.value
+    )
+    old_favorites = UserListFactory.create(
+        author=old, title=FAVORITES_TITLE, privacy_level=PrivacyLevel.private.value
+    )
+
+    assert "skipped: private favorites would join a list others can read" in merge()
+
+    old_favorites.refresh_from_db()
+    assert old_favorites.author == old
+
+
+def test_keeps_email_opt_out(old, kept):
+    """Moving subscriptions doesn't start emailing someone who opted out"""
+    Profile.objects.filter(user=old).update(email_optin=False)
+    Profile.objects.filter(user=kept).update(email_optin=True)
+
+    output = merge()
+
+    assert Profile.objects.get(user=kept).email_optin is False
+    assert "taken from the old account: email_optin" in output
+
+
+def test_keeps_certificates_matched_by_old_email(old, kept):
+    """A certificate for the old email stays the learner's, or is reported"""
+    lettered = ProgramCertificateFactory.create(user_email=old.email)
+    unlettered = ProgramCertificateFactory.create(
+        user_email=old.email, micromasters_program_id=None
+    )
+
+    output = merge()
+
+    assert list(user_certificates(kept)) == [lettered]
+    assert f"certificates kept with a new letter: {lettered.pk}" in output
+    assert f"certificates that no longer match: {unlettered.pk}" in output
+    assert "the emails differ" in output
+
+
+@pytest.mark.parametrize("source", ["old", "kept"])
+def test_asks_which_scim_id_keycloak_uses(old, kept, source):
+    """If Keycloak may have written to both accounts, someone has to look it up"""
+    User.objects.filter(id=kept.id).update(scim_external_id=kept.global_id)
+    scim_id = {"old": old, "kept": kept}[source].scim_id
+
+    output = merge()
+    assert "skipped: both accounts have Keycloak's external id" in output
+    assert User.objects.get(id=old.id).is_active
+
+    assert "Merged 1 accounts" in merge("--scim-id-from", source)
+    assert User.objects.get(scim_id=scim_id) == kept
+
+
+def test_reports_broken_unsubscribe_links(old):
+    """Two uuids can't share one account, so the old links stop working"""
+    assert old.unsubscribe_uuid is not None
+
+    assert "unsubscribe links sent to the old account will break" in merge()
+
+
+@pytest.mark.parametrize("changed", ["old", "kept"])
+def test_skips_a_pair_that_changed(mocker, old, kept, changed):
+    """A pair that stopped being a fork mid-run is skipped, and the run goes on"""
+    mocker.patch(
+        "users.management.commands.merge_forked_accounts.forked_users",
+        return_value=User.objects.filter(id=old.id),
+    )
+    UserFactory.create(global_id=None, scim_external_id=None)
+    if changed == "old":
+        User.objects.filter(id=old.id).update(scim_external_id=None)
+    else:
+        User.objects.filter(id=kept.id).update(global_id=None)
+
+    output = merge()
+
+    assert f"user_id={old.id} skipped: no longer a forked account" in output
+    assert "Merged 0 accounts" in output
 
 
 def test_fills_blank_profile_fields(old, kept):
@@ -198,8 +306,10 @@ def test_fills_blank_profile_fields(old, kept):
     assert profile.image == "https://example.edu/old.png"
     assert profile.completed_onboarding
     assert list(profile.topic_interests.all()) == [topic]
+    assert Profile.objects.get(user=old).bio == "old bio"
     # The output names fields, so it can be shared without the learner's data.
     assert "bio" in output
+    assert "differ, kept account's stays: name, headline" in output
     assert "old bio" not in output
     assert old.email not in output
 
@@ -211,8 +321,10 @@ def test_keeps_one_letter_per_certificate(old, kept):
     duplicate = ProgramLetterFactory.create(user=old, certificate=certificate)
     letter = ProgramLetterFactory.create(user=old)
 
-    merge()
+    output = merge()
 
+    assert f"letters moved: {letter.id}" in output
+    assert f"letters left, the kept account has its own: {duplicate.id}" in output
     duplicate.refresh_from_db()
     letter.refresh_from_db()
     assert duplicate.user == old
@@ -231,7 +343,7 @@ def test_reports_access_without_copying_it(old, kept):
     kept.refresh_from_db()
     assert not kept.is_staff
     assert not kept.groups.exists()
-    assert f"access not copied: is_staff, group {group.name}" in output
+    assert f"left on the old account: is_staff, group {group.name}" in output
 
 
 @pytest.mark.parametrize("inactive", ["old", "kept"])
