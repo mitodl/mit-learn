@@ -1761,19 +1761,25 @@ class ProfileClaim(models.Model):
 
     class Level(models.TextChoices):
         UNIT = "unit", "Unit"
+        # the claims of the run's context unit: the course as it describes itself
+        CONTEXT = "context", "Context"
         RUN = "run", "Run"
 
     class Kind(models.TextChoices):
         # a unit's claims; the run extraction's concepts, skills and
-        # prerequisites too, at the run level
+        # prerequisites too, at the run level, and the context's declared
+        # prerequisites at the context level
         CONCEPT = "concept", "Concept"
         SKILL = "skill", "Skill"
         PREREQUISITE = "prerequisite", "Prerequisite"
         ASSESSMENT = "assessment", "Assessment expectation"
-        # the context unit's claims
-        CONTEXT = "context", "Context"
-        # the run extraction's items; a unit's summary is a summary too, at the
-        # unit level
+        # the context's claims, with its stated audiences and declared
+        # prerequisites
+        OBJECTIVE = "objective", "Objective"
+        DESCRIPTION = "description", "Description"
+        REQUIREMENT = "requirement", "Required material"
+        # the run extraction's items, with its concepts, skills and
+        # prerequisites; a unit's summary is a summary too, at the unit level
         SUMMARY = "summary", "Summary"
         AUDIENCE = "audience", "Audience"
         LIMITATION = "limitation", "Coverage limitation"

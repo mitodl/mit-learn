@@ -21,7 +21,9 @@ from learning_resources.models import (
     Unit,
     UnitContentFile,
 )
+from learning_resources.profiles.run_claims import context_claims
 from learning_resources.profiles.run_profile import (
+    CONTEXT_CLAIM_KINDS,
     ProfileBuildError,
     build_run_profile,
     publish_resource_profile,
@@ -271,18 +273,20 @@ def test_build_run_profile_claims(resource):
     assert claims["U01:p1"].data["how_used"] == "in worked examples"
     assert claims["U02:c1"].unit == second
     prerequisite = claims["ctx:prereq:0"]
-    assert prerequisite.kind == ProfileClaim.Kind.CONTEXT
+    assert prerequisite.level == ProfileClaim.Level.CONTEXT
+    assert prerequisite.kind == ProfileClaim.Kind.PREREQUISITE
     assert prerequisite.uid == (f"u:{context.key[:12]}:{context_unit.id}:ctx:prereq:0")
     assert prerequisite.label == "Calculus I"
     assert prerequisite.description == "Calculus I is required."
     assert prerequisite.unit == context_unit
-    assert prerequisite.data == {
-        "field": "prerequisites",
-        "kind": "prerequisite",
-        "course_ref": "18.01",
-    }
-    assert claims["ctx:aud:0"].label == "First-year undergraduates."
-    assert claims["ctx:aud:0"].data == {"field": "stated_audience"}
+    assert prerequisite.data == {"kind": "prerequisite", "course_ref": "18.01"}
+    audience = claims["ctx:aud:0"]
+    assert (audience.level, audience.kind) == (
+        ProfileClaim.Level.CONTEXT,
+        ProfileClaim.Kind.AUDIENCE,
+    )
+    assert audience.label == "First-year undergraduates."
+    assert audience.data == {}
 
     _, first_files, _ = resource["files"]
     evidence = list(claims["U01:p1"].evidence.order_by("id"))
@@ -844,3 +848,26 @@ def test_publish_resource_profile_without_extraction(resource):
     assert not RunProfile.objects.exists()
     assert not ProfileClaim.objects.exists()
     assert not ClaimEvidence.objects.exists()
+
+
+def test_every_context_claim_has_a_kind():
+    """Each kind of context claim the run prompt cites has a profile claim kind"""
+    statement = {"text": "Text.", "evidence": [_evidence()]}
+    output = {
+        "stated_audience": [statement],
+        "description": statement,
+        "objectives": [statement],
+        "prerequisites": [
+            {
+                "label": "Calculus I",
+                "statement": "Calculus I is required.",
+                "kind": "prerequisite",
+                "evidence": [_evidence()],
+            }
+        ],
+        "required_materials": [statement],
+    }
+
+    fields = {claim.field for claim in context_claims(output)}
+
+    assert fields == set(CONTEXT_CLAIM_KINDS)

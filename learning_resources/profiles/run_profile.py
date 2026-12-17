@@ -9,7 +9,10 @@ which can be queried, and makes no model calls.
   run step cites it by (U03:p4, ctx:prereq:0) and a uid built from its
   extraction's key and its unit's id, which stays the same while they do.
   Context claims belong to the run's own context unit: a context extraction
-  is shared by the runs of a resource with the same context files.
+  is shared by the runs of a resource with the same context files. They are
+  at the context level, each with the kind of what it states: an audience,
+  the description, an objective, a declared prerequisite or a required
+  material.
 - Each unit's summary is a ProfileClaim too (U03:summary), stored before the
   unit's other claims. Like the run's summary, it quotes no sources, so it
   has no evidence. A summary's text is its description, and its label too,
@@ -65,6 +68,14 @@ log = logging.getLogger(__name__)
 # since they are its columns, its uid or its evidence rows
 _UNIT_FIELDS_NOT_IN_DATA = {"id", "label", "description", "evidence"}
 _CONTEXT_FIELDS_NOT_IN_DATA = {"label", "text", "statement", "evidence"}
+# the kind of each context claim, by the context output field it is from
+CONTEXT_CLAIM_KINDS = {
+    "stated_audience": ProfileClaim.Kind.AUDIENCE,
+    "description": ProfileClaim.Kind.DESCRIPTION,
+    "objectives": ProfileClaim.Kind.OBJECTIVE,
+    "prerequisites": ProfileClaim.Kind.PREREQUISITE,
+    "required_materials": ProfileClaim.Kind.REQUIREMENT,
+}
 _RUN_FIELDS_NOT_IN_DATA = {"label", "text", "description"}
 # claim id prefix of the run claims
 RUN_PREFIX = "run:"
@@ -359,14 +370,11 @@ class _ProfileLoader:
                 extraction=context.extraction,
                 unit=context.unit,
                 display_id=context_claim.claim_id,
-                level=ProfileClaim.Level.UNIT,
-                kind=ProfileClaim.Kind.CONTEXT,
+                level=ProfileClaim.Level.CONTEXT,
+                kind=CONTEXT_CLAIM_KINDS[context_claim.field],
                 label=item.get("label") or description,
                 description=description,
-                data={
-                    "field": context_claim.field,
-                    **_extra_fields(item, _CONTEXT_FIELDS_NOT_IN_DATA),
-                },
+                data=_extra_fields(item, _CONTEXT_FIELDS_NOT_IN_DATA),
             )
             self._add(
                 _PendingClaim(
