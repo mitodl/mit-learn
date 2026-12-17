@@ -130,3 +130,24 @@ def test_regenerate_resource_topics_unpublished_meanwhile(
     assert video.published is False
     assert _names(video) == ["History"]
     mock_upserted.assert_not_called()
+
+
+def test_regenerate_resource_topics_reindexes_after_a_concurrent_change(
+    topics, mock_model_topics, mock_upserted
+):
+    """
+    If ETL changes the topics while the model is answering, replacing them is a
+    change and is reindexed, even when the model picks the topics read first
+    """
+    video = LearningResourceFactory.create(is_video=True, topics=[topics["Biology"]])
+
+    def retag_then_answer(*args, **kwargs):
+        type(video).objects.get(id=video.id).topics.set([topics["History"]])
+        return ["Biology"]
+
+    mock_model_topics.side_effect = retag_then_answer
+
+    call_command("regenerate_resource_topics")
+
+    assert _names(video) == ["Biology"]
+    mock_upserted.assert_called_once()

@@ -104,6 +104,8 @@ class Command(BaseCommand):
                     if resource is None:
                         skipped += 1
                         continue
+                    # compare with the locked row's topics, which a concurrent
+                    # ETL run may have changed since the model was asked
                     before = sorted(topic.name for topic in resource.topics.all())
                     load_topics(resource, topics_data)
                     if sorted(topic.name for topic in resource.topics.all()) == before:

@@ -2955,6 +2955,58 @@ def test_load_model_topics_asks_about_an_untagged_resource(no_decision_model_top
     assert [topic.name for topic in resource.topics.all()] == ["Biology"]
 
 
+@pytest.mark.parametrize("change", ["unpublished", "tagged", "deleted"])
+def test_load_model_topics_after_a_concurrent_change(no_decision_model_topics, change):
+    """
+    A resource unpublished, tagged or deleted while the model was answering is
+    left as it is: the topics are saved onto the row as it is after the call
+    """
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    history = LearningResourceTopicFactory.create(name="History", parent=None)
+    resource = LearningResourceFactory.create(topics=[], published=True)
+
+    def change_then_answer(*args, **kwargs):
+        if change == "unpublished":
+            LearningResource.objects.filter(id=resource.id).update(published=False)
+        elif change == "tagged":
+            LearningResource.objects.get(id=resource.id).topics.set([history])
+        else:
+            LearningResource.objects.filter(id=resource.id).delete()
+        return ["Biology"]
+
+    no_decision_model_topics.side_effect = change_then_answer
+
+    load_model_topics(resource, created=False)
+
+    stored = LearningResource.objects.filter(id=resource.id).first()
+    if change == "deleted":
+        assert stored is None
+    else:
+        assert stored.published is (change != "unpublished")
+        assert [topic.name for topic in stored.topics.all()] == (
+            ["History"] if change == "tagged" else []
+        )
+
+
+def test_load_model_topics_keeps_a_concurrent_update(no_decision_model_topics):
+    """The model's topics are saved without undoing a change made meanwhile"""
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    resource = LearningResourceFactory.create(topics=[], title="Old")
+
+    def retitle_then_answer(*args, **kwargs):
+        LearningResource.objects.filter(id=resource.id).update(title="New")
+        return ["Biology"]
+
+    no_decision_model_topics.side_effect = retitle_then_answer
+
+    load_model_topics(resource, created=False)
+
+    stored = LearningResource.objects.get(id=resource.id)
+    assert stored.title == "New"
+    assert resource.title == "New"
+    assert [topic.name for topic in stored.topics.all()] == ["Biology"]
+
+
 @pytest.mark.parametrize("configured", [True, False])
 def test_load_podcast_topics(
     learning_resource_offeror, podcast_platform, no_decision_model_topics, configured
@@ -3785,6 +3837,27 @@ def test_load_ovs_video_from_webhook_indexes_a_moved_video_after_the_move(
     assert seen_by_video_index == [(["new_collection"], baseline_depth)]
 
 
+def test_load_ovs_video_from_webhook_asks_the_model_outside_the_transaction(
+    ovs_media_settings, mocker
+):
+    """The webhook tags a new video after its transaction, not while holding it"""
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    baseline_depth = len(connection.savepoint_ids)
+    depths = []
+
+    def record_depth(resource):
+        depths.append(len(connection.savepoint_ids))
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=record_depth,
+    )
+
+    load_ovs_video_from_webhook(_ovs_video_payload("tagged"))
+
+    assert depths == [baseline_depth]
+
+
 class _IndexEnqueueError(Exception):
     """Stand in for a search task that couldn't be queued"""
 
@@ -3867,21 +3940,24 @@ def test_prune_ovs_playlists_waits_for_a_push_into_the_playlist(
     mock_unpublished = mocker.patch(
         "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
     )
-    mock_topics = mocker.patch(
+    mocker.patch(
         "learning_resources.etl.loaders.similar_topics_action", return_value=[]
     )
     load_ovs_video_from_webhook(_ovs_video_payload("last_video")).delete()
     playlist = _ovs_playlist("ovs_collection")
     push_holds_playlist = threading.Event()
     push_may_commit = threading.Event()
+    real_load_offered_by = loaders.load_offered_by
 
-    def hold_push_open(_resource):
+    def hold_push_open(resource, offered_by_data):
         """Stay in the push's transaction, which has written the playlist"""
+        real_load_offered_by(resource, offered_by_data)
         push_holds_playlist.set()
         assert push_may_commit.wait(LOCK_WAIT_TIMEOUT_SECONDS)
-        return []
 
-    mock_topics.side_effect = hold_push_open
+    mocker.patch(
+        "learning_resources.etl.loaders.load_offered_by", side_effect=hold_push_open
+    )
     errors = []
 
     def start(function, *args):
