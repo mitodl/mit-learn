@@ -168,12 +168,6 @@ def context_claims(output: dict | None) -> list[ContextClaim]:
         )
         for index, prerequisite in enumerate(output.get("prerequisites", []))
     ]
-    claims += [
-        ContextClaim(
-            f"ctx:req:{index}", "required_materials", statement, statement["text"]
-        )
-        for index, statement in enumerate(output.get("required_materials", []))
-    ]
     return claims
 
 

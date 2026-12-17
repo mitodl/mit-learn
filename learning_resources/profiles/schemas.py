@@ -238,9 +238,6 @@ class CourseContextOut(Strict):
     objectives: list[Statement]
     prerequisites_status: Literal["stated", "explicitly_none", "not_found"]
     prerequisites: list[PrereqStatement]
-    required_materials: list[Statement] = Field(
-        description="What is graded or required vs. optional, as stated"
-    )
     instructional_outline: list[OutlineEntry]
     conflicts: list[Conflict]
     extraction_notes: list[str] = Field(

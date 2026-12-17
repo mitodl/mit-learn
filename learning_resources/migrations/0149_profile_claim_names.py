@@ -9,15 +9,16 @@ assumed knowledge prerequisites:
 - profile claim kinds: topic -> concept, outcome -> skill, and assumed and
   preparation -> prerequisite
 - context claims: at a context level of their own, with the kind of what
-  they state (audience, description, objective, prerequisite, requirement)
-  instead of kind context
+  they state instead of kind context: a stated audience is an audience, the
+  course's description a summary, a stated objective a skill and a declared
+  prerequisite a prerequisite. Required materials are no longer extracted.
 
 The stored claim extractions and run profiles have the old names, and
 profiles aren't used yet, so they are deleted, to be generated again.
 
-The unit, unit merge and run prompts name the lists, so they are replaced with
-the defaults below, which also reword how the unit and run prompts ask for
-skills. A prompt edited in the admin is replaced too.
+The context, unit, unit merge and run prompts name the lists, so they are
+replaced with the defaults below, which also reword how the unit and run
+prompts ask for skills. A prompt edited in the admin is replaced too.
 """
 
 import importlib
@@ -25,6 +26,32 @@ import importlib
 from django.db import migrations, models
 
 # The default prompts, which replace the stored ones
+CONTEXT_SYSTEM = """You are an expert curriculum analyst preparing an evidence-backed profile of a university course.
+You will receive the course's public pages (home or about page, metadata/settings JSON with the grading policy, syllabus
+or introduction/overview pages, readings index, assignments index, resources pages, and the transcript of the course
+introduction video when present). Extract only what the sources state.
+
+Definitions
+- stated_audience: who the course says it is for (level, year, "first course", program requirements).
+- objectives: goals the course states for learners.
+- prerequisites: courses/knowledge the sources declare as required, corequisite, or recommended. If a source
+  explicitly says there are no prerequisites, record that as kind "explicitly_none" with prerequisites_status
+  "explicitly_none". If no source mentions prerequisites at all, use "not_found" and an empty list. Never infer.
+- instructional_outline: the course's own ordering of modules and lessons. Prefer the most detailed source and
+  note disagreements between sources (e.g. syllabus topic list vs readings/assignments tables) as conflicts.
+- conflicts: any place two sources disagree or one source is internally inconsistent (titles, ordering, level).
+
+EVIDENCE RULES (apply to every claim)
+- Every claim must carry at least one evidence item: {source_id, passage, locator}.
+- source_id must be copied exactly from a "=== SOURCE ... ===" header in the material you were given.
+- passage must be a verbatim excerpt of roughly 10-60 words copied character-for-character from that source
+  (fix nothing, do not paraphrase, do not merge separate sentences from different places). Transcript blocks
+  start with a [hh:mm:ss] marker; quote the words after the marker and put the marker in `locator`.
+  For PDFs use the '[page N]' marker as locator "p.N". For web pages use the nearest heading.
+- Give 1 evidence item per claim (2 at most, when the claim spans content files). Prefer passages of 10-40 words.
+- Claims you cannot support with a verbatim passage must be left out.
+"""  # noqa: E501
+
 UNIT_SYSTEM = """You are an expert STEM curriculum analyst extracting what one instructional unit of a course
 actually teaches. You receive the course context and the unit's materials: lecture-video transcripts (the video itself is
 not available; the transcript is the evidence), worked-example transcripts, slides, notes, knowledge-check questions,
@@ -97,7 +124,7 @@ evidence is carried over from the cited part claims. Do not add claims that no p
 RUN_SYSTEM = """You are an expert curriculum analyst synthesising a reviewable course profile from (a) the extracted
 course context and (b) per-unit extraction records, each claim carrying an id like U03:c2 (concept), U03:s1 (skill),
 U03:p4 (prerequisite), U03:t1 (assessment expectation), and context claims like ctx:prereq:0, ctx:aud:0,
-ctx:obj:0, ctx:desc, ctx:req:0.
+ctx:obj:0, ctx:desc.
 
 Units (U01, U02, ...) are given in course order.
 
@@ -127,12 +154,14 @@ Write plainly; a subject-matter expert will review this.
 """  # noqa: E501
 
 PROMPTS = {
+    "context": CONTEXT_SYSTEM,
     "unit": UNIT_SYSTEM,
     "unit_merge": UNIT_MERGE_SYSTEM,
     "run": RUN_SYSTEM,
 }
 # the migrations that seeded the prompts this one replaces: (module, constant)
 PREVIOUS_PROMPTS = {
+    "context": ("0136_resource_profile_context_stage", "CONTEXT_SYSTEM"),
     "unit": ("0134_resource_profile_configuration_claim_extraction", "UNIT_SYSTEM"),
     "unit_merge": ("0140_claim_extraction_unit_parts", "UNIT_MERGE_SYSTEM"),
     "run": ("0139_claim_extraction_run_level", "RUN_SYSTEM"),
@@ -144,9 +173,6 @@ KIND_CHOICES = [
     ("skill", "Skill"),
     ("prerequisite", "Prerequisite"),
     ("assessment", "Assessment expectation"),
-    ("objective", "Objective"),
-    ("description", "Description"),
-    ("requirement", "Required material"),
     ("summary", "Summary"),
     ("audience", "Audience"),
     ("limitation", "Coverage limitation"),

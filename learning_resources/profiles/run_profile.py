@@ -10,9 +10,9 @@ which can be queried, and makes no model calls.
   extraction's key and its unit's id, which stays the same while they do.
   Context claims belong to the run's own context unit: a context extraction
   is shared by the runs of a resource with the same context files. They are
-  at the context level, each with the kind of what it states: an audience,
-  the description, an objective, a declared prerequisite or a required
-  material.
+  at the context level, each with the kind of what it states: a stated
+  audience is an audience, the course's description a summary, a stated
+  objective a skill and a declared prerequisite a prerequisite.
 - Each unit's summary is a ProfileClaim too (U03:summary), stored before the
   unit's other claims. Like the run's summary, it quotes no sources, so it
   has no evidence. A summary's text is its description, and its label too,
@@ -71,10 +71,9 @@ _CONTEXT_FIELDS_NOT_IN_DATA = {"label", "text", "statement", "evidence"}
 # the kind of each context claim, by the context output field it is from
 CONTEXT_CLAIM_KINDS = {
     "stated_audience": ProfileClaim.Kind.AUDIENCE,
-    "description": ProfileClaim.Kind.DESCRIPTION,
-    "objectives": ProfileClaim.Kind.OBJECTIVE,
+    "description": ProfileClaim.Kind.SUMMARY,
+    "objectives": ProfileClaim.Kind.SKILL,
     "prerequisites": ProfileClaim.Kind.PREREQUISITE,
-    "required_materials": ProfileClaim.Kind.REQUIREMENT,
 }
 _RUN_FIELDS_NOT_IN_DATA = {"label", "text", "description"}
 # claim id prefix of the run claims

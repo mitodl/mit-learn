@@ -145,7 +145,6 @@ def resource():
                     "evidence": [_evidence()],
                 }
             ],
-            "required_materials": [],
             "instructional_outline": [],
             "conflicts": [],
             "extraction_notes": ["no syllabus"],
@@ -865,7 +864,6 @@ def test_every_context_claim_has_a_kind():
                 "evidence": [_evidence()],
             }
         ],
-        "required_materials": [statement],
     }
 
     fields = {claim.field for claim in context_claims(output)}

@@ -93,7 +93,6 @@ CONTEXT_OUTPUT = {
             "evidence": [],
         }
     ],
-    "required_materials": [],
     "instructional_outline": [],
     "conflicts": [],
     "extraction_notes": [],
