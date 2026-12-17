@@ -79,11 +79,9 @@ def _unit_output(concepts=(), prerequisites=(), skills=(), files=1, truncated=0)
 
 
 CONTEXT_OUTPUT = {
-    "title": "Mechanics",
     "stated_audience": [{"text": "First-year students", "evidence": []}],
     "description": {"text": "An introduction to mechanics", "evidence": []},
     "objectives": [],
-    "prerequisites_status": "stated",
     "prerequisites": [
         {
             "label": "Calculus",
@@ -93,8 +91,6 @@ CONTEXT_OUTPUT = {
             "evidence": [],
         }
     ],
-    "instructional_outline": [],
-    "conflicts": [],
     "extraction_notes": [],
     "sources": [],
 }
@@ -192,11 +188,6 @@ def test_generate_run_claims(fake_llm, run_inputs):
     )
     output = extraction.output
     assert output["summary"] == "A course on mechanics."
-    assert output["declared_prerequisites"]["items"][0]["claim_id"] == "ctx:prereq:0"
-    assert [concept["claim_id"] for concept in output["taught_concepts"]] == [
-        "U01:c1",
-        "U02:c1",
-    ]
     assert [(unit["unit_id"], unit["unit"]) for unit in output["units"]] == [
         ("U01", extractions[1][0].id),
         ("U02", extractions[0][0].id),
@@ -344,6 +335,22 @@ def test_cited_teaching_excludes_prerequisites(fake_llm, run_inputs):
     assert "U09:c9" in output["extraction_notes"][0]
 
 
+def test_context_notes_in_prompt(fake_llm, run_inputs):
+    """The context's notes are in the prompt, as what ctx:notes cites"""
+    run, context, extractions = run_inputs
+    context.output = {
+        **context.output,
+        "extraction_notes": ["No syllabus", "Intro video has no transcript"],
+    }
+    context.save()
+
+    generate_run_claims(run, context, extractions)
+
+    assert "- [ctx:notes] No syllabus | Intro video has no transcript" in _prompt(
+        fake_llm
+    )
+
+
 def test_unknown_ids_dropped(fake_llm, run_inputs):
     """Cited ids not in the input are dropped, with what they alone supported"""
     run, context, extractions = run_inputs
@@ -431,7 +438,6 @@ def _run_prerequisite(label, prerequisite_claim_ids, first_needed=None, **fields
         "prerequisite_claim_ids": prerequisite_claim_ids,
         "taught_before_first_use_claim_ids": [],
         "taught_after_first_use_claim_ids": [],
-        "confidence": "high",
         "only_needed_for_optional_material": False,
         **fields,
     }

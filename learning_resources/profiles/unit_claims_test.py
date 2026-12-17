@@ -104,7 +104,7 @@ def _merged(label, part_claim_ids, **fields):
 
 def _merge_out(_prompt):
     """Return a merge of a two-part unit's parts, with claims code should drop"""
-    concept = {"kind": "concept", "teaching_status": "used"}
+    concept = {"kind": "concept", "teaching_status": "reviewed"}
     prerequisite = {"how_used": "Used without explanation", "flagged_as_prior": False}
     return UnitMergeExtraction.model_validate(
         {
@@ -561,10 +561,7 @@ def test_split_unit_claims_resolved(fake_llm):
 
 
 def test_merge_cannot_strengthen_part_claims(fake_llm):
-    """
-    The merge's own status and prior flag are replaced by the cited claims',
-    and a prerequisite it says a merely mentioned concept teaches is kept
-    """
+    """The merge's own status and prior flag are replaced by the cited claims'"""
 
     def answer(extractor, prompt):
         parsed, raw = _answer(extractor, prompt)
@@ -575,7 +572,7 @@ def test_merge_cannot_strengthen_part_claims(fake_llm):
                 item["flagged_as_prior"] = True
         else:
             for concept in output["concepts"]:
-                concept["teaching_status"] = "mentioned"
+                concept["teaching_status"] = "reviewed"
             for item in output["prerequisites"]:
                 item["flagged_as_prior"] = False
         return extractor.schema.model_validate(output), raw
@@ -586,16 +583,8 @@ def test_merge_cannot_strengthen_part_claims(fake_llm):
     output = _generate(_build_unit()).output
 
     [concept] = output["concepts"]
-    assert concept["teaching_status"] == "mentioned"
-    # no part teaches Newton's second law, so the parts' prerequisites for it
-    # are kept, and none is flagged, like the parts' items
-    assert [item["part_claim_ids"] for item in output["prerequisites"]] == [
-        ["P1:p2", "P2:p2"],
-        ["P1:p1"],
-        ["P2:p1"],
-    ]
+    assert concept["teaching_status"] == "reviewed"
     assert not any(item["flagged_as_prior"] for item in output["prerequisites"])
-    assert output["taught_prerequisites"] == []
 
 
 def _answer_merge(merge_output):

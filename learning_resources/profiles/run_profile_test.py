@@ -56,7 +56,6 @@ def _unit_output(files, concepts=(), skills=(), prerequisites=()):
                 "description": f"About {label}.",
                 "kind": "concept",
                 "teaching_status": status,
-                "content_file_ref": None,
                 "evidence": [_evidence()],
             }
             for index, (label, status) in enumerate(concepts, 1)
@@ -129,13 +128,11 @@ def resource():
     context = ClaimExtractionFactory.create(
         unit=context_unit,
         output={
-            "title": "Physics",
             "stated_audience": [
                 {"text": "First-year undergraduates.", "evidence": [_evidence()]}
             ],
             "description": None,
             "objectives": [],
-            "prerequisites_status": "stated",
             "prerequisites": [
                 {
                     "label": "Calculus I",
@@ -145,8 +142,6 @@ def resource():
                     "evidence": [_evidence()],
                 }
             ],
-            "instructional_outline": [],
-            "conflicts": [],
             "extraction_notes": ["no syllabus"],
             "sources": _unit_output(context_files)["sources"],
         },
@@ -155,7 +150,7 @@ def resource():
         unit=first,
         output=_unit_output(
             first_files,
-            concepts=[("Newton's second law", "taught"), ("Vectors", "used")],
+            concepts=[("Newton's second law", "taught"), ("Vectors", "reviewed")],
             skills=["Draw a free-body diagram"],
             prerequisites=["Derivatives"],
         ),
@@ -190,7 +185,6 @@ def resource():
                     "prerequisite_claim_ids": ["U01:p1"],
                     "taught_before_first_use_claim_ids": [],
                     "taught_after_first_use_claim_ids": ["U02:c1"],
-                    "confidence": "high",
                     "only_needed_for_optional_material": False,
                     "review_note": "taught later",
                 }
@@ -266,7 +260,6 @@ def test_build_run_profile_claims(resource):
     assert concept.data == {
         "kind": "concept",
         "teaching_status": "taught",
-        "content_file_ref": None,
     }
     assert claims["U01:p1"].kind == ProfileClaim.Kind.PREREQUISITE
     assert claims["U01:p1"].data["how_used"] == "in worked examples"

@@ -49,18 +49,11 @@ class ConceptOutput(Strict):
         )
     )
     kind: Literal["concept", "method", "skill", "tool", "application"]
-    teaching_status: Literal["taught", "reviewed", "used", "mentioned"] = Field(
+    teaching_status: Literal["taught", "reviewed"] = Field(
         description=(
             "taught = defined, explained or derived here; reviewed = re-explained"
-            " as material learners have seen before; used = applied in this unit"
-            " without being explained; mentioned = named only"
+            " as material learners have seen before"
         )
-    )
-    content_file_ref: str | None = Field(
-        None,
-        description=(
-            "Source id or title of the content file where this happens, if identifiable"
-        ),
     )
     evidence: list[Evidence] = Field(min_length=1)
 
@@ -136,8 +129,8 @@ class MergedConceptOutput(Strict):
         description="1-2 sentences describing the concept as the whole unit treats it"
     )
     kind: Literal["concept", "method", "skill", "tool", "application"]
-    teaching_status: Literal["taught", "reviewed", "used", "mentioned"] = Field(
-        description="The strongest status it has in any part"
+    teaching_status: Literal["taught", "reviewed"] = Field(
+        description="taught if any part teaches it, otherwise reviewed"
     )
     part_claim_ids: list[str] = Field(
         min_length=1, description=PART_CLAIM_IDS_DESCRIPTION
@@ -178,8 +171,7 @@ class TaughtPrerequisiteOutput(Strict):
     )
     taught_by: list[str] = Field(
         min_length=1,
-        description="Ids of the part concepts with status taught or reviewed"
-        " that teach or review it, e.g. ['P1:c2']",
+        description="Ids of the part concepts that teach or review it, e.g. ['P1:c2']",
     )
 
 
@@ -216,30 +208,11 @@ class PrereqStatement(Strict):
     evidence: list[Evidence] = Field(min_length=1)
 
 
-class OutlineEntry(Strict):
-    unit_label: str
-    title: str
-
-
-class Conflict(Strict):
-    topic: str
-    statements: list[Statement] = Field(min_length=2)
-    assessment: str = Field(
-        description=(
-            "How the statements disagree and which is likely authoritative, if any"
-        )
-    )
-
-
 class CourseContextOut(Strict):
-    title: str
     stated_audience: list[Statement]
     description: Statement | None = None
     objectives: list[Statement]
-    prerequisites_status: Literal["stated", "explicitly_none", "not_found"]
     prerequisites: list[PrereqStatement]
-    instructional_outline: list[OutlineEntry]
-    conflicts: list[Conflict]
     extraction_notes: list[str] = Field(
         description="Gaps, ambiguities, material you could not use"
     )
@@ -285,19 +258,18 @@ class RunPrerequisiteOutput(Strict):
     )
     taught_before_first_use_claim_ids: list[str] = Field(
         description=(
-            "Concept claim ids ('U02:c3') with status taught or reviewed, in the"
-            " first unit that needs it or an earlier one, that teach or review"
+            "Concept claim ids ('U02:c3'), in the first unit that needs it or an"
+            " earlier one, that teach or review"
             " this same knowledge; empty if none"
         )
     )
     taught_after_first_use_claim_ids: list[str] = Field(
         description=(
-            "Concept claim ids with status taught or reviewed, in units after"
-            " the first unit that needs it, that teach or review this same"
+            "Concept claim ids, in units after the first unit that needs it, that"
+            " teach or review this same"
             " knowledge; empty if none"
         )
     )
-    confidence: Literal["high", "medium", "low"]
     only_needed_for_optional_material: bool
 
 

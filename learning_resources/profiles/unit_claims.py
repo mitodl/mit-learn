@@ -58,9 +58,9 @@ CLAIM_PREFIXES = {
     "prerequisites": "p",
     "assessment_expectations": "t",
 }
-# strongest first: a concept taught in one part and used in another is taught
-TEACHING_STATUS_ORDER = ["taught", "reviewed", "used", "mentioned"]
-TEACHING_STATUSES = {"taught", "reviewed"}
+# strongest first: a concept taught in one part and reviewed in another is
+# taught
+TEACHING_STATUS_ORDER = ["taught", "reviewed"]
 
 
 def load_unit_extractor() -> ClaimExtractor:
@@ -274,20 +274,16 @@ def _taught_prerequisites(
     them, as part claim id: the ids of the part concepts that teach them.
 
     An entry counts only when it names a part's prerequisite and cites a part
-    concept whose status is taught or reviewed; the rest are noted.
+    concept; the rest are noted.
     """
     taught = {}
     for entry in output.pop("taught_prerequisites", []):
         prerequisite_ids = _cited_part_claim_ids(
             [entry["part_claim_id"]], part_claims, {"prerequisites"}
         )
-        concept_ids = [
-            claim_id
-            for claim_id in _cited_part_claim_ids(
-                entry["taught_by"], part_claims, {"concepts"}
-            )
-            if part_claims[claim_id][1]["teaching_status"] in TEACHING_STATUSES
-        ]
+        concept_ids = _cited_part_claim_ids(
+            entry["taught_by"], part_claims, {"concepts"}
+        )
         if prerequisite_ids and concept_ids:
             taught[prerequisite_ids[0]] = concept_ids
         else:
@@ -332,10 +328,6 @@ def _complete_merged_claims(
                 merged["teaching_status"] = min(
                     (claim["teaching_status"] for claim in cited),
                     key=TEACHING_STATUS_ORDER.index,
-                )
-                merged["content_file_ref"] = next(
-                    (c["content_file_ref"] for c in cited if c.get("content_file_ref")),
-                    None,
                 )
             if field == "prerequisites":
                 merged["flagged_as_prior"] = any(

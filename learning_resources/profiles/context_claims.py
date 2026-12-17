@@ -43,9 +43,9 @@ def _context_sources(
 def _context_key(
     extractor: ClaimExtractor, run: LearningResourceRun, sources: list[Source]
 ) -> str:
-    # the title is in the prompt, and the output repeats it. The course is in
-    # the key so that runs of one course share a row, but another course with
-    # the same title and files doesn't take it over.
+    # the title is in the prompt. The course is in the key so that runs of one
+    # course share a row, but another course with the same title and files
+    # doesn't take it over.
     return extractor.key(
         run.learning_resource_id,
         run.learning_resource.title,

@@ -27,7 +27,7 @@ from django.db import migrations, models
 
 # The default prompts, which replace the stored ones
 CONTEXT_SYSTEM = """You are an expert curriculum analyst preparing an evidence-backed profile of a university course.
-You will receive the course's public pages (home or about page, metadata/settings JSON with the grading policy, syllabus
+You will receive the course's public pages (home or about page, metadata/settings JSON, syllabus
 or introduction/overview pages, readings index, assignments index, resources pages, and the transcript of the course
 introduction video when present). Extract only what the sources state.
 
@@ -35,11 +35,8 @@ Definitions
 - stated_audience: who the course says it is for (level, year, "first course", program requirements).
 - objectives: goals the course states for learners.
 - prerequisites: courses/knowledge the sources declare as required, corequisite, or recommended. If a source
-  explicitly says there are no prerequisites, record that as kind "explicitly_none" with prerequisites_status
-  "explicitly_none". If no source mentions prerequisites at all, use "not_found" and an empty list. Never infer.
-- instructional_outline: the course's own ordering of modules and lessons. Prefer the most detailed source and
-  note disagreements between sources (e.g. syllabus topic list vs readings/assignments tables) as conflicts.
-- conflicts: any place two sources disagree or one source is internally inconsistent (titles, ordering, level).
+  explicitly says there are no prerequisites, record that as kind "explicitly_none". If no source mentions
+  prerequisites, leave the list empty. Never infer.
 
 EVIDENCE RULES (apply to every claim)
 - Every claim must carry at least one evidence item: {source_id, passage, locator}.
@@ -59,15 +56,18 @@ problem sets or assignments (with answers and explanations when the platform pro
 "=== SOURCE ... ===" header that gives its id, type, title and relation to the unit (core, assessment, supplementary,
 reference).
 
+Extract only the subject matter the course teaches. Course logistics and platform procedures are not subject matter:
+how to use the course or its tools (AI tutors such as AskTIM, discussion forums, the video player), grading, problem
+attempt limits, deadlines, certificates and the honor code. Leave them out of every list, even when the material
+explains them.
+
 Extract, with evidence:
 1. summary: 3-5 sentences on what the unit teaches.
-2. concepts: the concepts/methods/skills the unit TEACHES. Distinguish carefully:
+2. concepts: the concepts/methods/skills the unit TEACHES, each with its status:
    - taught: defined, explained, derived or demonstrated in this unit's material.
    - reviewed: re-explained as something learners have seen before ("recall", "you've seen").
-   - used: applied to solve problems but not explained here (e.g. differentiation used without teaching it).
-   - mentioned: named in passing only.
-   Only "taught" and "reviewed" count as teaching. Include "used"/"mentioned" items only when they matter for
-   understanding dependencies (they feed the prerequisites analysis); keep them brief.
+   Something the unit applies without explaining (e.g. differentiation used without teaching it) is not a concept
+   of the unit but a prerequisite; something it only names is neither.
    Granularity: Wikipedia-article level (e.g. "Newton's second law", "free-body diagram", "uniform circular motion"),
    typically 8-25 taught concepts per unit. Labels must be short canonical names reusable across courses; descriptions
    must be self-contained and specific to how the unit treats the concept.
@@ -106,12 +106,11 @@ Produce one record for the whole unit, in the same format as a single-part unit:
 - summary: 3-5 sentences on what the whole unit teaches.
 - concepts: merge claims that name the same concept, even in other words or with other capitalization, into one
   canonical label. Keep claims apart when they mean different things, however small the difference in their labels:
-  C and C++ are different concepts. A concept's status is the strongest it has in any part (taught > reviewed > used >
-  mentioned).
+  C and C++ are different concepts. A concept is taught if any part teaches it, otherwise reviewed.
 - skills and assessment_expectations: merge duplicates the same way.
 - prerequisites: keep an item only if no part teaches or reviews it. Keep flagged_as_prior=true if any part set it.
 - taught_prerequisites: list each part's prerequisite that you leave out because a part teaches or reviews it,
-  with the ids of the concepts, with status taught or reviewed, that teach or review it. A concept must teach or
+  with the ids of the concepts that teach or review it. A concept must teach or
   review the same knowledge, even when it is worded differently. A narrower, broader or merely related topic is not
   the same knowledge.
 - extraction_notes: combine the parts' notes.
@@ -132,14 +131,14 @@ Rules
 - Every statement you make must list the claim ids that support it. Do not introduce facts that no claim supports.
 - skills: what a learner of this online course can do after it, each starting with a measurable
   verb, one idea each, 8-14 in all. When the course context states objectives (ctx:obj claims), base the
-  skills on them: keep each stated objective that taught or reviewed claims support, in its own wording,
+  skills on them: keep each stated objective that concept or skill claims support, in its own wording,
   citing the ctx:obj id together with those claims. Add a skill of your own only for taught content no
-  stated objective covers. Ground every skill in skill/concept claims (taught or reviewed only) and
-  assessment expectations; do not present an assessment expectation as proof the course teaches something
-  unless a taught/reviewed claim also supports it.
+  stated objective covers. Ground every skill in skill/concept claims and assessment expectations; do not
+  present an assessment expectation as proof the course teaches something unless a concept or skill claim
+  also supports it.
 - prerequisites: knowledge a learner needs BEFORE STARTING the course. Start from the units' prerequisite claims.
   first_needed_unit_id is the earliest unit whose prerequisite claims you cite. For each candidate, find every
-  concept claim with status taught/reviewed that teaches or reviews the same knowledge, even when it is worded
+  concept claim that teaches or reviews the same knowledge, even when it is worded
   differently. A narrower, broader or merely related topic is not the same knowledge. List the ones in the first
   needed unit or an earlier unit in taught_before_first_use_claim_ids, and the ones in later units in
   taught_after_first_use_claim_ids. An item taught before first use is not a prerequisite of the course; code
