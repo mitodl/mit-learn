@@ -123,7 +123,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"Changed {changed}, unchanged {unchanged}, "
                 f"no topics from the model {empty}, model errors {failed}, "
-                f"unpublished meanwhile {skipped}"
+                f"unpublished or deleted meanwhile {skipped}"
                 + (" (dry run, nothing saved)" if options["dry_run"] else "")
             )
         )

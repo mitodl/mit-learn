@@ -2916,6 +2916,25 @@ def test_load_podcast_episode_model_outage(
     assert not episode.topics.exists()
 
 
+def test_load_podcast_episode_deleted_while_tagged(
+    mocker, learning_resource_offeror, podcast_platform
+):
+    """An episode deleted while the model was answering is not indexed or returned"""
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    def delete_then_answer(resource):
+        LearningResource.objects.filter(id=resource.id).delete()
+        return []
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=delete_then_answer,
+    )
+
+    assert load_podcast_episode(_episode_data(learning_resource_offeror, [])) is None
+    mock_update_index.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("created", "model_topics", "expected_topics", "asked"),
     [
@@ -2976,7 +2995,7 @@ def test_load_model_topics_after_a_concurrent_change(no_decision_model_topics, c
 
     no_decision_model_topics.side_effect = change_then_answer
 
-    load_model_topics(resource, created=False)
+    assert load_model_topics(resource, created=False) is (change != "deleted")
 
     stored = LearningResource.objects.filter(id=resource.id).first()
     if change == "deleted":
@@ -3856,6 +3875,50 @@ def test_load_ovs_video_from_webhook_asks_the_model_outside_the_transaction(
     load_ovs_video_from_webhook(_ovs_video_payload("tagged"))
 
     assert depths == [baseline_depth]
+
+
+def test_load_ovs_video_from_webhook_skips_a_playlist_unpublished_meanwhile(
+    ovs_media_settings, mocker
+):
+    """
+    A playlist another webhook unpublished while the model was answering is not
+    indexed again
+    """
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    def unpublish_playlist_then_answer(resource):
+        LearningResource.objects.filter(
+            resource_type=LearningResourceType.video_playlist.name
+        ).update(published=False)
+        return []
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=unpublish_playlist_then_answer,
+    )
+
+    video = load_ovs_video_from_webhook(_ovs_video_payload("new_video"))
+
+    mock_update_index.assert_called_once_with(video, newly_created=True)
+
+
+def test_load_ovs_video_from_webhook_deleted_while_tagged(ovs_media_settings, mocker):
+    """A video deleted while the model was answering is not indexed or returned"""
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    def delete_then_answer(resource):
+        LearningResource.objects.filter(id=resource.id).delete()
+        return []
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=delete_then_answer,
+    )
+
+    assert load_ovs_video_from_webhook(_ovs_video_payload("gone")) is None
+    assert [
+        call.args[0].resource_type for call in mock_update_index.call_args_list
+    ] == [LearningResourceType.video_playlist.name]
 
 
 class _IndexEnqueueError(Exception):
