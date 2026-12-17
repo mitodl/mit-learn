@@ -1,6 +1,6 @@
 import React from "react"
-import ErrorPageTemplate from "./ErrorPageTemplate"
-import LoginFailedPage from "./LoginFailedPage"
+import ErrorPageTemplate from "@/components/ErrorPageTemplate/ErrorPageTemplate"
+import LoginFailedPage from "@/components/LoginFailedPage/LoginFailedPage"
 import { userQueries } from "api/hooks/user"
 import { useQuery } from "@tanstack/react-query"
 import { useRedirectToAuth } from "@/common/useRedirectToAuth"

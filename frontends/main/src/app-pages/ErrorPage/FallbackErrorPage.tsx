@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import ErrorPageTemplate from "./ErrorPageTemplate"
+import ErrorPageTemplate from "@/components/ErrorPageTemplate/ErrorPageTemplate"
 
 type FallbackErrorPageProps = {
   showHomeButton?: boolean

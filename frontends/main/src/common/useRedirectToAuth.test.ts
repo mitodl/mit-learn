@@ -73,6 +73,30 @@ describe("useRedirectToAuth", () => {
     expect(mockedRedirect).toHaveBeenCalledTimes(MAX_REDIRECTS + 1)
   })
 
+  test("still redirects when storage is blocked", () => {
+    const blocked = () => {
+      throw new DOMException("Access is denied", "SecurityError")
+    }
+    const spies = [
+      jest.spyOn(Storage.prototype, "getItem").mockImplementation(blocked),
+      jest.spyOn(Storage.prototype, "setItem").mockImplementation(blocked),
+    ]
+
+    expect(loadPage(false)).toBe(false)
+    expect(mockedRedirect).toHaveBeenCalledTimes(1)
+    spies.forEach((spy) => spy.mockRestore())
+  })
+
+  test.each(["not json", "null", "{}"])(
+    "still redirects when storage holds %s",
+    (value) => {
+      jest.spyOn(Storage.prototype, "getItem").mockReturnValueOnce(value)
+
+      expect(loadPage(false)).toBe(false)
+      expect(mockedRedirect).toHaveBeenCalledTimes(1)
+    },
+  )
+
   test("redirects again once the loop window has passed", () => {
     redirectUntilLimit()
     jest.advanceTimersByTime(LOOP_WINDOW_MS)

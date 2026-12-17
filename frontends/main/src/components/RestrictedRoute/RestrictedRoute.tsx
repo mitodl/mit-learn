@@ -4,7 +4,7 @@ import React from "react"
 import { ForbiddenError } from "@/common/errors"
 import { Permission, userQueries } from "api/hooks/user"
 import { useRedirectToAuth } from "@/common/useRedirectToAuth"
-import LoginFailedPage from "@/app-pages/ErrorPage/LoginFailedPage"
+import LoginFailedPage from "@/components/LoginFailedPage/LoginFailedPage"
 import { useQuery } from "@tanstack/react-query"
 
 type RestrictedRouteProps = {

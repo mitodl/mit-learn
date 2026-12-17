@@ -14,12 +14,27 @@ const LOOP_WINDOW_MS = 30 * 1000
  */
 const MAX_REDIRECTS = 2
 
-/** Times of the redirects still inside the loop window. */
+/**
+ * Times of the redirects still inside the loop window. Empty if storage is
+ * blocked: those users can still log in, without the loop check.
+ */
 const getRecentRedirects = (): number[] => {
-  const times: number[] = JSON.parse(
-    sessionStorage.getItem(REDIRECTS_KEY) ?? "[]",
-  )
-  return times.filter((time) => Date.now() - time < LOOP_WINDOW_MS)
+  try {
+    const times: number[] = JSON.parse(
+      sessionStorage.getItem(REDIRECTS_KEY) ?? "[]",
+    )
+    return times.filter((time) => Date.now() - time < LOOP_WINDOW_MS)
+  } catch {
+    return []
+  }
+}
+
+const saveRedirects = (times: number[]) => {
+  try {
+    sessionStorage.setItem(REDIRECTS_KEY, JSON.stringify(times))
+  } catch {
+    // Storage is blocked or full.
+  }
 }
 
 type RedirectToAuthOpts = Pick<LoginUrlOpts, "skipOnboarding"> & {
@@ -43,20 +58,17 @@ const useRedirectToAuth = ({
   useEffect(() => {
     if (isAuthenticated === undefined) return
     if (isAuthenticated) {
-      sessionStorage.removeItem(REDIRECTS_KEY)
+      saveRedirects([])
       return
     }
     const redirects = getRecentRedirects()
     if (redirects.length >= MAX_REDIRECTS) {
       // Cleared so that reloading the page tries again.
-      sessionStorage.removeItem(REDIRECTS_KEY)
+      saveRedirects([])
       setLoginFailed(true)
       return
     }
-    sessionStorage.setItem(
-      REDIRECTS_KEY,
-      JSON.stringify([...redirects, Date.now()]),
-    )
+    saveRedirects([...redirects, Date.now()])
     redirectAuthToCurrent({ skipOnboarding })
   }, [isAuthenticated, skipOnboarding])
 

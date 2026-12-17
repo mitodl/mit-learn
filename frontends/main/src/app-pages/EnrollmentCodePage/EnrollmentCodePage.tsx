@@ -13,7 +13,7 @@ import { userQueries } from "api/hooks/user"
 import { useQuery } from "@tanstack/react-query"
 import { useRouter } from "next-nprogress-bar"
 import { useRedirectToAuth } from "@/common/useRedirectToAuth"
-import LoginFailedPage from "@/app-pages/ErrorPage/LoginFailedPage"
+import LoginFailedPage from "@/components/LoginFailedPage/LoginFailedPage"
 
 type EnrollmentCodePage = {
   code: string

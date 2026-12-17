@@ -48,7 +48,7 @@ import {
 import SectionHeader, {
   SectionFreshness,
 } from "../DashboardPage/Analytics/SectionHeader"
-import { ErrorContent } from "../ErrorPage/ErrorPageTemplate"
+import { ErrorContent } from "@/components/ErrorPageTemplate/ErrorPageTemplate"
 import {
   buildGridCsv,
   gridColumns,

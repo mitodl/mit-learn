@@ -4,11 +4,11 @@ import React from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query"
-import type { AxiosError } from "axios"
 import { Skeleton, Stack, styled, Typography } from "ol-components"
 import { managerOrganizationQueries } from "api/mitxonline-hooks/organizations"
 import { analyticsContractQueries } from "api/analytics-hooks/organizations"
 import { isAnalyticsConfigured } from "api/runtime"
+import { isForbiddenResponse } from "api/errors"
 import { matchOrganizationBySlug } from "@/common/utils"
 import { isAnalyticsNotLoaded } from "@/common/errors"
 import { FeatureFlags } from "@/common/feature_flags"
@@ -19,7 +19,7 @@ import {
   contractLearnersView,
 } from "@/common/urls"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
-import { ErrorContent } from "../ErrorPage/ErrorPageTemplate"
+import { ErrorContent } from "@/components/ErrorPageTemplate/ErrorPageTemplate"
 import ContractManagerNav from "@/components/ContractManagerNav/ContractManagerNav"
 import graduateLogo from "@/public/images/dashboard/graduate.png"
 import ContentEngagementTable from "./Analytics/ContentEngagementTable"
@@ -161,6 +161,11 @@ const LEARNER_COUNTS = ["all", ...CONTRACT_LEARNERS_VIEWS] as const
 
 type SectionKey = "utilization" | "trend" | "courses" | "content"
 
+type AnalyticsContentProps = {
+  orgSlug: string
+  contractSlug: string
+}
+
 /**
  * Note there is no 401/403 branch for the analytics queries themselves. The
  * browser query client (`makeBrowserQueryClient`) sets `throwOnError` for 400,
@@ -172,16 +177,6 @@ type SectionKey = "utilization" | "trend" | "courses" | "content"
  * up this org or contract yet; anything else (5xx, network) means "could not
  * load", not "not allowed".
  */
-const isForbidden = (error: unknown) => {
-  const status = (error as AxiosError | null)?.response?.status
-  return status === 401 || status === 403
-}
-
-type AnalyticsContentProps = {
-  orgSlug: string
-  contractSlug: string
-}
-
 const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
   orgSlug,
   contractSlug,
@@ -363,7 +358,7 @@ const AnalyticsContent: React.FC<AnalyticsContentProps> = ({
   }
 
   if (isOrgsError) {
-    return isForbidden(orgsError) ? (
+    return isForbiddenResponse(orgsError) ? (
       <ErrorContent title="Access denied" timSays="403" />
     ) : (
       <ErrorContent title="Something went wrong" timSays="Oops!" />

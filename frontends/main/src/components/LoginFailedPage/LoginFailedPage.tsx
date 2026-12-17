@@ -1,5 +1,5 @@
 import React from "react"
-import ErrorPageTemplate from "./ErrorPageTemplate"
+import ErrorPageTemplate from "@/components/ErrorPageTemplate/ErrorPageTemplate"
 
 /** Shown when a user comes back from logging in and still isn't signed in. */
 const LoginFailedPage: React.FC = () => (
