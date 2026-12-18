@@ -1666,82 +1666,90 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@j178/prek-android-arm64@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-android-arm64@npm:0.5.10"
+"@j178/prek-android-arm64@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-android-arm64@npm:0.6.1"
   conditions: os=android & cpu=arm64
   languageName: node
   linkType: hard
 
-"@j178/prek-darwin-arm64@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-darwin-arm64@npm:0.5.10"
+"@j178/prek-darwin-arm64@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-darwin-arm64@npm:0.6.1"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@j178/prek-darwin-x64@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-darwin-x64@npm:0.5.10"
+"@j178/prek-darwin-x64@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-darwin-x64@npm:0.6.1"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
 
-"@j178/prek-linux-arm64-gnu@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-linux-arm64-gnu@npm:0.5.10"
+"@j178/prek-linux-arm64-gnu@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-linux-arm64-gnu@npm:0.6.1"
   conditions: os=linux & cpu=arm64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@j178/prek-linux-arm64-musl@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-linux-arm64-musl@npm:0.5.10"
+"@j178/prek-linux-arm64-musl@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-linux-arm64-musl@npm:0.6.1"
   conditions: os=linux & cpu=arm64 & libc=musl
   languageName: node
   linkType: hard
 
-"@j178/prek-linux-x64-gnu@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-linux-x64-gnu@npm:0.5.10"
+"@j178/prek-linux-riscv64-gnu@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-linux-riscv64-gnu@npm:0.6.1"
+  conditions: os=linux & cpu=riscv64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@j178/prek-linux-x64-gnu@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-linux-x64-gnu@npm:0.6.1"
   conditions: os=linux & cpu=x64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@j178/prek-linux-x64-musl@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-linux-x64-musl@npm:0.5.10"
+"@j178/prek-linux-x64-musl@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-linux-x64-musl@npm:0.6.1"
   conditions: os=linux & cpu=x64 & libc=musl
   languageName: node
   linkType: hard
 
-"@j178/prek-win32-arm64-msvc@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-win32-arm64-msvc@npm:0.5.10"
+"@j178/prek-win32-arm64-msvc@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-win32-arm64-msvc@npm:0.6.1"
   conditions: os=win32 & cpu=arm64
   languageName: node
   linkType: hard
 
-"@j178/prek-win32-x64-msvc@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek-win32-x64-msvc@npm:0.5.10"
+"@j178/prek-win32-x64-msvc@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek-win32-x64-msvc@npm:0.6.1"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
 
-"@j178/prek@npm:0.5.10":
-  version: 0.5.10
-  resolution: "@j178/prek@npm:0.5.10"
+"@j178/prek@npm:0.6.1":
+  version: 0.6.1
+  resolution: "@j178/prek@npm:0.6.1"
   dependencies:
-    "@j178/prek-android-arm64": "npm:0.5.10"
-    "@j178/prek-darwin-arm64": "npm:0.5.10"
-    "@j178/prek-darwin-x64": "npm:0.5.10"
-    "@j178/prek-linux-arm64-gnu": "npm:0.5.10"
-    "@j178/prek-linux-arm64-musl": "npm:0.5.10"
-    "@j178/prek-linux-x64-gnu": "npm:0.5.10"
-    "@j178/prek-linux-x64-musl": "npm:0.5.10"
-    "@j178/prek-win32-arm64-msvc": "npm:0.5.10"
-    "@j178/prek-win32-x64-msvc": "npm:0.5.10"
+    "@j178/prek-android-arm64": "npm:0.6.1"
+    "@j178/prek-darwin-arm64": "npm:0.6.1"
+    "@j178/prek-darwin-x64": "npm:0.6.1"
+    "@j178/prek-linux-arm64-gnu": "npm:0.6.1"
+    "@j178/prek-linux-arm64-musl": "npm:0.6.1"
+    "@j178/prek-linux-riscv64-gnu": "npm:0.6.1"
+    "@j178/prek-linux-x64-gnu": "npm:0.6.1"
+    "@j178/prek-linux-x64-musl": "npm:0.6.1"
+    "@j178/prek-win32-arm64-msvc": "npm:0.6.1"
+    "@j178/prek-win32-x64-msvc": "npm:0.6.1"
   dependenciesMeta:
     "@j178/prek-android-arm64":
       optional: true
@@ -1753,6 +1761,8 @@ __metadata:
       optional: true
     "@j178/prek-linux-arm64-musl":
       optional: true
+    "@j178/prek-linux-riscv64-gnu":
+      optional: true
     "@j178/prek-linux-x64-gnu":
       optional: true
     "@j178/prek-linux-x64-musl":
@@ -1763,7 +1773,7 @@ __metadata:
       optional: true
   bin:
     prek: bin/prek.js
-  checksum: 10/09e312c535f5eb1b4211cc6ab79f02064f68c35475576c5e2eaa7a6c0b94c08664bd97fb0d56ef0208d5e2037308cf21d86d48981739a8ab6ec0f4dbefcb0dad
+  checksum: 10/3baf208e84acb5ebf54d153b90d90a08e9f013e783fe663451ed2142fa658b81ebef62842062aa8530e493281bbbfa0a4f712bd8ba17620e8213adc068df65eb
   languageName: node
   linkType: hard
 
@@ -2781,7 +2791,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@next/eslint-plugin-next@npm:16.5.1, @next/eslint-plugin-next@npm:^16.4.6":
+"@next/eslint-plugin-next@npm:16.5.1, @next/eslint-plugin-next@npm:^16.5.1":
   version: 16.5.1
   resolution: "@next/eslint-plugin-next@npm:16.5.1"
   dependencies:
@@ -3752,14 +3762,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@playwright/test@npm:^1.58.1":
-  version: 1.65.2
-  resolution: "@playwright/test@npm:1.65.2"
+"@playwright/test@npm:^1.66.0":
+  version: 1.66.0
+  resolution: "@playwright/test@npm:1.66.0"
   dependencies:
-    playwright: "npm:1.65.2"
+    playwright: "npm:1.66.0"
   bin:
     playwright: cli.js
-  checksum: 10/11cdf6ae4068d5be0261ac5a685d25a6a2e9132768309169685738803da9daae5211dee0abb54a98454283fa5502e33f193378f02033d1a41dcbc29ad57e5445
+  checksum: 10/5865fffc8eb10b52fe1df15678f9c5883800dbb1bf5397bea17f1f3fe18d9ad8c1efde21140f10781273d7580c44ddaa6c778d2209ae1e2198738200c9dcce4e
   languageName: node
   linkType: hard
 
@@ -5488,7 +5498,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@swc/core@npm:^1.11.29":
+"@swc/core@npm:^1.16.30":
   version: 1.16.30
   resolution: "@swc/core@npm:1.16.30"
   dependencies:
@@ -5654,6 +5664,15 @@ __metadata:
   peerDependencies:
     "@testing-library/dom": ">=7.21.4"
   checksum: 10/1895918881aec25c2110c5ea64fb91c1fa90b8556753b46c4e14a70ee5679acf059b03fce3327b9b08f1445ebf7928f7d3562ef084fcf0d23136fd28f1f39477
+  languageName: node
+  linkType: hard
+
+"@testing-library/user-event@npm:^14.6.14":
+  version: 14.6.15
+  resolution: "@testing-library/user-event@npm:14.6.15"
+  peerDependencies:
+    "@testing-library/dom": ">=7.21.4"
+  checksum: 10/3b6e40885d6321d544ea956e88fefe00de65681b45506299e79eafa0088ca81ad8d1cd9bc5d07bde40241d45d25410f3fbb4594ca019ab921d117c28dd526d52
   languageName: node
   linkType: hard
 
@@ -6632,7 +6651,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript-eslint/eslint-plugin@npm:8.75.0, @typescript-eslint/eslint-plugin@npm:^8.0.0":
+"@typescript-eslint/eslint-plugin@npm:8.75.0, @typescript-eslint/eslint-plugin@npm:^8.75.0":
   version: 8.75.0
   resolution: "@typescript-eslint/eslint-plugin@npm:8.75.0"
   dependencies:
@@ -6777,7 +6796,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript-eslint/typescript-estree@npm:8.75.0, @typescript-eslint/typescript-estree@npm:^8.0.0":
+"@typescript-eslint/typescript-estree@npm:8.75.0, @typescript-eslint/typescript-estree@npm:^8.75.0":
   version: 8.75.0
   resolution: "@typescript-eslint/typescript-estree@npm:8.75.0"
   dependencies:
@@ -9317,9 +9336,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eslint-plugin-jest@npm:^29.0.0":
-  version: 29.17.4
-  resolution: "eslint-plugin-jest@npm:29.17.4"
+"eslint-plugin-jest@npm:^29.17.4":
+  version: 29.17.5
+  resolution: "eslint-plugin-jest@npm:29.17.5"
   dependencies:
     "@typescript-eslint/utils": "npm:^8.0.0"
   peerDependencies:
@@ -9334,7 +9353,7 @@ __metadata:
       optional: true
     typescript:
       optional: true
-  checksum: 10/078c8090e4388affda6ab88c6a66f908be8596ed3d6ce71b3bd45b367a63bd4341a5cf9ab51b7849610dc02e798ed569f8bc8270a1252f81f089763ce11e254f
+  checksum: 10/d6dc81108602bbd5f86f0f5a080212decbe53edb81fecae1941f6d18847bd1951b0b6a53d6c030a68f44e4c02b0e6ff7fee570b0bf38b2a3bca5579f29519f64
   languageName: node
   linkType: hard
 
@@ -9363,7 +9382,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eslint-plugin-mdx@npm:^3.0.0":
+"eslint-plugin-mdx@npm:^3.10.1":
   version: 3.10.1
   resolution: "eslint-plugin-mdx@npm:3.10.1"
   dependencies:
@@ -9434,15 +9453,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eslint-plugin-storybook@npm:^11.0.2":
-  version: 11.0.3
-  resolution: "eslint-plugin-storybook@npm:11.0.3"
+"eslint-plugin-storybook@npm:^11.0.3":
+  version: 11.0.5
+  resolution: "eslint-plugin-storybook@npm:11.0.5"
   dependencies:
     "@typescript-eslint/types": "npm:^8.60.0"
     "@typescript-eslint/utils": "npm:^8.60.0"
   peerDependencies:
     eslint: ">=8"
-  checksum: 10/fa923e8b46cbf54dd23d048ce57d7d2551e843b1fe0c28e7445d4f116ec122b86321004330ffa734652761c4e4a44ab72b49a515fc33dcd4ffdd0e87d3e793d2
+  checksum: 10/0463d5784e3e0f26a74ee746565cee9229f9993d018858cb79a3a4cbacc4ad8095e447f3df91e02b8795ea5dd714fcd6cc71ed92bb7a423f01e1831cbb457149
   languageName: node
   linkType: hard
 
@@ -10041,28 +10060,28 @@ __metadata:
   dependencies:
     "@faker-js/faker": "npm:^10.5.0"
     "@jest/environment": "npm:^29.7.0"
-    "@next/eslint-plugin-next": "npm:^16.4.6"
-    "@swc/core": "npm:^1.11.29"
+    "@next/eslint-plugin-next": "npm:^16.5.1"
+    "@swc/core": "npm:^1.16.30"
     "@swc/jest": "npm:^0.2.38"
     "@testing-library/jest-dom": "npm:^6.4.8"
     "@testing-library/react": "npm:^16.3.0"
-    "@testing-library/user-event": "npm:^14.5.2"
+    "@testing-library/user-event": "npm:^14.6.14"
     "@types/jest": "npm:^29.5.12"
     "@types/jest-when": "npm:^3.5.2"
     "@types/react-google-recaptcha": "npm:^2.1.9"
-    "@typescript-eslint/eslint-plugin": "npm:^8.0.0"
-    "@typescript-eslint/typescript-estree": "npm:^8.0.0"
+    "@typescript-eslint/eslint-plugin": "npm:^8.75.0"
+    "@typescript-eslint/typescript-estree": "npm:^8.75.0"
     cross-fetch: "npm:^4.0.0"
     eslint: "npm:8.57.1"
     eslint-config-mitodl: "npm:^2.1.0"
     eslint-config-prettier: "npm:^10.0.0"
     eslint-import-resolver-typescript: "npm:^4.0.0"
     eslint-plugin-import: "npm:^2.29.1"
-    eslint-plugin-jest: "npm:^29.0.0"
-    eslint-plugin-mdx: "npm:^3.0.0"
+    eslint-plugin-jest: "npm:^29.17.4"
+    eslint-plugin-mdx: "npm:^3.10.1"
     eslint-plugin-react: "npm:^7.34.3"
     eslint-plugin-react-hooks: "npm:^5.0.0"
-    eslint-plugin-storybook: "npm:^11.0.2"
+    eslint-plugin-storybook: "npm:^11.0.3"
     eslint-plugin-styled-components-a11y: "npm:^2.2.1"
     eslint-plugin-testing-library: "npm:^7.0.0"
     jest: "npm:^29.7.0"
@@ -10072,7 +10091,7 @@ __metadata:
     jest-watch-typeahead: "npm:^3.0.1"
     jest-when: "npm:^3.7.0"
     postcss-styled-syntax: "npm:^0.7.0"
-    prettier: "npm:^3.9.10"
+    prettier: "npm:^3.10.2"
     prettier-plugin-django-alpine: "npm:^1.2.6"
     react-google-recaptcha: "npm:^3.1.0"
     stylelint: "npm:^16.18.0"
@@ -13738,8 +13757,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "mit-learn@workspace:."
   dependencies:
-    "@j178/prek": "npm:0.5.10"
-    "@playwright/test": "npm:^1.58.1"
+    "@j178/prek": "npm:0.6.1"
+    "@playwright/test": "npm:^1.66.0"
     frontends: "workspace:^"
     type-fest: "npm:^5.4.3"
   languageName: unknown
@@ -14770,23 +14789,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"playwright-core@npm:1.65.2":
-  version: 1.65.2
-  resolution: "playwright-core@npm:1.65.2"
+"playwright-core@npm:1.66.0":
+  version: 1.66.0
+  resolution: "playwright-core@npm:1.66.0"
   bin:
     playwright-core: cli.js
-  checksum: 10/e48bdde4e248473231283b530ab90e95fd671e6e63a71676d73ec686aa92d9760ba21381beb84548079c264d836863f3a047df8d9604e716ba8f819a24f45b56
+  checksum: 10/62b0c7d47c497720d2834208b815cfdcc9112b2896131c6c48fe619770a78811d85e58e424acb9fbb38fd8b8ec66624e49bc86798cc57bbf79da9f67b7b8b68b
   languageName: node
   linkType: hard
 
-"playwright@npm:1.65.2":
-  version: 1.65.2
-  resolution: "playwright@npm:1.65.2"
+"playwright@npm:1.66.0":
+  version: 1.66.0
+  resolution: "playwright@npm:1.66.0"
   dependencies:
-    playwright-core: "npm:1.65.2"
+    playwright-core: "npm:1.66.0"
   bin:
     playwright: cli.js
-  checksum: 10/b688daed233962af11b5f722f715330bb4db52cdfc6d9f5f760ce5614ca5adc0fa2663a4f122e3878859711d27cd59da51210907486f6c9db81379ec2eed3b8f
+  checksum: 10/e9927da6c08be7585195fb704dab574eb30fc771c97386407d299092cc77bc4532a517727ec9ccbfb595435e6f218982b0a42e1f82845a9453e89194b0ee6098
   languageName: node
   linkType: hard
 
@@ -14965,7 +14984,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"prettier@npm:^3.9.10":
+"prettier@npm:^3.10.2":
   version: 3.10.2
   resolution: "prettier@npm:3.10.2"
   bin:
