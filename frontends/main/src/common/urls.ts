@@ -362,8 +362,8 @@ export const SEARCH_LEARNING_MATERIAL = querifiedSearchUrl({
  * header's links and the home page's cards of those names go.
  */
 export const EXPLORE = SEARCH_LEARNING_MATERIAL
-/** Learn: free courses. */
-export const LEARN = SEARCH_FREE_COURSE
+/** Learn: the free courses page. */
+export const LEARN = "/learn"
 /** Earn: certificates and credentials. */
 export const EARN = SEARCH_CERTIFICATE
 

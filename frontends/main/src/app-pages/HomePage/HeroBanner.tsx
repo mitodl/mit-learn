@@ -3,10 +3,11 @@
 import React from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { Container, LinkAdapter, styled } from "ol-components"
-import { RECOMMENDER_QUERY_PARAM, SEARCH, TOPICS } from "@/common/urls"
+import { Container, styled } from "ol-components"
+import { SEARCH, TOPICS } from "@/common/urls"
 import { analytics } from "@/common/analytics"
 import SearchBox from "@/page-components/SearchBox/SearchBox"
+import AskTimLink from "./AskTimLink"
 import PathwayCards from "./PathwayCards"
 import UAIAnnouncementCard from "./UAIAnnouncementCard"
 
@@ -167,21 +168,6 @@ const RedLink = styled(Link)(({ theme }) => ({
   "&:hover": { textDecoration: "underline" },
 }))
 
-const AskTimLink = styled(LinkAdapter)(({ theme }) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  padding: "4px 0",
-  color: theme.custom.colors.darkGray2,
-  textDecoration: "none",
-  fontFamily: theme.typography.fontFamily,
-  fontWeight: theme.typography.fontWeightRegular,
-  fontSize: theme.typography.pxToRem(16),
-  lineHeight: theme.typography.pxToRem(18),
-  strong: { fontWeight: theme.typography.fontWeightBold },
-  "&:hover": { color: theme.custom.colors.red },
-}))
-
 /**
  * 80px below the cards, as between the hero's other parts, and none below:
  * the banner's padding ends it.
@@ -194,12 +180,6 @@ const UniversalAICard = styled(UAIAnnouncementCard)(({ theme }) => ({
     marginBottom: 0,
   },
 }))
-
-/**
- * As the legacy page's AskTIM button: the param opens the recommendation
- * bot's drawer, which the page renders.
- */
-const ASK_TIM_HREF = `?${RECOMMENDER_QUERY_PARAM}`
 
 /**
  * The top of the redesigned home page: the title and search, the Explore,
@@ -244,23 +224,7 @@ const HeroBanner: React.FC = () => (
               </RedLink>
             </p>
             <Separator aria-hidden>|</Separator>
-            <AskTimLink
-              href={ASK_TIM_HREF}
-              pushUrl={ASK_TIM_HREF}
-              onClick={() =>
-                analytics.askTimClicked({ type: "recommendation_bot" })
-              }
-            >
-              <Image
-                src="/images/home-redesign/ask-tim.svg"
-                alt=""
-                width={24}
-                height={23}
-              />
-              <span>
-                Ask<strong>TIM</strong>
-              </span>
-            </AskTimLink>
+            <AskTimLink />
             <Separator aria-hidden>|</Separator>
             <RedLink href={SEARCH}>Explore all</RedLink>
           </Links>
