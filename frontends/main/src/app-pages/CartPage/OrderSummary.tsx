@@ -15,13 +15,12 @@ import type {
 } from "@mitodl/mitxonline-api-axios/v0"
 import { basketQueries } from "api/mitxonline-hooks/baskets"
 import type { useAddDiscount } from "api/mitxonline-hooks/baskets"
-import { formatMoney } from "@/common/mitxonline"
-import { discountKind } from "@/app-pages/ProductPages/appliedSavings"
+import { discountKind, formatMoney } from "@/common/mitxonline"
 import {
   INFO_BODY,
   INFO_LABEL,
   InfoPopoverButton,
-} from "@/app-pages/ProductPages/AppliedSavingsCard"
+} from "@/page-components/AppliedSavingsInfo/AppliedSavingsInfo"
 import { CartCard, CartCardHeading } from "./CartCard"
 
 const Rows = styled.dl({
