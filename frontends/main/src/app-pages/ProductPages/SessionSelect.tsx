@@ -4,7 +4,8 @@ import type { SelectChangeEvent } from "@mitodl/smoot-design"
 import { MenuItem } from "ol-components"
 import type { CourseRunV2 } from "@mitodl/mitxonline-api-axios/v2"
 import { formatDate, NoSSR } from "ol-utilities"
-import { runStartsAnytime, byStartDateDesc } from "./courseRun"
+import { runStartsAnytime } from "@/common/mitxonline"
+import { byStartDateDesc } from "./courseRun"
 
 type SessionSelectProps = {
   runs: CourseRunV2[]

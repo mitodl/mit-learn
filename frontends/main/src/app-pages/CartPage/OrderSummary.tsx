@@ -15,7 +15,7 @@ import type {
 } from "@mitodl/mitxonline-api-axios/v0"
 import { basketQueries } from "api/mitxonline-hooks/baskets"
 import type { useAddDiscount } from "api/mitxonline-hooks/baskets"
-import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { formatMoney } from "@/common/mitxonline"
 import { discountKind } from "@/app-pages/ProductPages/appliedSavings"
 import {
   INFO_BODY,

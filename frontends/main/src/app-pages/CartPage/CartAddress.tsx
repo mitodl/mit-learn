@@ -25,8 +25,7 @@ import { CartCard, CartCardHeading } from "./CartCard"
  * - `edit`: the form, opened by Edit, with Cancel and Save.
  * - `complete`: the form with no buttons of its own. The payment section's
  *   Continue submits it, which saves, checks and continues to payment. For a
- *   profile that isn't complete, or one checkout or the compliance check sent
- *   back with fields to fix.
+ *   profile that isn't complete, or one checkout sent back with fields to fix.
  * - `declined`: the compliance check declined the learner (CS_700); editing
  *   can't help.
  */
@@ -38,11 +37,6 @@ const CLOSED_FORM: FormStatus = { dirty: false, busy: false }
 type CartAddressState = {
   /** Null until the profile has loaded. */
   view: AddressView | null
-  /**
-   * The saved address came back eligible on this page, including a check that
-   * couldn't answer; Continue doesn't run it again.
-   */
-  checked: boolean
   rejectedFields: ComplianceField[]
   /** Edit should take focus when the summary mounts. */
   focusEdit: boolean
@@ -55,22 +49,19 @@ type CartAddressState = {
   /** The open form reports its status here. */
   reportForm: (status: FormStatus) => void
   edit: () => void
-  showSummary: (opts: { checked: boolean; focusEdit: boolean }) => void
+  showSummary: (opts: { focusEdit: boolean }) => void
   /** Opens the form with no Cancel, highlighting `fields`. */
   reopen: (fields: ComplianceField[]) => void
   decline: () => void
-  setChecked: (checked: boolean) => void
 }
 
 /**
  * The address section's state, held by the page so the payment section can
- * read whether the address has been checked, submit or wait for the open form,
- * and send the learner back to the form.
+ * submit or wait for the open form, and send the learner back to the form.
  */
 const useCartAddress = (): CartAddressState => {
   const user = useQuery(mitxUserQueries.me())
   const [view, setView] = useState<AddressView | null>(null)
-  const [checked, setChecked] = useState(false)
   const [rejectedFields, setRejectedFields] = useState<ComplianceField[]>([])
   const [focusEdit, setFocusEdit] = useState(false)
   const formId = useId()
@@ -84,7 +75,6 @@ const useCartAddress = (): CartAddressState => {
 
   return {
     view,
-    checked,
     rejectedFields,
     focusEdit,
     formId,
@@ -96,18 +86,15 @@ const useCartAddress = (): CartAddressState => {
       setView("edit")
     },
     showSummary: (opts) => {
-      setChecked(opts.checked)
       setFocusEdit(opts.focusEdit)
       setRejectedFields([])
       setView("summary")
     },
     reopen: (fields) => {
-      setChecked(false)
       setRejectedFields(fields)
       setView("complete")
     },
     decline: () => setView("declined"),
-    setChecked,
   }
 }
 
@@ -222,20 +209,13 @@ const AddressForm: React.FC<{
   const queryClient = useQueryClient()
   const form = useComplianceForm({
     rejectedFields: address.rejectedFields,
-    retry: target
-      ? () => {
-          // The saved address changed, so it is unchecked until this check
-          // passes, even if the learner then cancels.
-          address.setChecked(false)
-          return checkEnrollmentCompliance(target)
-        }
-      : undefined,
+    retry: target ? () => checkEnrollmentCompliance(target) : undefined,
     onSaved: () => {
       // The basket's tax follows the learner's country.
       queryClient.invalidateQueries({
         queryKey: basketQueries.current().queryKey,
       })
-      address.showSummary({ checked: true, focusEdit: editing })
+      address.showSummary({ focusEdit: editing })
       if (!editing) onContinue()
     },
     onDeclined: address.decline,
@@ -254,8 +234,7 @@ const AddressForm: React.FC<{
     return () => reportForm(CLOSED_FORM)
   }, [reportForm, dirty, form.busy])
 
-  const handleCancel = () =>
-    address.showSummary({ checked: address.checked, focusEdit: true })
+  const handleCancel = () => address.showSummary({ focusEdit: true })
   const spinner = form.busy ? (
     <LoadingSpinner color="inherit" loading={true} size={16} />
   ) : undefined

@@ -1,10 +1,5 @@
 import moment from "moment"
 import type { Order, OrderStreetAddress } from "@mitodl/mitxonline-api-axios/v0"
-import { formatPrice } from "@/common/mitxonline"
-
-/** Receipt amounts always show cents, unlike catalog prices. */
-const formatMoney = (amount: number | string): string =>
-  formatPrice(amount, { avoidCents: false })
 
 /**
  * Long-form receipt dates, e.g. "June 14, 2024". UTC, not the viewer's zone:
@@ -62,7 +57,6 @@ const getDiscountCode = (order: Order): string | null =>
 
 export {
   formatDateRange,
-  formatMoney,
   formatPaymentMethod,
   formatReceiptDate,
   formatStreetAddress,

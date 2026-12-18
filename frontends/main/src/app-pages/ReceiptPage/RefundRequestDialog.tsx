@@ -19,7 +19,7 @@ import { RefundReasonEnum } from "@mitodl/mitxonline-api-axios/v0"
 import type { Order } from "@mitodl/mitxonline-api-axios/v0"
 import { useCreateRefundRequest } from "api/mitxonline-hooks/orders"
 import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
-import { formatMoney } from "./receiptUtils"
+import { formatMoney } from "@/common/mitxonline"
 
 /**
  * The reasons the design offers, in the wording it uses.

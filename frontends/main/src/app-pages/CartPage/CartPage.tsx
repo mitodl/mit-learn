@@ -84,7 +84,7 @@ const enrollmentTarget = (
 const CartContents: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
   const target = enrollmentTarget(basket)
   const address = useCartAddress()
-  const checkout = useCartCheckout({ basket, target, address })
+  const checkout = useCartCheckout({ basket, address })
   const addDiscount = useAddDiscount({ meta: SILENCE_ERROR_TOAST })
   // Checkout pays for the price on screen, so it waits for a code in flight.
   const busy = checkout.pending || addDiscount.isPending
@@ -98,7 +98,7 @@ const CartContents: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
             address={address}
             target={target}
             busy={busy}
-            onContinue={() => checkout.start({ addressChecked: true })}
+            onContinue={checkout.start}
           />
         </Column>
         <Column>

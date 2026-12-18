@@ -2,8 +2,9 @@ import React from "react"
 import { styled } from "ol-components"
 import { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
 import type { Order } from "@mitodl/mitxonline-api-axios/v0"
-import { ReceiptCard } from "./ReceiptCard"
-import { formatMoney, formatReceiptDate } from "./receiptUtils"
+import { ReceiptCard } from "@/page-components/ReceiptCard/ReceiptCard"
+import { formatMoney } from "@/common/mitxonline"
+import { formatReceiptDate } from "./receiptUtils"
 
 const SummaryCard = styled(ReceiptCard)(({ theme }) => ({
   gap: "20px",

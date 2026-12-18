@@ -5,7 +5,7 @@ import type {
   CourseRunProductPurchasableObject,
   ProgramProductPurchasableObject,
 } from "@mitodl/mitxonline-api-axios/v0"
-import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { formatMoney } from "@/common/mitxonline"
 import { coursePageView, programPageView } from "@/common/urls"
 import { basketItemSummaryContent } from "./basketItemSummaryContent"
 

@@ -1,8 +1,8 @@
 import { styled } from "ol-components"
 
 /**
- * The white card the receipt is built from. Shared so the summary, the detail
- * sections and the issuer block stay in step.
+ * The white card the receipt and the cart are built from. Shared so their
+ * sections stay in step.
  *
  * `cardshadow` in the design system is `0 4px 8px #13141514`.
  */

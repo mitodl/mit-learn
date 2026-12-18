@@ -8,12 +8,12 @@ import {
   SummaryCard,
   SummaryCardSkeleton,
 } from "@/page-components/SummaryCard/SummaryCard"
-import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { formatMoney } from "@/common/mitxonline"
 import {
   basketItemSummaryContent,
   productTitle,
 } from "./basketItemSummaryContent"
-import { ReceiptCard } from "@/app-pages/ReceiptPage/ReceiptCard"
+import { ReceiptCard } from "@/page-components/ReceiptCard/ReceiptCard"
 import { CartCardHeading } from "./CartCard"
 
 const FallbackRow = styled.div({
