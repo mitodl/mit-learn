@@ -2252,13 +2252,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@mitodl/mitxonline-api-axios@npm:2026.1215.1":
-  version: 2026.1215.1
-  resolution: "@mitodl/mitxonline-api-axios@npm:2026.1215.1"
+"@mitodl/mitxonline-api-axios@npm:2026.1217.0-dev.1797524384.ga5a23fc":
+  version: 2026.1217.0-dev.1797524384.ga5a23fc
+  resolution: "@mitodl/mitxonline-api-axios@npm:2026.1217.0-dev.1797524384.ga5a23fc"
   dependencies:
     "@types/node": "npm:^20.11.19"
     axios: "npm:^1.6.5"
-  checksum: 10/a1c651f5d8b6308388e409a2f256dffcce644bdb8e98ff49e608b8cd15ccf2308af7ee1256bd83f22d1613060f72c85ae3ce19d97e0dd5b2f8e7297db81c78e2
+  checksum: 10/cc4d56a91e7663f8008e8bae0bea668e6e9dfd7b8b1a69bee753425fb683ddccbbdc532f253dc0c510524cfefcab8a398b5b5ec13e193fa41eaaf757819370fc
   languageName: node
   linkType: hard
 
@@ -7223,7 +7223,7 @@ __metadata:
   dependencies:
     "@faker-js/faker": "npm:^10.5.0"
     "@mitodl/mit-learn-api-axios": "npm:2026.1215.0"
-    "@mitodl/mitxonline-api-axios": "npm:2026.1215.1"
+    "@mitodl/mitxonline-api-axios": "npm:2026.1217.0-dev.1797524384.ga5a23fc"
     "@mitodl/ol-analytics-dashboard-api-axios": "npm:2026.1203.1"
     "@tanstack/react-query": "npm:^5.66.0"
     "@testing-library/react": "npm:^16.3.0"
@@ -12717,7 +12717,7 @@ __metadata:
     "@mitodl/arithmix": "npm:^0.2.5"
     "@mitodl/course-search-utils": "npm:^3.8.1"
     "@mitodl/hacksnack": "npm:^0.1.2"
-    "@mitodl/mitxonline-api-axios": "npm:2026.1215.1"
+    "@mitodl/mitxonline-api-axios": "npm:2026.1217.0-dev.1797524384.ga5a23fc"
     "@mitodl/smoot-design": "npm:6.46.0"
     "@mui/base": "npm:5.0.0-beta.70"
     "@mui/material": "npm:^7.3.11"

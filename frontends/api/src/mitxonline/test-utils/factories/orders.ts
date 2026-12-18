@@ -17,7 +17,10 @@ import type {
   RefundRequest,
   TransactionLine,
 } from "@mitodl/mitxonline-api-axios/v0"
-import { RefundStatusEnum } from "@mitodl/mitxonline-api-axios/v0"
+import {
+  LocationSourceEnum,
+  RefundStatusEnum,
+} from "@mitodl/mitxonline-api-axios/v0"
 
 const transactionLine = (
   overrides: Partial<TransactionLine> = {},
@@ -31,6 +34,7 @@ const transactionLine = (
   end_date: faker.date.future().toISOString(),
   total_paid: faker.commerce.price({ min: 50, max: 500 }),
   discount: "0.00",
+  tax_paid: "0.00",
   price: faker.commerce.price({ min: 50, max: 500 }),
   // MITx Online course runs almost always carry an audit track.
   has_free_audit: true,
@@ -82,30 +86,41 @@ const orderRefund = (
   ...overrides,
 })
 
-const order = (overrides: Partial<Order> = {}): Order => ({
-  id: faker.number.int(),
-  state: "fulfilled",
-  purchaser: {
-    country: "US",
-    email: faker.internet.email(),
-  },
-  total_price_paid: faker.commerce.price({ min: 50, max: 500 }),
-  lines: [transactionLine()],
-  discounts: [],
-  refunds: [],
-  // Default to the state a freshly purchased order is in, so tests opt into
-  // the other refund states rather than out of an arbitrary one.
-  refund_eligible: true,
-  refund_status: RefundStatusEnum.Eligible,
-  refund_deadline: faker.date.future().toISOString(),
-  refund_requested_on: null,
-  refund_reviewed_on: null,
-  reference_number: faker.string.alphanumeric(10),
-  created_on: faker.date.past().toISOString(),
-  transactions: orderTransactions(),
-  street_address: orderStreetAddress(),
-  ...overrides,
-})
+/** An untaxed order. Its subtotal is what was paid less any tax. */
+const order = (overrides: Partial<Order> = {}): Order => {
+  const totalPricePaid =
+    overrides.total_price_paid ?? faker.commerce.price({ min: 50, max: 500 })
+  const taxAmount = overrides.tax_amount ?? "0.00"
+  return {
+    id: faker.number.int(),
+    state: "fulfilled",
+    purchaser: {
+      country: "US",
+      email: faker.internet.email(),
+    },
+    total_price_paid: totalPricePaid,
+    subtotal: (Number(totalPricePaid) - Number(taxAmount)).toFixed(2),
+    tax_amount: taxAmount,
+    taxes: [],
+    location_country_code: "US",
+    location_source: LocationSourceEnum.Geoip,
+    lines: [transactionLine()],
+    discounts: [],
+    refunds: [],
+    // Default to the state a freshly purchased order is in, so tests opt into
+    // the other refund states rather than out of an arbitrary one.
+    refund_eligible: true,
+    refund_status: RefundStatusEnum.Eligible,
+    refund_deadline: faker.date.future().toISOString(),
+    refund_requested_on: null,
+    refund_reviewed_on: null,
+    reference_number: faker.string.alphanumeric(10),
+    created_on: faker.date.past().toISOString(),
+    transactions: orderTransactions(),
+    street_address: orderStreetAddress(),
+    ...overrides,
+  }
+}
 
 const orderStatus = (overrides: Partial<OrderStatus> = {}): OrderStatus => ({
   id: faker.number.int(),
@@ -185,6 +200,7 @@ const line = (overrides: Partial<Line> = {}): Line => {
     unit_price: unitPrice,
     total_price: unitPrice,
     product: lineProduct(),
+    taxes: [],
     ...overrides,
   }
 }

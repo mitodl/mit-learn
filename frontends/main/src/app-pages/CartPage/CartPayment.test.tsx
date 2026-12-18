@@ -1,7 +1,11 @@
 import React from "react"
 import { makeRequest } from "api/test-utils"
 import { urls as mitxUrls, factories } from "api/mitxonline-test-utils"
-import type { CheckoutError, User } from "@mitodl/mitxonline-api-axios/v0"
+import type {
+  BasketWithProduct,
+  CheckoutError,
+  User,
+} from "@mitodl/mitxonline-api-axios/v0"
 import { ErrorEnum } from "@mitodl/mitxonline-api-axios/v0"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import {
@@ -34,8 +38,14 @@ const requests = (method: string, url: string) =>
 const checkoutCalls = () => requests("post", mitxUrls.baskets.checkout())
 
 /** A cart for a course run, for a learner with a complete UK profile. */
-const setupCart = ({ profile = {} }: { profile?: Partial<User> } = {}) => {
-  const cart = setupCourseRunBasket()
+const setupCart = ({
+  profile = {},
+  prices,
+}: {
+  profile?: Partial<User>
+  prices?: NonNullable<Parameters<typeof setupCourseRunBasket>[0]>["prices"]
+} = {}) => {
+  const cart = setupCourseRunBasket({ prices })
   setMockResponse.get(mitxUrls.userMe.get(), ukProfile(profile))
   setMockResponse.get(mitxUrls.countries.list(), UK_COUNTRIES)
   setMockResponse.patch(mitxUrls.userMe.get(), null)
@@ -133,6 +143,33 @@ describe("CartPage payment", () => {
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
     expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(1)
     expect(requests("post", eligibilityUrl(run.id))).toHaveLength(1)
+  })
+
+  test("saving the address shows the basket's new tax", async () => {
+    const { basket, setBasket } = setupCart()
+    const tax = factories.baskets.taxLine()
+    // MITx Online taxes the basket by the saved country.
+    setMockResponse.patch(mitxUrls.userMe.get(), () => {
+      setBasket({
+        ...basket,
+        taxes: [tax],
+        tax_amount: tax.tax_amount,
+        grand_total: (
+          Number(basket.discounted_price) + Number(tax.tax_amount)
+        ).toFixed(2),
+      })
+      return null
+    })
+    renderWithProviders(<CartPage />)
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    await waitFor(() =>
+      expect(
+        getSummaryAmount(`${tax.tax_rate_name} (${Number(tax.rate)}%)`),
+      ).toBe(formatMoney(tax.tax_amount)),
+    )
   })
 
   test("Edit hides Continue to payment until the form is closed", async () => {
@@ -242,7 +279,11 @@ describe("CartPage payment", () => {
     const { basket, setBasket } = setupCart()
     // A discount stops applying between the cart's last load and checkout.
     refuseCheckout(() => {
-      setBasket({ ...basket, discounted_price: "999.00" })
+      setBasket({
+        ...basket,
+        discounted_price: "999.00",
+        grand_total: "999.00",
+      })
       return { error: ErrorEnum.DiscountInvalid }
     })
     renderWithProviders(<CartPage />)
@@ -254,6 +295,33 @@ describe("CartPage payment", () => {
     )
     await waitFor(() =>
       expect(getSummaryAmount("Total")).toBe(formatMoney("999.00")),
+    )
+  })
+
+  test("location-changed refreshes the summary and says the tax changed", async () => {
+    const { basket, setBasket } = setupCart()
+    // Checkout locates the learner somewhere taxed.
+    const tax = factories.baskets.taxLine({ tax_amount: "18.00" })
+    refuseCheckout(() => {
+      setBasket({
+        ...basket,
+        taxes: [tax],
+        tax_amount: "18.00",
+        grand_total: (Number(basket.discounted_price) + 18).toFixed(2),
+      })
+      return { error: ErrorEnum.LocationChanged, location_changed: true }
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(
+      "The tax for your location changed. Please review your order summary, then continue to payment.",
+    )
+    await waitFor(() =>
+      expect(getSummaryAmount("Total")).toBe(
+        formatMoney(Number(basket.discounted_price) + 18),
+      ),
     )
   })
 
@@ -400,21 +468,60 @@ describe("CartPage payment", () => {
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
   })
 
-  test("a basket repriced since it loaded is shown instead of paid for", async () => {
-    const { basket, setBasket } = setupCart()
+  test.each([
+    {
+      change: "repriced",
+      reprice: (basket: BasketWithProduct) => ({
+        ...basket,
+        discounted_price: "1.00",
+        grand_total: "1.00",
+      }),
+    },
+    {
+      change: "taxed",
+      reprice: (basket: BasketWithProduct) => ({
+        ...basket,
+        tax_amount: "5.00",
+        taxes: [factories.baskets.taxLine({ tax_amount: "5.00" })],
+        grand_total: (Number(basket.discounted_price) + 5).toFixed(2),
+      }),
+    },
+  ])(
+    "a basket $change since it loaded is shown instead of paid for",
+    async ({ reprice }) => {
+      const { basket, setBasket } = setupCart()
+      setCheckout(factories.baskets.checkoutPayload())
+      renderWithProviders(<CartPage />)
+      await continueButton()
+      const repriced = reprice(basket)
+      setBasket(repriced)
+
+      await clickContinue()
+
+      await screen.findByText(
+        "Your cart changed since this page loaded. Please review it, then continue to payment.",
+      )
+      expect(getSummaryAmount("Total")).toBe(formatMoney(repriced.grand_total))
+      expect(checkoutCalls()).toHaveLength(0)
+    },
+  )
+
+  test("a different tax at the same total is shown instead of paid for", async () => {
+    const shown = factories.baskets.taxLine({
+      tax_rate_name: "VAT",
+      tax_amount: "20.00",
+    })
+    const { basket, setBasket } = setupCart({ prices: { taxes: [shown] } })
     setCheckout(factories.baskets.checkoutPayload())
     renderWithProviders(<CartPage />)
     await continueButton()
-    const repriced = factories.baskets.basket()
-    setBasket({ ...basket, discounted_price: repriced.discounted_price })
+    // The learner is found in another country, taxed the same amount.
+    setBasket({ ...basket, taxes: [{ ...shown, tax_rate_name: "GST" }] })
 
     await clickContinue()
 
     await screen.findByText(
       "Your cart changed since this page loaded. Please review it, then continue to payment.",
-    )
-    expect(getSummaryAmount("Total")).toBe(
-      formatMoney(repriced.discounted_price),
     )
     expect(checkoutCalls()).toHaveLength(0)
   })

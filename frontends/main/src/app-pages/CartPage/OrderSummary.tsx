@@ -164,7 +164,10 @@ const DiscountCodeForm: React.FC<DiscountCodeProps> = ({
   )
 }
 
-/** The basket's price, discount and total, with the discount code field. */
+/**
+ * The basket's price, discount, taxes and total, with the discount code field.
+ * The total is `grand_total`, the amount the payment page charges.
+ */
 const OrderSummary: React.FC<
   { basket: BasketWithProduct } & DiscountCodeProps
 > = ({ basket, addDiscount, disabled }) => {
@@ -184,9 +187,19 @@ const OrderSummary: React.FC<
             <dd>-{formatMoney(discount)}</dd>
           </DiscountRow>
         ) : null}
+        {basket.taxes
+          .filter((tax) => Number(tax.tax_amount) > 0)
+          .map((tax) => (
+            <Row key={`${tax.tax_rate_name}-${tax.rate}`}>
+              <dt>
+                {tax.tax_rate_name} ({Number(tax.rate)}%)
+              </dt>
+              <dd>{formatMoney(tax.tax_amount)}</dd>
+            </Row>
+          ))}
         <TotalRow>
           <dt>Total</dt>
-          <dd>{formatMoney(basket.discounted_price)}</dd>
+          <dd>{formatMoney(basket.grand_total)}</dd>
         </TotalRow>
       </Rows>
       <DiscountCodeForm addDiscount={addDiscount} disabled={disabled} />

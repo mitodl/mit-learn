@@ -1,9 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { LoadingSpinner, Skeleton, styled } from "ol-components"
 import { Alert, Button } from "@mitodl/smoot-design"
 import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
+import { basketQueries } from "api/mitxonline-hooks/baskets"
 import type { Country, User } from "@mitodl/mitxonline-api-axios/v0"
 import {
   ComplianceFormFields,
@@ -200,6 +201,7 @@ const AddressForm: React.FC<{
   onContinue: () => void
 }> = ({ address, target, busy, onContinue }) => {
   const editing = address.view === "edit"
+  const queryClient = useQueryClient()
   const form = useComplianceForm({
     rejectedFields: address.rejectedFields,
     retry: target
@@ -211,6 +213,10 @@ const AddressForm: React.FC<{
         }
       : undefined,
     onSaved: () => {
+      // The basket's tax follows the learner's country.
+      queryClient.invalidateQueries({
+        queryKey: basketQueries.current().queryKey,
+      })
       address.showSummary({ checked: true, focusEdit: editing })
       if (!editing) onContinue()
     },

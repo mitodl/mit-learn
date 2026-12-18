@@ -18,7 +18,12 @@ const setupCourseRunBasket = ({
 }: {
   run?: CourseRunV2
   course?: CourseWithCourseRunsSerializerV2
-  prices?: Partial<Pick<BasketWithProduct, "total_price" | "discounted_price">>
+  prices?: Partial<
+    Pick<
+      BasketWithProduct,
+      "total_price" | "discounted_price" | "tax_amount" | "taxes"
+    >
+  >
 } = {}) => {
   let basket = factories.baskets.basket({
     ...prices,
