@@ -5185,6 +5185,26 @@ def test_load_learning_material(mocker, learning_material_exists):
     assert content_file.direct_learning_resource_id == learning_material.id
 
 
+def test_load_learning_material_gets_model_topics(no_decision_model_topics):
+    """A new learning material such as an open textbook gets the model's topics"""
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    no_decision_model_topics.return_value = ["Biology"]
+    ocw = LearningResourcePlatformFactory.create(code=PlatformType.ocw.name)
+    run = CourseFactory.create(
+        platform=ocw.code, learning_resource__is_course=True
+    ).learning_resource.runs.first()
+    content_file = ContentFileFactory.create(
+        run=run,
+        content_tags=[LearningResourceContentTagFactory.create(name="Open Textbooks")],
+    )
+
+    material = LearningResource.objects.get(
+        id=loaders.load_learning_material(run, content_file, {"Open Textbooks"})
+    )
+
+    assert [topic.name for topic in material.topics.all()] == ["Biology"]
+
+
 def _unit_data(external_id, kind, files):
     return {
         "external_id": external_id,

@@ -51,11 +51,14 @@ def test_regenerate_resource_topics(topics, mock_model_topics, mock_upserted):
     )
     problem = PracticeProblemFactory.create().learning_resource
     problem.topics.set([topics["History"]])
+    document = LearningResourceFactory.create(
+        resource_type="document", topics=[topics["History"]]
+    )
     course = LearningResourceFactory.create(is_course=True, topics=[topics["History"]])
 
     call_command("regenerate_resource_topics")
 
-    for resource in (video, episode, problem):
+    for resource in (video, episode, problem, document):
         assert _names(resource) == ["Biology"]
         mock_upserted.assert_any_call(
             resource, percolate=False, generate_embeddings=True
@@ -151,3 +154,17 @@ def test_regenerate_resource_topics_reindexes_after_a_concurrent_change(
 
     assert _names(video) == ["Biology"]
     mock_upserted.assert_called_once()
+
+
+def test_regenerate_resource_topics_documents_leave_out_problems(
+    topics, mock_model_topics, mock_upserted
+):
+    """The document type tags documents such as open textbooks, not problems"""
+    textbook = LearningResourceFactory.create(resource_type="document", topics=[])
+    problem = PracticeProblemFactory.create().learning_resource
+    problem.topics.set([topics["History"]])
+
+    call_command("regenerate_resource_topics", resource_types=["document"])
+
+    assert _names(textbook) == ["Biology"]
+    assert _names(problem) == ["History"]

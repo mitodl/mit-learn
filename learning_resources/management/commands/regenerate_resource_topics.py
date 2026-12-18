@@ -22,6 +22,12 @@ RESOURCE_FILTERS = {
         resource_type=LearningResourceType.podcast_episode.name
     ),
     PRACTICE_PROBLEM: Q(practice_problem__isnull=False),
+    # documents such as OCW open textbooks; practice problems are documents
+    # too, and have their own type here
+    LearningResourceType.document.name: Q(
+        resource_type=LearningResourceType.document.name,
+        practice_problem__isnull=True,
+    ),
 }
 
 
@@ -30,9 +36,9 @@ class Command(BaseCommand):
 
     help = (
         "Ask the decision model (OL_LLM_DECISION_MODEL) for the topics of published "
-        "videos, podcasts, podcast episodes and practice problems, and replace "
-        "their topics with its answer. A resource it picks no topics for keeps "
-        "the ones it has."
+        "videos, podcasts, podcast episodes, practice problems and documents, "
+        "and replace their topics with its answer. A resource it picks no topics "
+        "for keeps the ones it has."
     )
 
     def add_arguments(self, parser):

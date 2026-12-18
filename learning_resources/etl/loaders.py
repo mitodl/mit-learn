@@ -1642,7 +1642,9 @@ def load_learning_material(
         content_file.direct_learning_resource = learning_resource
         content_file.save()
 
-    update_index(learning_resource, created)
+    # OCW gives learning materials such as open textbooks no topics
+    if load_model_topics(learning_resource, created=created):
+        update_index(learning_resource, created)
 
     return learning_resource.id
 
@@ -1937,7 +1939,7 @@ def load_video(video_data: dict) -> LearningResource | None:
     return learning_resource
 
 
-def _write_video(video_data: dict) -> tuple[LearningResource, bool]:
+def _write_video(video_data: dict) -> tuple[LearningResource, bool, bool]:
     """
     Write a video to the database without updating the search index, for a
     caller that has more to write before the video's index document is right.
