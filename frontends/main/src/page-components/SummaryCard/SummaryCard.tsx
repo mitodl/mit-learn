@@ -66,7 +66,8 @@ type CardAction = {
  */
 type SummaryCardContent = {
   title: string
-  href: string
+  /** Leave out when the thing has no page to visit; the title is then text. */
+  href?: string
   /** A short label above the title: "Course", "Event", "Video". */
   eyebrow?: string
   /** One supporting line: a description, a parent course, an author. */
@@ -487,31 +488,40 @@ const HeadingTag: React.FC<
   React.HTMLAttributes<HTMLHeadingElement> & { level: HeadingLevel }
 > = ({ level, ...props }) => React.createElement(`h${level}`, props)
 
-/** Hover colours the heading, which the link inherits. */
+/** Hover colours a linked heading, which the link inherits. */
 const Heading = styled(HeadingTag, {
-  shouldForwardProp: (prop) => prop !== "size",
-})<{ size: Size }>(({ theme, size }) => ({
+  shouldForwardProp: (prop) => prop !== "size" && prop !== "linked",
+})<{ size: Size; linked: boolean }>(({ theme, size, linked }) => ({
   ...theme.typography[TITLE_TYPE[size]],
   ...(size === "sm" && { lineHeight: 1.5 }),
   margin: 0,
   color: "var(--card-ink)",
-  [CARD_HOVER]: { color: "var(--card-hover)", textDecoration: "underline" },
+  ...(linked && {
+    [CARD_HOVER]: { color: "var(--card-hover)", textDecoration: "underline" },
+  }),
 }))
 
 /**
- * The link clamps, not the heading: `overflow: hidden` on the heading would
- * clip the link's focus ring. Its `::after` stretches over the card, so the
- * whole card is the link's target.
+ * The title clamps, not the heading: `overflow: hidden` on the heading would
+ * clip the link's focus ring.
  */
-const TitleLink = styled(LinkAdapter)({
-  color: "inherit",
-  textDecoration: "none",
+const titleClamp = {
   display: "-webkit-box",
   WebkitBoxOrient: "vertical",
   WebkitLineClamp: TITLE_LINES,
   overflow: "hidden",
+} as const
+
+/** Its `::after` stretches over the card, so the whole card is its target. */
+const TitleLink = styled(LinkAdapter)({
+  ...titleClamp,
+  color: "inherit",
+  textDecoration: "none",
   "&::after": { content: '""', position: "absolute", inset: 0 },
 })
+
+/** The title of a card with no `href`. */
+const TitleText = styled.span(titleClamp)
 
 const SUBTITLE_TYPE = {
   lg: "body1Loose",
@@ -852,15 +862,24 @@ const SummaryCard: React.FC<SummaryCardProps> = ({
               {eyebrow}
             </Eyebrow>
           )}
-          <Heading level={headingLevel} size={size} lang={lang}>
-            <TitleLink
-              href={href}
-              pushUrl={pushUrl}
-              onClick={onLinkClick}
-              aria-describedby={describedBy || undefined}
-            >
-              {title}
-            </TitleLink>
+          <Heading
+            level={headingLevel}
+            size={size}
+            lang={lang}
+            linked={href !== undefined}
+          >
+            {href === undefined ? (
+              <TitleText>{title}</TitleText>
+            ) : (
+              <TitleLink
+                href={href}
+                pushUrl={pushUrl}
+                onClick={onLinkClick}
+                aria-describedby={describedBy || undefined}
+              >
+                {title}
+              </TitleLink>
+            )}
           </Heading>
           {subtitle && (
             <Subtitle id={subtitleId} size={size}>
