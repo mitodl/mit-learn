@@ -15,7 +15,7 @@ from learning_resources.models import (
 from learning_resources.profiles import claims
 from learning_resources.profiles.run_claims import (
     generate_run_claims,
-    split_inferred_preparation,
+    split_prerequisites,
     unit_records,
 )
 from learning_resources.profiles.schemas import RunExtraction
@@ -43,13 +43,13 @@ def _concept(claim_id, label, status="taught"):
     }
 
 
-def _assumed(claim_id, label):
+def _prerequisite(claim_id, label):
     return {
         "id": claim_id,
         "label": label,
         "description": f"Relies on {label}.",
         "how_used": "in worked examples",
-        "flagged_as_prior": False,
+        "basis": "inferred",
         "evidence": [{"source_id": "S01", "passage": "a quoted passage here"}],
     }
 
@@ -63,12 +63,12 @@ def _skill(claim_id, label):
     }
 
 
-def _unit_output(concepts=(), assumed=(), skills=(), files=1, truncated=0):
+def _unit_output(concepts=(), prerequisites=(), skills=(), files=1, truncated=0):
     return {
         "summary": "The unit teaches mechanics.",
         "concepts": list(concepts),
         "skills": list(skills),
-        "assumed_knowledge": list(assumed),
+        "prerequisites": list(prerequisites),
         "assessment_expectations": [],
         "extraction_notes": [],
         "sources": [
@@ -79,11 +79,9 @@ def _unit_output(concepts=(), assumed=(), skills=(), files=1, truncated=0):
 
 
 CONTEXT_OUTPUT = {
-    "title": "Mechanics",
     "stated_audience": [{"text": "First-year students", "evidence": []}],
     "description": {"text": "An introduction to mechanics", "evidence": []},
     "objectives": [],
-    "prerequisites_status": "stated",
     "prerequisites": [
         {
             "label": "Calculus",
@@ -93,9 +91,6 @@ CONTEXT_OUTPUT = {
             "evidence": [],
         }
     ],
-    "required_materials": [],
-    "instructional_outline": [],
-    "conflicts": [],
     "extraction_notes": [],
     "sources": [],
 }
@@ -121,7 +116,7 @@ def run_inputs():
                 second,
                 _unit_output(
                     concepts=[_concept("c1", "Newton's second law")],
-                    assumed=[_assumed("a1", "Vector components")],
+                    prerequisites=[_prerequisite("p1", "Vector components")],
                     skills=[_skill("s1", "Draw a free-body diagram")],
                 ),
             ),
@@ -132,7 +127,7 @@ def run_inputs():
                 first,
                 _unit_output(
                     concepts=[_concept("c1", "Vector components")],
-                    assumed=[_assumed("a1", "Derivatives")],
+                    prerequisites=[_prerequisite("p1", "Derivatives")],
                     files=2,
                     truncated=1,
                 ),
@@ -148,7 +143,7 @@ def _response(**fields):
         "summary": "A course on mechanics.",
         "summary_claim_ids": ["U01:c1"],
         "audience": [{"text": "First-year students", "claim_ids": ["ctx:aud:0"]}],
-        "main_topics": [
+        "concepts": [
             {
                 "label": "Dynamics",
                 "description": "Forces",
@@ -156,10 +151,8 @@ def _response(**fields):
                 "concept_claim_ids": ["U02:c1"],
             }
         ],
-        "learning_outcomes": [
-            {"text": "Draw free-body diagrams", "claim_ids": ["U02:s1"]}
-        ],
-        "inferred_preparation": [],
+        "skills": [{"text": "Draw free-body diagrams", "claim_ids": ["U02:s1"]}],
+        "prerequisites": [],
         "coverage_limitations": [],
     }
     return RunExtraction.model_validate({**defaults, **fields})
@@ -195,11 +188,6 @@ def test_generate_run_claims(fake_llm, run_inputs):
     )
     output = extraction.output
     assert output["summary"] == "A course on mechanics."
-    assert output["declared_prerequisites"]["items"][0]["claim_id"] == "ctx:prereq:0"
-    assert [concept["claim_id"] for concept in output["concepts"]] == [
-        "U01:c1",
-        "U02:c1",
-    ]
     assert [(unit["unit_id"], unit["unit"]) for unit in output["units"]] == [
         ("U01", extractions[1][0].id),
         ("U02", extractions[0][0].id),
@@ -322,15 +310,15 @@ def test_skipped_unit_in_prompt(fake_llm, run_inputs):
     assert "## U03 Week 3 (unit 3): NOT PROCESSED" in _prompt(fake_llm)
 
 
-def test_cited_teaching_excludes_preparation(fake_llm, run_inputs):
-    """The model's cited teaching claims, once checked, exclude preparation"""
+def test_cited_teaching_excludes_prerequisites(fake_llm, run_inputs):
+    """The model's cited teaching claims, once checked, exclude prerequisites"""
     run, context, extractions = run_inputs
     fake_llm.return_value = (
         _response(
-            inferred_preparation=[
-                _preparation(
+            prerequisites=[
+                _run_prerequisite(
                     "Vector components",
-                    ["U02:a1"],
+                    ["U02:p1"],
                     "U02",
                     taught_before_first_use_claim_ids=["U01:c1", "U09:c9"],
                 ),
@@ -341,10 +329,26 @@ def test_cited_teaching_excludes_preparation(fake_llm, run_inputs):
 
     output = generate_run_claims(run, context, extractions).output
 
-    assert output["inferred_preparation"] == []
-    (excluded,) = output["excluded_inferred_preparation"]
+    assert output["prerequisites"] == []
+    (excluded,) = output["excluded_prerequisites"]
     assert excluded["taught_before_first_use_claim_ids"] == ["U01:c1"]
     assert "U09:c9" in output["extraction_notes"][0]
+
+
+def test_context_notes_in_prompt(fake_llm, run_inputs):
+    """The context's notes are in the prompt, as what ctx:notes cites"""
+    run, context, extractions = run_inputs
+    context.output = {
+        **context.output,
+        "extraction_notes": ["No syllabus", "Intro video has no transcript"],
+    }
+    context.save()
+
+    generate_run_claims(run, context, extractions)
+
+    assert "- [ctx:notes] No syllabus | Intro video has no transcript" in _prompt(
+        fake_llm
+    )
 
 
 def test_unknown_ids_dropped(fake_llm, run_inputs):
@@ -354,12 +358,12 @@ def test_unknown_ids_dropped(fake_llm, run_inputs):
         _response(
             summary_claim_ids=["U01:c1", "U09:c1"],
             audience=[{"text": "Made up", "claim_ids": ["ctx:aud:7"]}],
-            learning_outcomes=[
+            skills=[
                 {"text": "Grounded", "claim_ids": ["U02:s1"]},
-                # assumed knowledge doesn't show the course teaches anything
-                {"text": "Ungrounded", "claim_ids": ["U02:a1"]},
+                # a prerequisite doesn't show the course teaches anything
+                {"text": "Ungrounded", "claim_ids": ["U02:p1"]},
             ],
-            main_topics=[
+            concepts=[
                 {
                     "label": "Nothing",
                     "description": "",
@@ -375,12 +379,49 @@ def test_unknown_ids_dropped(fake_llm, run_inputs):
 
     assert output["summary_claim_ids"] == ["U01:c1"]
     assert output["audience"] == []
-    assert [item["text"] for item in output["learning_outcomes"]] == ["Grounded"]
-    assert output["main_topics"] == []
+    assert [item["text"] for item in output["skills"]] == ["Grounded"]
+    assert output["concepts"] == []
     notes = output["extraction_notes"]
     assert notes[0] == "Dropped unknown ids: U05:c2, U09:c1, ctx:aud:7"
     assert any("Ungrounded" in note for note in notes)
     assert "Summary cites no known claim" not in notes
+
+
+def test_skill_grounded_by_verified_objective(fake_llm, run_inputs):
+    """A stated objective grounds a skill only when its quote was verified"""
+    run, context, extractions = run_inputs
+    context.output = {
+        **CONTEXT_OUTPUT,
+        "objectives": [
+            {
+                "text": "Apply Newton's laws",
+                "evidence": [{"passage": "apply Newton's laws", "verified": "exact"}],
+            },
+            {
+                "text": "Model rockets",
+                "evidence": [{"passage": "model rockets", "verified": "unverified"}],
+            },
+        ],
+    }
+    context.save()
+    fake_llm.return_value = (
+        _response(
+            skills=[
+                {"text": "Apply Newton's laws", "claim_ids": ["ctx:obj:0"]},
+                {"text": "Model rockets", "claim_ids": ["ctx:obj:1"]},
+                # the audience isn't an objective
+                {"text": "Be a first-year student", "claim_ids": ["ctx:aud:0"]},
+            ]
+        ),
+        "run raw",
+    )
+
+    output = generate_run_claims(run, context, extractions).output
+
+    assert [item["text"] for item in output["skills"]] == ["Apply Newton's laws"]
+    notes = output["extraction_notes"]
+    assert any("Model rockets" in note for note in notes)
+    assert any("Be a first-year student" in note for note in notes)
 
 
 def test_context_notes_only_supports_limitations(fake_llm, run_inputs):
@@ -425,44 +466,43 @@ def test_summary_without_known_ids_noted(fake_llm, run_inputs):
     ]
 
 
-def _preparation(label, assumed, first_needed=None, **fields):
+def _run_prerequisite(label, prerequisite_claim_ids, first_needed=None, **fields):
     return {
         "label": label,
         "description": "",
         "rationale": "",
         "first_needed_unit_id": first_needed,
-        "assumed_claim_ids": assumed,
+        "prerequisite_claim_ids": prerequisite_claim_ids,
         "taught_before_first_use_claim_ids": [],
         "taught_after_first_use_claim_ids": [],
-        "confidence": "high",
         "only_needed_for_optional_material": False,
         **fields,
     }
 
 
-def test_preparation_rule(run_inputs):
-    """Preparation the model says is taught by first use is dropped"""
+def test_prerequisite_rule(run_inputs):
+    """A prerequisite the model says is taught by first use is dropped"""
     _, _, extractions = run_inputs
     records = unit_records(extractions)
 
-    kept, excluded = split_inferred_preparation(
+    kept, excluded = split_prerequisites(
         [
-            # assumed in U02, taught in U01
-            _preparation(
+            # needed in U02, taught in U01
+            _run_prerequisite(
                 "Vector components",
-                ["U02:a1"],
+                ["U02:p1"],
                 "U02",
                 taught_before_first_use_claim_ids=["U01:c1"],
             ),
-            # assumed in U01, taught only later
-            _preparation(
+            # needed in U01, taught only later
+            _run_prerequisite(
                 "Newton's second law",
-                ["U01:a1"],
+                ["U01:p1"],
                 "U01",
                 taught_after_first_use_claim_ids=["U02:c1"],
             ),
-            # assumed in U01, taught nowhere
-            _preparation("Derivatives", ["U01:a1"], "U01"),
+            # needed in U01, taught nowhere
+            _run_prerequisite("Derivatives", ["U01:p1"], "U01"),
         ],
         records,
     )
@@ -479,17 +519,17 @@ def test_preparation_rule(run_inputs):
     assert excluded[0]["taught_before_first_use_claim_ids"] == ["U01:c1"]
 
 
-def test_preparation_rule_earliest_first_use(run_inputs):
+def test_prerequisite_rule_earliest_first_use(run_inputs):
     """A cited claim before the model's first-needed unit is reported as first use"""
     _, _, extractions = run_inputs
     records = unit_records(extractions)
 
-    # the model says U02, but cites an assumed claim of U01; U02 teaches it
-    kept, excluded = split_inferred_preparation(
+    # the model says U02, but cites a prerequisite claim of U01; U02 teaches it
+    kept, excluded = split_prerequisites(
         [
-            _preparation(
+            _run_prerequisite(
                 "Newton's second law",
-                ["U01:a1"],
+                ["U01:p1"],
                 "U02",
                 taught_after_first_use_claim_ids=["U02:c1"],
             )
@@ -504,18 +544,18 @@ def test_preparation_rule_earliest_first_use(run_inputs):
     assert kept[0]["taught_after_first_use_claim_ids"] == ["U02:c1"]
 
 
-def test_preparation_only_teaching_claims(fake_llm, run_inputs):
+def test_prerequisites_only_teaching_claims(fake_llm, run_inputs):
     """Cited claims that aren't taught or reviewed concepts don't drop an item"""
     run, context, extractions = run_inputs
     fake_llm.return_value = (
         _response(
-            inferred_preparation=[
-                # a skill and an assumed claim, both in or before the first use
-                _preparation(
+            prerequisites=[
+                # a skill and a prerequisite claim, both in or before the first use
+                _run_prerequisite(
                     "Statics",
-                    ["U02:a1"],
+                    ["U02:p1"],
                     "U02",
-                    taught_before_first_use_claim_ids=["U02:s1", "U01:a1"],
+                    taught_before_first_use_claim_ids=["U02:s1", "U01:p1"],
                 ),
             ]
         ),
@@ -524,8 +564,8 @@ def test_preparation_only_teaching_claims(fake_llm, run_inputs):
 
     output = generate_run_claims(run, context, extractions).output
 
-    assert output["excluded_inferred_preparation"] == []
-    (item,) = output["inferred_preparation"]
+    assert output["excluded_prerequisites"] == []
+    (item,) = output["prerequisites"]
     assert item["taught_before_first_use_claim_ids"] == []
     assert item["taught_after_first_use_claim_ids"] == []
     # known ids, so not reported as unknown

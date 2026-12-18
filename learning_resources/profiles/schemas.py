@@ -49,18 +49,11 @@ class ConceptOutput(Strict):
         )
     )
     kind: Literal["concept", "method", "skill", "tool", "application"]
-    teaching_status: Literal["taught", "reviewed", "used", "mentioned"] = Field(
+    teaching_status: Literal["taught", "reviewed"] = Field(
         description=(
             "taught = defined, explained or derived here; reviewed = re-explained"
-            " as material learners have seen before; used = applied in this unit"
-            " without being explained; mentioned = named only"
+            " as material learners have seen before"
         )
-    )
-    content_file_ref: str | None = Field(
-        None,
-        description=(
-            "Source id or title of the content file where this happens, if identifiable"
-        ),
     )
     evidence: list[Evidence] = Field(min_length=1)
 
@@ -76,10 +69,10 @@ class SkillOutput(Strict):
     evidence: list[Evidence] = Field(min_length=1)
 
 
-class AssumedOutput(Strict):
+class PrerequisiteOutput(Strict):
     label: str = Field(
         description=(
-            "Short canonical name of the assumed knowledge, e.g. 'Derivative of"
+            "Short canonical name of the prerequisite, e.g. 'Derivative of"
             " polynomial functions'"
         )
     )
@@ -87,10 +80,11 @@ class AssumedOutput(Strict):
     how_used: str = Field(
         description="Where/how the material relies on it without explaining it"
     )
-    flagged_as_prior: bool = Field(
+    basis: Literal["declared", "inferred"] = Field(
         description=(
-            "True if the material explicitly frames it as prior knowledge"
-            " ('recall', 'you learned', 'from calculus')"
+            "declared if the material explicitly frames it as prior knowledge"
+            " ('recall', 'you learned', 'from calculus'); inferred if only how the"
+            " material uses it shows it is needed"
         )
     )
     evidence: list[Evidence] = Field(min_length=1)
@@ -111,7 +105,7 @@ class UnitExtraction(Strict):
     summary: str = Field(description="3-5 sentence summary of what the unit teaches")
     concepts: list[ConceptOutput]
     skills: list[SkillOutput]
-    assumed_knowledge: list[AssumedOutput]
+    prerequisites: list[PrerequisiteOutput]
     assessment_expectations: list[AssessmentOutput]
     extraction_notes: list[str] = Field(
         description="Gaps, ambiguities, material you could not use"
@@ -136,8 +130,8 @@ class MergedConceptOutput(Strict):
         description="1-2 sentences describing the concept as the whole unit treats it"
     )
     kind: Literal["concept", "method", "skill", "tool", "application"]
-    teaching_status: Literal["taught", "reviewed", "used", "mentioned"] = Field(
-        description="The strongest status it has in any part"
+    teaching_status: Literal["taught", "reviewed"] = Field(
+        description="taught if any part teaches it, otherwise reviewed"
     )
     part_claim_ids: list[str] = Field(
         min_length=1, description=PART_CLAIM_IDS_DESCRIPTION
@@ -152,11 +146,11 @@ class MergedSkillOutput(Strict):
     )
 
 
-class MergedAssumedOutput(Strict):
+class MergedPrerequisiteOutput(Strict):
     label: str
     description: str
     how_used: str
-    flagged_as_prior: bool
+    basis: Literal["declared", "inferred"]
     part_claim_ids: list[str] = Field(
         min_length=1, description=PART_CLAIM_IDS_DESCRIPTION
     )
@@ -171,15 +165,14 @@ class MergedAssessmentOutput(Strict):
     )
 
 
-class TaughtAssumedOutput(Strict):
+class TaughtPrerequisiteOutput(Strict):
     part_claim_id: str = Field(
-        description="A part's assumed knowledge id, e.g. 'P3:a1', left out"
+        description="A part's prerequisite id, e.g. 'P3:p1', left out"
         " because a part teaches or reviews it"
     )
     taught_by: list[str] = Field(
         min_length=1,
-        description="Ids of the part concepts with status taught or reviewed"
-        " that teach or review it, e.g. ['P1:c2']",
+        description="Ids of the part concepts that teach or review it, e.g. ['P1:c2']",
     )
 
 
@@ -189,11 +182,11 @@ class UnitMergeExtraction(Strict):
     )
     concepts: list[MergedConceptOutput]
     skills: list[MergedSkillOutput]
-    assumed_knowledge: list[MergedAssumedOutput] = Field(
-        description="Assumed knowledge that no part teaches or reviews"
+    prerequisites: list[MergedPrerequisiteOutput] = Field(
+        description="Prerequisites that no part teaches or reviews"
     )
-    taught_assumed_knowledge: list[TaughtAssumedOutput] = Field(
-        description="Each part's assumed knowledge left out because a part"
+    taught_prerequisites: list[TaughtPrerequisiteOutput] = Field(
+        description="Each part's prerequisites left out because a part"
         " teaches or reviews it"
     )
     assessment_expectations: list[MergedAssessmentOutput]
@@ -216,40 +209,18 @@ class PrereqStatement(Strict):
     evidence: list[Evidence] = Field(min_length=1)
 
 
-class OutlineEntry(Strict):
-    unit_label: str
-    title: str
-
-
-class Conflict(Strict):
-    topic: str
-    statements: list[Statement] = Field(min_length=2)
-    assessment: str = Field(
-        description=(
-            "How the statements disagree and which is likely authoritative, if any"
-        )
-    )
-
-
 class CourseContextOut(Strict):
-    title: str
     stated_audience: list[Statement]
     description: Statement | None = None
     objectives: list[Statement]
-    prerequisites_status: Literal["stated", "explicitly_none", "not_found"]
     prerequisites: list[PrereqStatement]
-    required_materials: list[Statement] = Field(
-        description="What is graded or required vs. optional, as stated"
-    )
-    instructional_outline: list[OutlineEntry]
-    conflicts: list[Conflict]
     extraction_notes: list[str] = Field(
         description="Gaps, ambiguities, material you could not use"
     )
 
 
 # --------------------------------------------------------------------------- run
-class TopicOutput(Strict):
+class RunConceptOutput(Strict):
     label: str
     description: str
     unit_ids: list[str] = Field(min_length=1)
@@ -263,7 +234,7 @@ class CitedStatement(Strict):
     )
 
 
-class PreparationOutput(Strict):
+class RunPrerequisiteOutput(Strict):
     label: str = Field(
         description=(
             "Canonical name of the knowledge or skill, e.g. 'Single-variable"
@@ -273,34 +244,33 @@ class PreparationOutput(Strict):
     description: str
     rationale: str = Field(
         description=(
-            "Why a learner needs this before starting, citing where it is first assumed"
+            "Why a learner needs this before starting, citing where it is first needed"
         )
     )
     first_needed_unit_id: str | None = Field(
         None,
         description=(
-            "The first unit (U01, U02, ...) that assumes it; empty when only bins do"
+            "The first unit (U01, U02, ...) that needs it; empty when only bins do"
         ),
     )
-    assumed_claim_ids: list[str] = Field(
+    prerequisite_claim_ids: list[str] = Field(
         min_length=1,
-        description="Assumed-knowledge claim ids ('U01:a2') that motivate this",
+        description="Unit prerequisite claim ids ('U01:p2') that motivate this",
     )
     taught_before_first_use_claim_ids: list[str] = Field(
         description=(
-            "Concept claim ids ('U02:c3') with status taught or reviewed, in the"
-            " first unit that needs it or an earlier one, that teach or review"
+            "Concept claim ids ('U02:c3'), in the first unit that needs it or an"
+            " earlier one, that teach or review"
             " this same knowledge; empty if none"
         )
     )
     taught_after_first_use_claim_ids: list[str] = Field(
         description=(
-            "Concept claim ids with status taught or reviewed, in units after"
-            " the first unit that needs it, that teach or review this same"
+            "Concept claim ids, in units after the first unit that needs it, that"
+            " teach or review this same"
             " knowledge; empty if none"
         )
     )
-    confidence: Literal["high", "medium", "low"]
     only_needed_for_optional_material: bool
 
 
@@ -308,9 +278,9 @@ class RunExtraction(Strict):
     summary: str = Field(description="4-6 sentence course summary")
     summary_claim_ids: list[str] = Field(min_length=1)
     audience: list[CitedStatement]
-    main_topics: list[TopicOutput]
-    learning_outcomes: list[CitedStatement]
-    inferred_preparation: list[PreparationOutput]
+    concepts: list[RunConceptOutput]
+    skills: list[CitedStatement]
+    prerequisites: list[RunPrerequisiteOutput]
     coverage_limitations: list[CitedStatement]
     extraction_notes: list[str] = Field(
         default_factory=list, description="Gaps or ambiguities in the records"

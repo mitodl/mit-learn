@@ -6,10 +6,13 @@ parses their JSON into RunProfile, ProfileClaim and ClaimEvidence rows,
 which can be queried, and makes no model calls.
 
 - Each unit claim, and each context claim, is a ProfileClaim, with the id the
-  run step cites it by (U03:a4, ctx:prereq:0) and a uid built from its
+  run step cites it by (U03:p4, ctx:prereq:0) and a uid built from its
   extraction's key and its unit's id, which stays the same while they do.
   Context claims belong to the run's own context unit: a context extraction
-  is shared by the runs of a resource with the same context files.
+  is shared by the runs of a resource with the same context files. They are
+  at the context level, each with the kind of what it states: a stated
+  audience is an audience, the course's description a summary, a stated
+  objective a skill and a declared prerequisite a prerequisite.
 - Each unit's summary is a ProfileClaim too (U03:summary), stored before the
   unit's other claims. Like the run's summary, it quotes no sources, so it
   has no evidence. A summary's text is its description, and its label too,
@@ -20,12 +23,12 @@ which can be queried, and makes no model calls.
   resolved to the content file at its position in the unit that reads it,
   when the part of that file's text the source read is unchanged; evidence
   whose source can't be resolved is left out and logged.
-- The run output's summary, and each of its audiences, main topics, learning
-  outcomes, inferred preparation items and coverage limitations, is a
-  run-level ProfileClaim (run:summary:0, run:topic:0, run:preparation:0, ...),
+- The run output's summary, and each of its audiences, concepts, skills,
+  prerequisites and coverage limitations, is a run-level ProfileClaim
+  (run:summary:0, run:concept:0, run:prerequisite:0, ...),
   linked to the unit and context claims and the units it cites, and stored
-  in that order, so ordering by id reads them as a profile. Preparation items
-  the preparation rule excluded aren't loaded.
+  in that order, so ordering by id reads them as a profile. Prerequisites
+  the prerequisite rule excluded aren't loaded.
 
 A run's profile is rebuilt in one transaction, so readers never see a
 partial profile. It is rebuilt only when its run extraction changed, or when
@@ -65,6 +68,13 @@ log = logging.getLogger(__name__)
 # since they are its columns, its uid or its evidence rows
 _UNIT_FIELDS_NOT_IN_DATA = {"id", "label", "description", "evidence"}
 _CONTEXT_FIELDS_NOT_IN_DATA = {"label", "text", "statement", "evidence"}
+# the kind of each context claim, by the context output field it is from
+CONTEXT_CLAIM_KINDS = {
+    "stated_audience": ProfileClaim.Kind.AUDIENCE,
+    "description": ProfileClaim.Kind.SUMMARY,
+    "objectives": ProfileClaim.Kind.SKILL,
+    "prerequisites": ProfileClaim.Kind.PREREQUISITE,
+}
 _RUN_FIELDS_NOT_IN_DATA = {"label", "text", "description"}
 # claim id prefix of the run claims
 RUN_PREFIX = "run:"
@@ -74,9 +84,9 @@ UNIT_SUMMARY_ID = "summary"
 # them, after the summary: (field, kind, local id prefix)
 RUN_CLAIM_FIELDS = (
     ("audience", ProfileClaim.Kind.AUDIENCE, "audience"),
-    ("main_topics", ProfileClaim.Kind.TOPIC, "topic"),
-    ("learning_outcomes", ProfileClaim.Kind.OUTCOME, "outcome"),
-    ("inferred_preparation", ProfileClaim.Kind.PREPARATION, "preparation"),
+    ("concepts", ProfileClaim.Kind.CONCEPT, "concept"),
+    ("skills", ProfileClaim.Kind.SKILL, "skill"),
+    ("prerequisites", ProfileClaim.Kind.PREREQUISITE, "prerequisite"),
     ("coverage_limitations", ProfileClaim.Kind.LIMITATION, "limitation"),
 )
 
@@ -249,24 +259,24 @@ class _RunCitations(NamedTuple):
 
     # claim ids, or unit ids like U03
     cited_ids: list[str]
-    # the units it names: a topic's units, where a preparation item is first
+    # the units it names: a concept's units, where a prerequisite is first
     # needed and taught
     named_unit_ids: list[str]
 
 
 def _run_citations(kind: str, item: dict) -> _RunCitations:
     """Return what a run output item cites"""
-    if kind == ProfileClaim.Kind.TOPIC:
+    if kind == ProfileClaim.Kind.CONCEPT:
         return _RunCitations(
             item.get("concept_claim_ids", []), item.get("unit_ids", [])
         )
-    if kind == ProfileClaim.Kind.PREPARATION:
+    if kind == ProfileClaim.Kind.PREREQUISITE:
         taught = item.get("taught_before_first_use_claim_ids", []) + item.get(
             "taught_after_first_use_claim_ids", []
         )
         first_needed = item.get("first_needed_unit_id")
         return _RunCitations(
-            item.get("assumed_claim_ids", []) + taught,
+            item.get("prerequisite_claim_ids", []) + taught,
             # first_needed, then where the resource teaches it
             ([first_needed] if first_needed else [])
             + [_unit_display_id(claim_id) for claim_id in taught],
@@ -359,14 +369,11 @@ class _ProfileLoader:
                 extraction=context.extraction,
                 unit=context.unit,
                 display_id=context_claim.claim_id,
-                level=ProfileClaim.Level.UNIT,
-                kind=ProfileClaim.Kind.CONTEXT,
+                level=ProfileClaim.Level.CONTEXT,
+                kind=CONTEXT_CLAIM_KINDS[context_claim.field],
                 label=item.get("label") or description,
                 description=description,
-                data={
-                    "field": context_claim.field,
-                    **_extra_fields(item, _CONTEXT_FIELDS_NOT_IN_DATA),
-                },
+                data=_extra_fields(item, _CONTEXT_FIELDS_NOT_IN_DATA),
             )
             self._add(
                 _PendingClaim(
