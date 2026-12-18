@@ -12,10 +12,9 @@ import { SEARCH } from "@/common/urls"
 import CartProduct from "./CartProduct"
 import OrderSummary from "./OrderSummary"
 import CartAddress, { useCartAddress } from "./CartAddress"
-import CartPayment, {
-  CheckoutNoticeAlert,
-  useCartCheckout,
-} from "./CartPayment"
+import CartPayment from "./CartPayment"
+import CheckoutNoticeAlert from "./CheckoutNotice"
+import useCartCheckout from "./useCartCheckout"
 
 const Background = styled.div(({ theme }) => ({
   backgroundColor: theme.custom.colors.lightGray1,
