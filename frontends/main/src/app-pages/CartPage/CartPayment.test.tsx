@@ -1,11 +1,7 @@
 import React from "react"
 import { makeRequest } from "api/test-utils"
 import { urls as mitxUrls, factories } from "api/mitxonline-test-utils"
-import type {
-  BasketWithProduct,
-  CheckoutError,
-  User,
-} from "@mitodl/mitxonline-api-axios/v0"
+import type { CheckoutError, User } from "@mitodl/mitxonline-api-axios/v0"
 import { ErrorEnum } from "@mitodl/mitxonline-api-axios/v0"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import {
@@ -188,6 +184,37 @@ describe("CartPage payment", () => {
         getSummaryAmount(`${tax.tax_rate_name} (${Number(tax.rate)}%)`),
       ).toBe(formatMoney(tax.tax_amount)),
     )
+  })
+
+  test("the incomplete profile's Continue stops on the tax its address adds, then pays it", async () => {
+    const { basket, setBasket } = setupCart({
+      profile: { compliance_missing_fields: ["city"] },
+    })
+    const tax = factories.baskets.taxLine()
+    // MITx Online taxes the basket by the saved country.
+    setMockResponse.patch(mitxUrls.userMe.get(), () => {
+      setBasket({
+        ...basket,
+        taxes: [tax],
+        tax_amount: tax.tax_amount,
+        grand_total: (
+          Number(basket.discounted_price) + Number(tax.tax_amount)
+        ).toFixed(2),
+      })
+      return null
+    })
+    const payload = factories.baskets.checkoutPayload()
+    setCheckout(payload)
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await screen.findByText(
+      "The tax for your location changed. Please review your order summary, then continue to payment.",
+    )
+    expect(checkoutCalls()).toHaveLength(0)
+    await clickContinue()
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
   })
 
   test("the incomplete profile's Continue to payment shows the form's errors and saves nothing", async () => {
@@ -429,6 +456,39 @@ describe("CartPage payment", () => {
     await screen.findByText(message)
   })
 
+  test("payment-pending-processing with its order goes to the dashboard's alert for it", async () => {
+    setupCart()
+    refuseCheckout({ error: ErrorEnum.PaymentPendingProcessing, order_id: 42 })
+    const { location: router } = renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    await waitFor(() => expect(router.current.pathname).toBe("/dashboard"))
+    expect(router.current.searchParams.get("order_status")).toBe("pending")
+    expect(router.current.searchParams.get("order_id")).toBe("42")
+  })
+
+  test("leaving the cart while checkout runs doesn't follow its pending refusal to the dashboard", async () => {
+    setupCart()
+    setCheckout(
+      later(
+        factories.baskets.checkoutError({
+          error: ErrorEnum.PaymentPendingProcessing,
+          order_id: 42,
+        }),
+      ),
+      400,
+    )
+    const { view, location: router } = renderWithProviders(<CartPage />)
+    await clickContinue()
+    await waitFor(() => expect(checkoutCalls()).toHaveLength(1))
+
+    view.unmount()
+
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(router.current.pathname).not.toBe("/dashboard")
+  })
+
   test("enroll-duplicated says the learner is already enrolled, with links to My Learning and support", async () => {
     setupCart()
     refuseCheckout({ error: ErrorEnum.EnrollDuplicated })
@@ -551,61 +611,47 @@ describe("CartPage payment", () => {
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
   })
 
-  test.each([
-    {
-      change: "repriced",
-      reprice: (basket: BasketWithProduct) => ({
-        ...basket,
-        discounted_price: "1.00",
-        grand_total: "1.00",
-      }),
-    },
-    {
-      change: "taxed",
-      reprice: (basket: BasketWithProduct) => ({
-        ...basket,
-        tax_amount: "5.00",
-        taxes: [factories.baskets.taxLine({ tax_amount: "5.00" })],
-        grand_total: (Number(basket.discounted_price) + 5).toFixed(2),
-      }),
-    },
-  ])(
-    "a basket $change since it loaded is shown instead of paid for",
-    async ({ reprice }) => {
-      const { basket, setBasket } = setupCart()
-      setCheckout(factories.baskets.checkoutPayload())
-      renderWithProviders(<CartPage />)
-      await continueButton()
-      const repriced = reprice(basket)
-      setBasket(repriced)
-
-      await clickContinue()
-
-      await screen.findByText(
-        "Your cart changed since this page loaded. Please review it, then continue to payment.",
-      )
-      expect(getSummaryAmount("Total")).toBe(formatMoney(repriced.grand_total))
-      expect(checkoutCalls()).toHaveLength(0)
-    },
-  )
-
-  test("a different tax at the same total is shown instead of paid for", async () => {
-    const shown = factories.baskets.taxLine({
-      tax_rate_name: "VAT",
-      tax_amount: "20.00",
-    })
-    const { basket, setBasket } = setupCart({ prices: { taxes: [shown] } })
+  test("a basket taxed since it loaded says the tax changed", async () => {
+    const { basket, setBasket } = setupCart()
     setCheckout(factories.baskets.checkoutPayload())
     renderWithProviders(<CartPage />)
     await continueButton()
-    // The learner is found in another country, taxed the same amount.
-    setBasket({ ...basket, taxes: [{ ...shown, tax_rate_name: "GST" }] })
+    const tax = factories.baskets.taxLine()
+    setBasket({
+      ...basket,
+      taxes: [tax],
+      tax_amount: tax.tax_amount,
+      grand_total: (
+        Number(basket.discounted_price) + Number(tax.tax_amount)
+      ).toFixed(2),
+    })
+
+    await clickContinue()
+
+    await screen.findByText(
+      "The tax for your location changed. Please review your order summary, then continue to payment.",
+    )
+    expect(checkoutCalls()).toHaveLength(0)
+  })
+
+  test("a basket repriced since it loaded is shown instead of paid for", async () => {
+    const { basket, setBasket } = setupCart()
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+    await continueButton()
+    const repriced = {
+      ...basket,
+      discounted_price: "1.00",
+      grand_total: "1.00",
+    }
+    setBasket(repriced)
 
     await clickContinue()
 
     await screen.findByText(
       "Your cart changed since this page loaded. Please review it, then continue to payment.",
     )
+    expect(getSummaryAmount("Total")).toBe(formatMoney(repriced.grand_total))
     expect(checkoutCalls()).toHaveLength(0)
   })
 

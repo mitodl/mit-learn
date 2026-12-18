@@ -289,6 +289,53 @@ const AddressForm: React.FC<{
   )
 }
 
+const CardHeader = styled.div({
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+})
+
+const IntroText = styled.p(({ theme }) => ({
+  ...theme.typography.body2,
+  color: theme.custom.colors.darkGray2,
+  margin: 0,
+}))
+
+const WhyButton = styled.button(({ theme }) => ({
+  ...theme.typography.body2,
+  color: theme.custom.colors.red,
+  background: "none",
+  border: "none",
+  padding: 0,
+  cursor: "pointer",
+  textDecoration: "underline",
+}))
+
+/** Why the cart asks for a legal name and address, behind "Why?". */
+const AddressIntro: React.FC = () => {
+  const [open, setOpen] = useState(false)
+  const whyId = useId()
+  return (
+    <>
+      <IntroText>
+        Required to enroll.{" "}
+        <WhyButton
+          type="button"
+          aria-expanded={open}
+          aria-controls={whyId}
+          onClick={() => setOpen((wasOpen) => !wasOpen)}
+        >
+          Why?
+        </WhyButton>
+      </IntroText>
+      <IntroText id={whyId} hidden={!open}>
+        U.S. export regulations require MIT to check who enrolls, using your
+        legal name and address. They aren't used for billing.
+      </IntroText>
+    </>
+  )
+}
+
 /** A final decline. It takes focus, since the button that led here is gone. */
 const DeclinedMessage: React.FC = () => {
   const ref = useRef<HTMLDivElement>(null)
@@ -350,7 +397,11 @@ const CartAddress: React.FC<{
   }
   return (
     <CartCard aria-labelledby={headingId}>
-      <CartCardHeading id={headingId}>Name and address</CartCardHeading>
+      <CardHeader>
+        <CartCardHeading id={headingId}>Name and address</CartCardHeading>
+        {/* A decline is final, so there is nothing left to explain. */}
+        {address.view === "declined" ? null : <AddressIntro />}
+      </CardHeader>
       {content()}
     </CartCard>
   )

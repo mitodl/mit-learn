@@ -111,8 +111,8 @@ const B2bSuccessCopy: React.FC<{ title: string; orgName: string }> = ({
 )
 
 /**
- * The receipt is there even while the order is pending, e.g. when Stripe
- * returns the learner before its webhook arrives.
+ * The order's receipt, from the success alerts. The processing alert has none:
+ * the receipt page has no pending state and reads "Total Paid".
  */
 const ReceiptLink: React.FC<{ orderId?: number }> = ({ orderId }) =>
   orderId === undefined ? null : (
@@ -449,7 +449,6 @@ const EnrollmentRedirectAlert: React.FC = () => {
         ) : (
           PAYMENT_PROCESSING_COPY
         )}
-        <ReceiptLink orderId={request.orderId} />
       </Alert>
     )
   }

@@ -158,24 +158,17 @@ describe("CartPage order summary", () => {
   })
 
   test("shows each tax, and a total that includes it", async () => {
-    const tax = factories.baskets.taxLine({
-      rate: "18.0000",
-      tax_amount: "135.00",
-    })
-    setupCourseRunBasket({
-      prices: {
-        total_price: "1000.00",
-        discounted_price: "750.00",
-        taxes: [tax],
-      },
-    })
+    const tax = factories.baskets.taxLine()
+    const { basket } = setupCourseRunBasket({ prices: { taxes: [tax] } })
     renderWithProviders(<CartPage />)
 
     await screen.findByRole("region", { name: "Order summary" })
-    expect(getSummaryAmount(`${tax.tax_rate_name} (18%)`)).toBe(
-      formatMoney("135.00"),
+    expect(
+      getSummaryAmount(`${tax.tax_rate_name} (${Number(tax.rate)}%)`),
+    ).toBe(formatMoney(tax.tax_amount))
+    expect(getSummaryAmount("Total")).toBe(
+      formatMoney(Number(basket.discounted_price) + Number(tax.tax_amount)),
     )
-    expect(getSummaryAmount("Total")).toBe(formatMoney("885.00"))
   })
 
   test.each([
