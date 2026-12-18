@@ -18,7 +18,7 @@ import {
   within,
 } from "@/test-utils"
 import * as urls from "@/common/urls"
-import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { formatMoney } from "@/common/mitxonline"
 import CartPage from "./CartPage"
 import { getSummaryAmount, setupCourseRunBasket } from "./test-utils"
 

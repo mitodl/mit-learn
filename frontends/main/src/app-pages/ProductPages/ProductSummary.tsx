@@ -16,11 +16,8 @@ import type {
   V2ProgramDetail,
 } from "@mitodl/mitxonline-api-axios/v2"
 import { HeadingIds, getTotalRequiredCourses } from "./util"
-import {
-  getCourseScenario,
-  runStartsAnytime,
-  byStartDateDesc,
-} from "./courseRun"
+import { runStartsAnytime } from "@/common/mitxonline"
+import { getCourseScenario, byStartDateDesc } from "./courseRun"
 
 const ResponsiveLink = styled(Link)(({ theme }) => ({
   ...theme.typography.body2, // override default for "black" color is subtitle2

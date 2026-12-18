@@ -8,6 +8,7 @@ import { Link, Skeleton, styled } from "ol-components"
 import { orderQueries } from "api/mitxonline-hooks/orders"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
+import type { Order } from "@mitodl/mitxonline-api-axios/v0"
 import { CART_VIEW, DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
 import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
@@ -305,17 +306,15 @@ const parseAlertRequest = (
  * passes. After that, the state is still re-checked when the learner returns
  * to the tab.
  */
-const usePolledOrderState = (orderId: number | undefined) => {
+const usePolledOrderState = (orderId: number) => {
   const [timedOut, setTimedOut] = React.useState(false)
   React.useEffect(() => {
-    if (orderId === undefined) return
     const timer = setTimeout(() => setTimedOut(true), ORDER_POLL_TIMEOUT_MS)
     return () => clearTimeout(timer)
   }, [orderId])
 
   const status = useQuery({
-    ...orderQueries.status(orderId ?? 0),
-    enabled: orderId !== undefined,
+    ...orderQueries.status(orderId),
     // The browser client's default staleTime is long enough to skip the
     // refetch when the learner returns to the tab.
     staleTime: 0,
@@ -329,187 +328,197 @@ const usePolledOrderState = (orderId: number | undefined) => {
   return { state, polling: !timedOut && !isSettled(state) }
 }
 
-const EnrollmentRedirectAlert: React.FC = () => {
-  const request = useConsumeSearchParamsOnce(parseAlertRequest)
-  const supportEmail = env("NEXT_PUBLIC_MITOL_SUPPORT_EMAIL") || ""
-  const queryClient = useQueryClient()
-  // A Stripe return from MITx Online's own cart lands here too, so the alerts
-  // aren't behind the flag; the cart link follows it.
-  const cartHref = useFeatureFlag(FeatureFlags.LearnCart)
-    ? CART_VIEW
-    : legacyCartUrl()
-
-  const mitxOnlineUserQuery = useQuery({
-    ...mitxUserQueries.me(),
-    enabled: request?.kind === "b2b",
-  })
-  const receiptOrderId =
-    request?.kind === "paid" || request?.kind === "paymentProcessing"
-      ? request.orderId
-      : undefined
-  const receipt = useQuery({
-    ...orderQueries.receipt(receiptOrderId ?? 0),
-    enabled: receiptOrderId !== undefined,
-  })
-  const processingOrder = usePolledOrderState(
-    request?.kind === "paymentProcessing" ? request.orderId : undefined,
-  )
-  // The receipt's state counts until the first status response arrives.
-  const processingState = processingOrder.state ?? receipt.data?.state
-  const fulfilledWhileProcessing =
-    request?.kind === "paymentProcessing" &&
-    processingState === OrderAlertStatus.FULFILLED
-  const paymentConfirmed = request?.kind === "paid" || fulfilledWhileProcessing
-
+/**
+ * Track checkout-completed once, when the order is `confirmed` and its
+ * receipt has loaded or failed.
+ */
+const useTrackCheckoutCompleted = (
+  orderId: number,
+  receipt: { isPending: boolean; data?: Order },
+  confirmed: boolean,
+) => {
+  const tracked = React.useRef(false)
   React.useEffect(() => {
-    if (!fulfilledWhileProcessing) return
-    // The dashboard may have loaded its enrollments before the order was
-    // fulfilled.
-    queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })
-  }, [fulfilledWhileProcessing, queryClient])
-
-  const checkoutCompletedTracked = React.useRef(false)
-  React.useEffect(() => {
-    if (!paymentConfirmed || receiptOrderId === undefined) return
-    if (receipt.isPending) return
-    if (checkoutCompletedTracked.current) return
-    checkoutCompletedTracked.current = true
+    if (!confirmed || receipt.isPending || tracked.current) return
+    tracked.current = true
 
     const parsedValue = receipt.data
       ? Number(receipt.data.total_price_paid)
       : NaN
-
-    const courseName = receipt.data?.lines[0]?.content_title
-    const value = Number.isNaN(parsedValue) ? null : parsedValue
-
     const line = receipt.data?.lines[0]
     analytics.checkoutCompleted({
-      orderId: receiptOrderId,
-      courseName,
-      value,
+      orderId,
+      courseName: line?.content_title,
+      value: Number.isNaN(parsedValue) ? null : parsedValue,
       readableId: line?.readable_id,
       contentType: line?.content_type,
     })
-  }, [paymentConfirmed, receiptOrderId, receipt.isPending, receipt.data])
+  }, [confirmed, orderId, receipt.isPending, receipt.data])
+}
 
-  if (request?.kind === "error") {
-    const copy =
-      lookupCopy(ENROLLMENT_ERROR_COPY, request.errorType) ??
-      GENERIC_ENROLLMENT_ERROR
-    return <ErrorAlert copy={copy} supportEmail={supportEmail} />
+/** A paid order's success, with its course when the receipt has one. */
+const PaidSuccessAlert: React.FC<{ title?: string; orderId: number }> = ({
+  title,
+  orderId,
+}) => (
+  <Alert severity="success" label="Success!">
+    {title ? <PaidSuccessCopy title={title} /> : <PaidGenericSuccessCopy />}
+    <ReceiptLink orderId={orderId} />
+  </Alert>
+)
+
+const PaidAlert: React.FC<{ orderId: number }> = ({ orderId }) => {
+  const receipt = useQuery(orderQueries.receipt(orderId))
+  useTrackCheckoutCompleted(orderId, receipt, true)
+
+  if (receipt.isPending) {
+    return <AlertPlaceholder severity="success" />
+  }
+  return (
+    <PaidSuccessAlert
+      title={receipt.data?.lines[0]?.content_title}
+      orderId={orderId}
+    />
+  )
+}
+
+/**
+ * An order the redirect's `order_id` names that hadn't settled when the
+ * learner came back.
+ */
+const PaymentProcessingAlert: React.FC<{
+  orderId: number
+  supportEmail: string
+  cartHref: string
+}> = ({ orderId, supportEmail, cartHref }) => {
+  const queryClient = useQueryClient()
+  const receipt = useQuery(orderQueries.receipt(orderId))
+  const order = usePolledOrderState(orderId)
+  // The receipt's state counts until the first status response arrives.
+  const state = order.state ?? receipt.data?.state
+  const fulfilled = state === OrderAlertStatus.FULFILLED
+  useTrackCheckoutCompleted(orderId, receipt, fulfilled)
+
+  React.useEffect(() => {
+    if (!fulfilled) return
+    // The dashboard may have loaded its enrollments before the order was
+    // fulfilled.
+    queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })
+  }, [fulfilled, queryClient])
+
+  if (receipt.isPending) {
+    return <AlertPlaceholder severity="success" />
   }
 
-  if (request?.kind === "paymentError") {
+  const title = receipt.data?.lines[0]?.content_title
+  if (fulfilled) {
+    return <PaidSuccessAlert title={title} orderId={orderId} />
+  }
+
+  const paymentErrorCopy =
+    state === undefined ? undefined : lookupCopy(PAYMENT_ERROR_COPY, state)
+  if (paymentErrorCopy) {
     return (
       <ErrorAlert
-        copy={request.copy}
+        copy={paymentErrorCopy}
         supportEmail={supportEmail}
         cartHref={cartHref}
       />
     )
   }
 
-  if (request?.kind === "paymentProcessing") {
-    if (request.orderId !== undefined && receipt.isPending) {
-      return <AlertPlaceholder severity="success" />
-    }
+  return (
+    <Alert severity="success" label="Thank you!">
+      {order.polling ? (
+        <ConfirmingPaymentCopy title={title} />
+      ) : (
+        PAYMENT_PROCESSING_COPY
+      )}
+    </Alert>
+  )
+}
 
-    const title = receipt.data?.lines[0]?.content_title
-    if (fulfilledWhileProcessing) {
-      return (
-        <Alert severity="success" label="Success!">
-          {title ? (
-            <PaidSuccessCopy title={title} />
-          ) : (
-            <PaidGenericSuccessCopy />
-          )}
-          <ReceiptLink orderId={request.orderId} />
-        </Alert>
-      )
-    }
+const B2bSuccessAlert: React.FC<{
+  title: string
+  orgId: number
+  supportEmail: string
+}> = ({ title, orgId, supportEmail }) => {
+  const mitxOnlineUser = useQuery(mitxUserQueries.me())
+  if (mitxOnlineUser.isPending) {
+    return <AlertPlaceholder severity="success" />
+  }
 
-    const paymentErrorCopy =
-      processingState === undefined
-        ? undefined
-        : lookupCopy(PAYMENT_ERROR_COPY, processingState)
-    if (paymentErrorCopy) {
+  const orgName = mitxOnlineUser.data?.b2b_organizations.find(
+    (org) => org.id === orgId,
+  )?.name
+  if (!orgName) {
+    return (
+      <ErrorAlert copy={GENERIC_ENROLLMENT_ERROR} supportEmail={supportEmail} />
+    )
+  }
+
+  return (
+    <Alert severity="success" label="Success!">
+      <B2bSuccessCopy title={title} orgName={orgName} />
+    </Alert>
+  )
+}
+
+const EnrollmentRedirectAlert: React.FC = () => {
+  const request = useConsumeSearchParamsOnce(parseAlertRequest)
+  const supportEmail = env("NEXT_PUBLIC_MITOL_SUPPORT_EMAIL") || ""
+  // A Stripe return from MITx Online's own cart lands here too, so the alerts
+  // aren't behind the flag; the cart link follows it.
+  const cartHref = useFeatureFlag(FeatureFlags.LearnCart)
+    ? CART_VIEW
+    : legacyCartUrl()
+
+  switch (request?.kind) {
+    case "error": {
+      const copy =
+        lookupCopy(ENROLLMENT_ERROR_COPY, request.errorType) ??
+        GENERIC_ENROLLMENT_ERROR
+      return <ErrorAlert copy={copy} supportEmail={supportEmail} />
+    }
+    case "paymentError":
       return (
         <ErrorAlert
-          copy={paymentErrorCopy}
+          copy={request.copy}
           supportEmail={supportEmail}
           cartHref={cartHref}
         />
       )
-    }
-
-    return (
-      <Alert severity="success" label="Thank you!">
-        {request.orderId !== undefined && processingOrder.polling ? (
-          <ConfirmingPaymentCopy title={title} />
-        ) : (
-          PAYMENT_PROCESSING_COPY
-        )}
-      </Alert>
-    )
-  }
-
-  if (request?.kind === "free") {
-    return (
-      <Alert severity="success" label="Success!">
-        <FreeSuccessCopy title={request.title} />
-      </Alert>
-    )
-  }
-
-  if (request?.kind === "b2b") {
-    if (mitxOnlineUserQuery.isPending) {
-      return <AlertPlaceholder severity="success" />
-    }
-
-    const orgName = mitxOnlineUserQuery.data?.b2b_organizations.find(
-      (org) => org.id === request.orgId,
-    )?.name
-
-    if (!orgName) {
+    case "paymentProcessing":
+      return request.orderId === undefined ? (
+        <Alert severity="success" label="Thank you!">
+          {PAYMENT_PROCESSING_COPY}
+        </Alert>
+      ) : (
+        <PaymentProcessingAlert
+          orderId={request.orderId}
+          supportEmail={supportEmail}
+          cartHref={cartHref}
+        />
+      )
+    case "free":
       return (
-        <ErrorAlert
-          copy={GENERIC_ENROLLMENT_ERROR}
+        <Alert severity="success" label="Success!">
+          <FreeSuccessCopy title={request.title} />
+        </Alert>
+      )
+    case "b2b":
+      return (
+        <B2bSuccessAlert
+          title={request.title}
+          orgId={request.orgId}
           supportEmail={supportEmail}
         />
       )
-    }
-
-    return (
-      <Alert severity="success" label="Success!">
-        <B2bSuccessCopy title={request.title} orgName={orgName} />
-      </Alert>
-    )
+    case "paid":
+      return <PaidAlert orderId={request.orderId} />
+    default:
+      return null
   }
-
-  if (request?.kind === "paid") {
-    if (receipt.isPending) {
-      return <AlertPlaceholder severity="success" />
-    }
-
-    if (receipt.isError) {
-      return (
-        <Alert severity="success" label="Success!">
-          <PaidGenericSuccessCopy />
-          <ReceiptLink orderId={request.orderId} />
-        </Alert>
-      )
-    }
-
-    const title = receipt.data?.lines[0]?.content_title
-    return (
-      <Alert severity="success" label="Success!">
-        {title ? <PaidSuccessCopy title={title} /> : <PaidGenericSuccessCopy />}
-        <ReceiptLink orderId={request.orderId} />
-      </Alert>
-    )
-  }
-
-  return null
 }
 
 export default EnrollmentRedirectAlert

@@ -14,8 +14,7 @@ import {
   waitFor,
   within,
 } from "@/test-utils"
-import { legacyCartUrl } from "@/common/mitxonline"
-import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { formatMoney, legacyCartUrl } from "@/common/mitxonline"
 import { DASHBOARD_MY_LEARNING } from "@/common/urls"
 import CartPage from "./CartPage"
 import {
@@ -46,27 +45,16 @@ const setupCart = ({
   setMockResponse.get(mitxUrls.userMe.get(), ukProfile(profile))
   setMockResponse.get(mitxUrls.countries.list(), UK_COUNTRIES)
   setMockResponse.patch(mitxUrls.userMe.get(), null)
-  setEligibility({})
+  setMockResponse.post(eligibilityUrl(cart.run.id), {
+    enrollable: true,
+    reason_code: null,
+    missing_fields: [],
+  })
   return cart
 }
 
 const eligibilityUrl = (runId: number) =>
   mitxUrls.enrollmentEligibility.courseRun(runId)
-const setEligibility = (
-  response: { reason_code?: string; missing_fields?: string[] },
-  code = 200,
-) =>
-  setMockResponse.post(
-    expect.stringMatching(
-      /\/api\/v3\/course_runs\/\d+\/enrollment-eligible\/$/,
-    ),
-    {
-      enrollable: !response.reason_code,
-      reason_code: response.reason_code ?? null,
-      missing_fields: response.missing_fields ?? [],
-    },
-    { code },
-  )
 
 const setCheckout = (body: unknown, code = 200) =>
   setMockResponse.post(mitxUrls.baskets.checkout(), body, { code })
@@ -101,7 +89,7 @@ describe("CartPage payment", () => {
   setupLocationMock()
   const assign = () => jest.mocked(window.location.assign)
 
-  test("Continue checks the address, then goes to Stripe", async () => {
+  test("Continue goes to Stripe, leaving the compliance check to checkout", async () => {
     const { run } = setupCart()
     const payload = factories.baskets.checkoutPayload()
     setCheckout(payload)
@@ -110,10 +98,7 @@ describe("CartPage payment", () => {
     await clickContinue()
 
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
-    const calls = jest.mocked(makeRequest).mock.calls.map(([r]) => r.url)
-    const checkIndex = calls.indexOf(eligibilityUrl(run.id))
-    expect(checkIndex).toBeGreaterThanOrEqual(0)
-    expect(checkIndex).toBeLessThan(calls.indexOf(mitxUrls.baskets.checkout()))
+    expect(requests("post", eligibilityUrl(run.id))).toHaveLength(0)
   })
 
   test("Continue says payment happens on Stripe", async () => {
@@ -129,19 +114,6 @@ describe("CartPage payment", () => {
 
     expect(await continueButton()).not.toHaveAccessibleDescription()
     expect(screen.queryByText(STRIPE_NOTE)).not.toBeInTheDocument()
-  })
-
-  test("Continue doesn't check again an address that passed on Save", async () => {
-    const { run } = setupCart()
-    setCheckout(factories.baskets.checkoutPayload())
-    renderWithProviders(<CartPage />)
-    await user.click(await screen.findByRole("button", { name: "Edit" }))
-    await user.click(screen.getByRole("button", { name: "Save" }))
-
-    await clickContinue()
-
-    await waitFor(() => expect(checkoutCalls()).toHaveLength(1))
-    expect(requests("post", eligibilityUrl(run.id))).toHaveLength(1)
   })
 
   test("the incomplete profile's Continue to payment saves, checks once and goes to Stripe", async () => {
@@ -238,8 +210,8 @@ describe("CartPage payment", () => {
   test("while the incomplete profile saves, Continue and Apply wait", async () => {
     setupCart({ profile: { compliance_missing_fields: ["city"] } })
     setMockResponse.patch(mitxUrls.userMe.get(), later(null))
-    // The save goes on to checkout once the test's assertions are done.
-    setCheckout(factories.baskets.checkoutPayload())
+    const payload = factories.baskets.checkoutPayload()
+    setCheckout(payload)
     renderWithProviders(<CartPage />)
     await user.type(
       await screen.findByRole("textbox", { name: "Discount code" }),
@@ -252,6 +224,8 @@ describe("CartPage payment", () => {
     expect(button).toBeDisabled()
     within(button).getByRole("progressbar")
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled()
+    // Finishes inside the test, so no request outlives its mocks.
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
   })
 
   test("with Edit's form open and unchanged, Continue closes it and checks out with the saved address", async () => {
@@ -576,41 +550,6 @@ describe("CartPage payment", () => {
     expect(assign()).not.toHaveBeenCalled()
   })
 
-  test("Continue's check reopens the form on rejected fields without checking out", async () => {
-    setupCart()
-    setEligibility({ reason_code: "CS_701", missing_fields: ["last_name"] })
-    renderWithProviders(<CartPage />)
-
-    await clickContinue()
-
-    const lastName = await screen.findByRole("textbox", { name: "Last Name" })
-    await waitFor(() => expect(lastName).toHaveFocus())
-    expect(checkoutCalls()).toHaveLength(0)
-  })
-
-  test("Continue's check declining (CS_700) shows the final message without checking out", async () => {
-    setupCart()
-    setEligibility({ reason_code: "CS_700" })
-    renderWithProviders(<CartPage />)
-
-    await clickContinue()
-
-    await screen.findByText(DECLINED)
-    expect(checkoutCalls()).toHaveLength(0)
-  })
-
-  test("a check that can't answer on Continue (throttled) lets checkout decide", async () => {
-    setupCart()
-    setEligibility({}, 429)
-    const payload = factories.baskets.checkoutPayload()
-    setCheckout(payload)
-    renderWithProviders(<CartPage />)
-
-    await clickContinue()
-
-    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
-  })
-
   test("a basket taxed since it loaded says the tax changed", async () => {
     const { basket, setBasket } = setupCart()
     setCheckout(factories.baskets.checkoutPayload())
@@ -710,16 +649,12 @@ describe("CartPage payment", () => {
     await waitFor(async () => expect(await continueButton()).toBeEnabled())
   })
 
-  test("leaving the cart while Continue's check runs doesn't check out", async () => {
-    setupCart()
-    setMockResponse.post(
-      expect.stringMatching(
-        /\/api\/v3\/course_runs\/\d+\/enrollment-eligible\/$/,
-      ),
-      later({ enrollable: true, reason_code: null, missing_fields: [] }),
-    )
+  test("leaving the cart while Continue refetches the basket doesn't check out", async () => {
+    const { basket } = setupCart()
     setCheckout(factories.baskets.checkoutPayload())
     const { view } = renderWithProviders(<CartPage />)
+    await continueButton()
+    setMockResponse.get(mitxUrls.baskets.current(), later([basket]))
     await clickContinue()
 
     view.unmount()

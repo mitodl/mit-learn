@@ -7,27 +7,12 @@ import {
   getEnrollmentType,
   canPurchaseRun,
 } from "@/common/mitxonline"
-import { isInPast } from "ol-utilities"
 import type { Offering } from "./enrollTypes"
 
 export const getEnrollableRuns = (
   course: CourseWithCourseRunsSerializerV2,
 ): CourseRunV2[] => {
   return (course.courseruns ?? []).filter((run) => run.is_enrollable)
-}
-
-/**
- * True when a run is self-paced, not archived, and its start date is already in
- * the past — i.e. "enroll anytime". Shared by the session selector option labels
- * and the metadata date row so the two can't drift.
- */
-export const runStartsAnytime = (run: CourseRunV2): boolean => {
-  return !!(
-    !run.is_archived &&
-    run.is_self_paced &&
-    run.start_date &&
-    isInPast(run.start_date)
-  )
 }
 
 /**

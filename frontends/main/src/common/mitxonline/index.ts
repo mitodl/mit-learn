@@ -11,6 +11,7 @@ import {
   EnrollmentModeEnum,
   ProgramEnrollmentModeEnum,
 } from "@mitodl/mitxonline-api-axios/v3"
+import { isInPast } from "ol-utilities"
 
 const NEXT_PUBLIC_MITX_ONLINE_LEGACY_BASE_URL = env(
   "NEXT_PUBLIC_MITX_ONLINE_LEGACY_BASE_URL",
@@ -24,6 +25,20 @@ const canPurchaseRun = (run: CourseRunV2): boolean => {
     !run.is_archived &&
     run.is_upgradable &&
     Boolean(run.products?.length)
+  )
+}
+
+/**
+ * True when a run is self-paced, not archived, and its start date is already in
+ * the past — i.e. "enroll anytime". Shared by the session selector option
+ * labels, the metadata date row and the cart so they can't drift.
+ */
+const runStartsAnytime = (run: CourseRunV2): boolean => {
+  return !!(
+    !run.is_archived &&
+    run.is_self_paced &&
+    run.start_date &&
+    isInPast(run.start_date)
   )
 }
 
@@ -49,6 +64,10 @@ const formatPrice = (
     maximumFractionDigits: fractionDigits,
   })
 }
+
+/** An amount that always shows cents, as receipts and the cart do. */
+const formatMoney = (amount: number | string): string =>
+  formatPrice(amount, { avoidCents: false })
 
 type PriceRange = {
   min: number
@@ -437,10 +456,12 @@ const isPaidProgramEnrollmentMode = (mode?: string | null) => {
 export {
   ENROLL_FAILURE_MESSAGE,
   formatPrice,
+  formatMoney,
   formatPriceRange,
   formatResourcePrice,
   toPriceRange,
   canPurchaseRun,
+  runStartsAnytime,
   mitxonlineLegacyUrl,
   legacyCartUrl,
   getEnrollmentType,

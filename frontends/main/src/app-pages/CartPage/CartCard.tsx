@@ -1,5 +1,5 @@
 import { styled } from "ol-components"
-import { ReceiptCard } from "@/app-pages/ReceiptPage/ReceiptCard"
+import { ReceiptCard } from "@/page-components/ReceiptCard/ReceiptCard"
 
 /** The receipt's card, as a section so each part of the cart is a region. */
 const CartCard = ReceiptCard.withComponent("section")

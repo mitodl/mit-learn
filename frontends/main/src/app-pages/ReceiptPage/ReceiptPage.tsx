@@ -19,7 +19,11 @@ import mitLearnLogo from "@/public/images/mit-learn-logo-black.svg"
 import { env } from "@/env"
 import * as urls from "@/common/urls"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
-import { ReceiptCard, ReceiptCardStack } from "./ReceiptCard"
+import {
+  ReceiptCard,
+  ReceiptCardStack,
+} from "@/page-components/ReceiptCard/ReceiptCard"
+import { formatMoney } from "@/common/mitxonline"
 import { ReceiptDetailList, populatedRows } from "./ReceiptDetailList"
 import type { ReceiptDetail } from "./ReceiptDetailList"
 import { ReceiptOrderSummary } from "./ReceiptOrderSummary"
@@ -27,7 +31,6 @@ import { ReceiptRefundCard } from "./ReceiptRefundCard"
 import { RefundRequestDialog } from "./RefundRequestDialog"
 import {
   formatDateRange,
-  formatMoney,
   formatPaymentMethod,
   formatReceiptDate,
   formatStreetAddress,

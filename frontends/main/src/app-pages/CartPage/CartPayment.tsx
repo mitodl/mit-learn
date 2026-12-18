@@ -11,7 +11,6 @@ import type {
 } from "@mitodl/mitxonline-api-axios/v0"
 import { basketQueries, useCheckout } from "api/mitxonline-hooks/baskets"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
-import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
 import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
 import {
   EnrollmentErrorType,
@@ -30,7 +29,6 @@ import type { RegisteredSearchParams } from "@/common/searchParams"
 import { DASHBOARD_HOME, DASHBOARD_MY_LEARNING } from "@/common/urls"
 import ErrorMessageWithSupport from "@/components/ErrorMessageWithSupport/ErrorMessageWithSupport"
 import { editableComplianceFields } from "@/page-components/ComplianceForm/complianceFields"
-import { checkEnrollmentCompliance } from "@/page-components/ComplianceForm/complianceCheck"
 import type { CartAddressState } from "./CartAddress"
 
 type CheckoutNotice =
@@ -46,11 +44,7 @@ type CheckoutNotice =
   | "failed"
 
 type CartCheckout = {
-  /**
-   * Starts checkout. `addressChecked` says the address has just passed the
-   * compliance check, before the page's state reflects it.
-   */
-  start: (opts?: { addressChecked?: boolean }) => void
+  start: () => void
   pending: boolean
   notice: CheckoutNotice | null
   /** Set on the notice, which takes focus when a checkout attempt sets it. */
@@ -113,15 +107,14 @@ const parseCanceled = (searchParams: RegisteredSearchParams) =>
 /**
  * Checkout for the cart. Viewing the cart starts nothing: MITx Online creates
  * a pending order, and for Stripe a payment session, only when `start` runs.
+ * Checkout refuses an incomplete or declined profile (see `handleRefusal`),
+ * so `start` doesn't run the compliance check first.
  */
 const useCartCheckout = ({
   basket,
-  target,
   address,
 }: {
   basket: BasketWithProduct
-  /** The check's target; with none, checkout's own check decides. */
-  target: EnrollmentTarget | null
   address: CartAddressState
 }): CartCheckout => {
   const queryClient = useQueryClient()
@@ -214,20 +207,7 @@ const useCartCheckout = ({
     }
   }
 
-  const run = async (addressChecked: boolean) => {
-    if (!addressChecked && target) {
-      const result = await checkEnrollmentCompliance(target)
-      if (result.kind === "fields") {
-        address.reopen(result.fields)
-        return stop(null)
-      }
-      if (result.kind === "declined") {
-        address.decline()
-        return stop(null)
-      }
-      address.setChecked(true)
-    }
-
+  const run = async () => {
     // What's paid for is what's shown: if the basket changed since it was
     // loaded (e.g. an address save's new tax, or another tab), show the new
     // one instead of paying.
@@ -250,7 +230,7 @@ const useCartCheckout = ({
         dashboardOrderUrl(OrderAlertStatus.FULFILLED, payload.order_id),
       )
     } else if (isStripePayload(payload.method)) {
-      // Only to Stripe's page: never follow a URL to another scheme.
+      // Only follow an https URL, never e.g. `javascript:`.
       if (!isHttpsUrl(payload.url)) return stop("failed")
       window.location.assign(payload.url)
     } else {
@@ -260,11 +240,11 @@ const useCartCheckout = ({
     }
   }
 
-  const start = ({ addressChecked = address.checked } = {}) => {
+  const start = () => {
     if (pending) return
     setPending(true)
     setNotice(null)
-    run(addressChecked).catch(() => stop("failed"))
+    run().catch(() => stop("failed"))
   }
 
   return { start, pending, notice, noticeRef }
@@ -404,10 +384,7 @@ const CartPayment: React.FC<{
               onClick: () => {
                 // Edits typed while checkout runs would be dropped unsaved.
                 if (address.view === "edit") {
-                  address.showSummary({
-                    checked: address.checked,
-                    focusEdit: false,
-                  })
+                  address.showSummary({ focusEdit: false })
                 }
                 checkout.start()
               },

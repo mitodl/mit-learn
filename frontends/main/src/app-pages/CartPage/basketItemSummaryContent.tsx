@@ -8,8 +8,7 @@ import type {
 import { DisplayModeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import { startsMetadata } from "@/page-components/ResourceCardView/ResourceCardView"
 import type { SummaryCardContent } from "@/page-components/SummaryCard/SummaryCard"
-import { runStartsAnytime } from "@/app-pages/ProductPages/courseRun"
-import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { formatMoney, runStartsAnytime } from "@/common/mitxonline"
 import { coursePageView, programPageView } from "@/common/urls"
 
 /** The basket item's name: its course's or program's title. */

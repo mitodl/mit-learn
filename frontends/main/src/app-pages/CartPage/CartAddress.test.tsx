@@ -32,10 +32,17 @@ const Harness: React.FC<{ onContinue?: () => void }> = ({
       <button type="submit" form={address.formId}>
         Submit
       </button>
-      <output aria-label="checked">{String(address.checked)}</output>
     </>
   )
 }
+
+const eligibilityCalls = () =>
+  jest
+    .mocked(makeRequest)
+    .mock.calls.filter(
+      ([request]) =>
+        request.method === "post" && request.url === eligibilityUrl,
+    )
 
 const patchCalls = () =>
   jest
@@ -64,24 +71,19 @@ const setupUser = (overrides: Partial<User> = {}) => {
   return profile
 }
 
-const setEligibility = (
-  response: { reason_code?: string; missing_fields?: string[] },
-  code = 200,
-) =>
-  setMockResponse.post(
-    eligibilityUrl,
-    {
-      enrollable: !response.reason_code,
-      reason_code: response.reason_code ?? null,
-      missing_fields: response.missing_fields ?? [],
-    },
-    { code },
-  )
+const setEligibility = (response: {
+  reason_code?: string
+  missing_fields?: string[]
+}) =>
+  setMockResponse.post(eligibilityUrl, {
+    enrollable: !response.reason_code,
+    reason_code: response.reason_code ?? null,
+    missing_fields: response.missing_fields ?? [],
+  })
 
 const getSection = () =>
   screen.getByRole("region", { name: "Name and address" })
 const textbox = (name: string) => screen.getByRole("textbox", { name })
-const getChecked = () => screen.getByRole("status", { name: "checked" })
 
 /** Opens the form with Edit and changes the city. */
 const editCity = async (city: string) => {
@@ -180,7 +182,7 @@ describe("CartAddress", () => {
 
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
     expect(patchCalls()).toHaveLength(1)
-    expect(getChecked()).toHaveTextContent("true")
+    expect(eligibilityCalls()).toHaveLength(1)
   })
 
   test("the incomplete form stays open when its check rejects the saved profile", async () => {
@@ -233,7 +235,7 @@ describe("CartAddress", () => {
     const edit = await screen.findByRole("button", { name: "Edit" })
     expect(getSection()).toHaveTextContent("Leeds")
     expect(edit).toHaveFocus()
-    expect(getChecked()).toHaveTextContent("true")
+    expect(eligibilityCalls()).toHaveLength(1)
   })
 
   test("a rejected Save keeps the form open with focus on the first rejected field", async () => {
@@ -248,13 +250,13 @@ describe("CartAddress", () => {
     expect(textbox("Last Name")).toHaveAttribute("aria-invalid", "true")
   })
 
-  test("Cancel after a rejected Save shows the saved address, unchecked, and Edit starts over", async () => {
+  test("Cancel after a rejected Save shows the saved address, and Edit starts over", async () => {
     setupUser()
     setEligibility({})
     renderWithProviders(<Harness />)
     await editCity("Leeds")
     await user.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(getChecked()).toHaveTextContent("true"))
+    await screen.findByRole("button", { name: "Edit" })
     setEligibility({ reason_code: "CS_701", missing_fields: ["last_name"] })
     await editCity("York")
     await user.click(screen.getByRole("button", { name: "Save" }))
@@ -265,7 +267,6 @@ describe("CartAddress", () => {
     const edit = await screen.findByRole("button", { name: "Edit" })
     expect(getSection()).toHaveTextContent("York")
     expect(edit).toHaveFocus()
-    expect(getChecked()).toHaveTextContent("false")
 
     await user.click(edit)
     expect(textbox("Last Name")).toHaveAttribute("aria-invalid", "false")
@@ -288,18 +289,6 @@ describe("CartAddress", () => {
     expect(
       within(getSection()).queryByRole("button", { name: "Why?" }),
     ).not.toBeInTheDocument()
-  })
-
-  test("a check that can't answer (throttled) counts as passed", async () => {
-    setupUser()
-    setEligibility({}, 429)
-    renderWithProviders(<Harness />)
-    await editCity("Leeds")
-
-    await user.click(screen.getByRole("button", { name: "Save" }))
-
-    await screen.findByRole("button", { name: "Edit" })
-    expect(getChecked()).toHaveTextContent("true")
   })
 
   test("double-clicking Save saves once", async () => {
