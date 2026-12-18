@@ -120,7 +120,7 @@ jobs:
       starrocks:
         # All-in-one FE+BE image, for CI/local dev only — see
         # learning_resources.lib.warehouse for what this backs.
-        image: starrocks/allin1-ubuntu:4.1.4
+        image: starrocks/allin1-ubuntu:4.2.0@sha256:2c7afcae44e549b9e79655984f39fef23107645dc18ed2b81636eeb0a5027984
         options: >-
           --health-cmd "bash -c 'echo > /dev/tcp/127.0.0.1/9030'"
           --health-interval 10s
