@@ -68,27 +68,41 @@ const isHttpsUrl = (url: string) => {
   }
 }
 
-/** A basket's tax lines, for comparing the tax a learner was shown. */
-const taxSummary = (basket: BasketWithProduct | null | undefined) =>
-  JSON.stringify(
-    basket?.taxes.map((tax) => [tax.tax_rate_name, tax.rate, tax.tax_amount]),
-  )
-
 /**
- * Whether the basket offers the same item, total and taxes. The taxes count
- * even at the same total: MITx Online records each basket read as the tax the
- * learner saw, so Continue's refetch is the last chance to show a different
- * one. Deep equality looks tighter but reports every Continue after a
- * discount code as a change: the cached basket is then the add-discount
- * response, with an extra `discount_result`.
+ * Whether the basket offers the same item at the same total, so the learner
+ * pays what they were shown. Deep equality looks tighter but reports every
+ * Continue after a discount code as a change: the cached basket is then the
+ * add-discount response, with an extra `discount_result`.
  */
 const sameBasket = (
   a: BasketWithProduct | null | undefined,
   b: BasketWithProduct | null | undefined,
 ) =>
   a?.basket_items[0]?.product.id === b?.basket_items[0]?.product.id &&
-  a?.grand_total === b?.grand_total &&
-  taxSummary(a) === taxSummary(b)
+  a?.grand_total === b?.grand_total
+
+/**
+ * Why a basket that isn't the same changed. The same item at the same price
+ * before tax means only the tax differs, e.g. after an address save.
+ */
+const basketChange = (
+  shown: BasketWithProduct,
+  latest: BasketWithProduct | null,
+): "taxChanged" | "basketChanged" =>
+  shown.basket_items[0]?.product.id === latest?.basket_items[0]?.product.id &&
+  shown.discounted_price === latest?.discounted_price
+    ? "taxChanged"
+    : "basketChanged"
+
+/** The dashboard, showing its alert for an order in `status`. */
+const dashboardOrderUrl = (
+  status: (typeof OrderAlertStatus)["FULFILLED" | "PENDING"],
+  orderId: number,
+) =>
+  `${DASHBOARD_HOME}?${new URLSearchParams({
+    [ORDER_STATUS_PARAM]: status,
+    [ORDER_ID_PARAM]: String(orderId),
+  })}`
 
 /** Stripe's back arrow returns here with `order_status=canceled`. */
 const parseCanceled = (searchParams: RegisteredSearchParams) =>
@@ -191,7 +205,10 @@ const useCartCheckout = ({
       case ErrorEnum.CourseNonUpgradable:
         return stop("upgradeDeadline")
       case ErrorEnum.PaymentPendingProcessing:
-        return stop("processing")
+        if (body.order_id === undefined) return stop("processing")
+        // The dashboard's alert follows the order until it settles.
+        router.push(dashboardOrderUrl(OrderAlertStatus.PENDING, body.order_id))
+        return
       default:
         return stop("failed")
     }
@@ -212,26 +229,26 @@ const useCartCheckout = ({
     }
 
     // What's paid for is what's shown: if the basket changed since it was
-    // loaded (e.g. in another tab), show the new one instead of paying.
+    // loaded (e.g. an address save's new tax, or another tab), show the new
+    // one instead of paying.
     const latest = await queryClient.fetchQuery(basketQueries.current())
-    if (!sameBasket(basket, latest)) return stop("basketChanged")
+    if (!sameBasket(basket, latest)) return stop(basketChange(basket, latest))
 
     if (!active.current) return
     let payload
     try {
       payload = await checkout.mutateAsync()
     } catch (error) {
+      if (!active.current) return
       return handleRefusal(error)
     }
     if (!active.current) return
     if (payload.no_checkout) {
-      const params = new URLSearchParams({
-        [ORDER_STATUS_PARAM]: OrderAlertStatus.FULFILLED,
-        [ORDER_ID_PARAM]: String(payload.order_id),
-      })
       // The dashboard's cached enrollments predate this one.
       queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })
-      router.push(`${DASHBOARD_HOME}?${params}`)
+      router.push(
+        dashboardOrderUrl(OrderAlertStatus.FULFILLED, payload.order_id),
+      )
     } else if (isStripePayload(payload.method)) {
       // Only to Stripe's page: never follow a URL to another scheme.
       if (!isHttpsUrl(payload.url)) return stop("failed")

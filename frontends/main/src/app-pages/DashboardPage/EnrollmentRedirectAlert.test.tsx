@@ -400,8 +400,8 @@ describe("EnrollmentRedirectAlert", () => {
           `Thank you!We're confirming your payment for "${receipt.lines[0].content_title}". This usually takes a few seconds.`,
         )
         expect(
-          screen.getByRole("link", { name: "View your receipt" }),
-        ).toHaveAttribute("href", receiptView(orderId))
+          screen.queryByRole("link", { name: "View your receipt" }),
+        ).not.toBeInTheDocument()
         await waitFor(() => {
           expect(location.current.search).toBe("")
         })

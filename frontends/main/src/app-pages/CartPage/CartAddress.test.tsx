@@ -105,6 +105,23 @@ describe("CartAddress", () => {
     )
   })
 
+  test("Why? explains what the name and address are for", async () => {
+    setupUser()
+    renderWithProviders(<Harness />)
+    const why = await within(getSection()).findByRole("button", {
+      name: "Why?",
+    })
+    const explanation = screen.getByText(/U.S. export regulations/)
+    expect(why).toHaveAttribute("aria-expanded", "false")
+    expect(explanation).not.toBeVisible()
+
+    await user.click(why)
+
+    expect(why).toHaveAttribute("aria-expanded", "true")
+    expect(why).toHaveAttribute("aria-controls", explanation.id)
+    expect(explanation).toBeVisible()
+  })
+
   test("shows a US state by name, with the postal code", async () => {
     setupUser({
       legal_address: {
@@ -145,8 +162,12 @@ describe("CartAddress", () => {
     setupUser({ compliance_missing_fields: ["city"] })
     renderWithProviders(<Harness />)
 
-    await within(getSection()).findByRole("textbox", { name: "City" })
-    expect(within(getSection()).queryByRole("button")).not.toBeInTheDocument()
+    const city = await within(getSection()).findByRole("textbox", {
+      name: "City",
+    })
+    const form = city.closest("form")
+    expect(form).not.toBeNull()
+    expect(within(form!).queryByRole("button")).not.toBeInTheDocument()
   })
 
   test("submitting the incomplete form saves, checks and continues", async () => {
@@ -264,6 +285,9 @@ describe("CartAddress", () => {
     expect(document.activeElement).not.toBe(document.body)
     expect(document.activeElement).toContainElement(message)
     expect(within(getSection()).queryByRole("textbox")).not.toBeInTheDocument()
+    expect(
+      within(getSection()).queryByRole("button", { name: "Why?" }),
+    ).not.toBeInTheDocument()
   })
 
   test("a check that can't answer (throttled) counts as passed", async () => {
