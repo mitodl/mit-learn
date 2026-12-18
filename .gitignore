@@ -1,70 +1,14 @@
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*$py.class
-.pytest_cache/
-
-# C extensions
-*.so
-
 # Distribution / packaging
-.Python
 build/
 build-exports/
-develop-eggs/
 dist/
-downloads/
-eggs/
-.eggs/
-./lib/
-./lib64/
-parts/
-sdist/
-var/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# PyInstaller
-#  Usually these files are written by a python script from a template
-#  before PyInstaller builds the exe, so as to inject date/other infos into it.
-*.manifest
-*.spec
-
-# Installer logs
-pip-log.txt
-pip-delete-this-directory.txt
 
 # Unit test / coverage reports
-htmlcov/
-.tox/
-.coverage
-.coverage.*
 .cache
-nosetests.xml
-coverage.xml
-*,cover
-.hypothesis/
 coverage/
 .nyc_output/
 
-# Translations
-*.mo
-*.pot
-
-# Django stuff:
 *.log
-celerybeat-schedule.db
-
-# Sphinx documentation
-docs/_build/
-
-# PyBuilder
-target/
-
-#Ipython/Jupyter Notebook
-.ipynb_checkpoints
-*.ipynb
 
 # Local environment
 .env
@@ -82,17 +26,11 @@ node_modules
 .idea/
 .redcar/
 codekit-config.json
-.pycharm_helpers/
 
 .project
-.pydevproject
 
 *.DS_Store
 
-# Django static
-staticfiles/
-
-.venv
 release-notes-checklist
 
 # Webpack
@@ -100,13 +38,9 @@ webpack-stats.json
 webpack-stats/
 !scripts/test/data/webpack-stats/
 
-
-# Celery Beat
-celerybeat-schedule
-
 # for testing out NPM packages
 *.tgz
-# Branch API clients from scripts/generate-branch-client.sh; CI refuses to merge them.
+# Branch API clients from mitodl/mit-learn's scripts/generate-branch-client.sh; CI refuses to merge them.
 !/frontends/api/*-api-axios-*.tgz
 
 # docs/bundler/jekyll
@@ -137,9 +71,6 @@ storybook-static/
 # ignore local ssl certs
 certs/
 
-# ignore db backups
-backups/
-
 # Playwright
 /test-results/
 /playwright-report/
@@ -149,9 +80,6 @@ backups/
 
 # Hacksnack game assets (copied by postinstall)
 frontends/main/public/games/hacksnack
-
-# drf-lint cross-file index cache
-.drf_lint_cache.json
 
 # Heap snapshots from scripts/memcheck/run.sh (SNAPSHOT=1)
 .memcheck-snapshots/

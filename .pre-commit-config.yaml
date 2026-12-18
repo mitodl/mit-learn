@@ -10,12 +10,10 @@ repos:
         exclude: ".hbs$"
       - id: check-yaml
       - id: check-added-large-files
-        # Branch API client tarballs (scripts/generate-branch-client.sh) are ~450 KB, near
+        # Branch API client tarballs (mitodl/mit-learn's scripts/generate-branch-client.sh) are ~450 KB, near
         # the 500 KB limit; CI's api-clients-released check keeps them from merging.
         exclude: "yarn.lock|.yarn/releases/.*|frontends/.yarn/releases/.*|^frontends/api/[^/]*-api-axios-[^/]*\\.tgz$"
       - id: check-merge-conflict
-      - id: check-toml
-      - id: debug-statements
   - repo: local
     hooks:
       - id: prettier
@@ -66,28 +64,8 @@ repos:
           - --exclude-files
           - .yarn/
           - --exclude-files
-          - cassettes/
-          - --exclude-files
-          - test_json/
-          - --exclude-files
-          - ".*_test.py"
-          - --exclude-files
-          - "test_.*.py"
-          - --exclude-files
-          - poetry.lock
-          - --exclude-files
           - yarn.lock
-          - --exclude-files
-          - "config/keycloak/tls/*"
-          - --exclude-files
-          - "config/keycloak/realms/ol-local-realm.json"
         additional_dependencies: ["gibberish-detector"]
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "v0.16.8"
-    hooks:
-      - id: ruff-format
-      - id: ruff
-        args: [--extend-ignore=D1, --fix]
   - repo: local
     hooks:
       - id: eslint
@@ -120,14 +98,3 @@ repos:
     hooks:
       - id: zizmor
         args: [--no-progress, --min-severity=medium, --min-confidence=medium]
-  - repo: local
-    hooks:
-      - id: drf-serializer-orm-check
-        name: DRF Serializer ORM Check
-        description: "Detects Django ORM queries inside DRF serializer methods (N+1 risk)"
-        entry: drf-lint
-        args: [--baseline, drf_lint_baseline.json]
-        language: python
-        files: 'serializers\.py$'
-        additional_dependencies:
-          - mitol-drf-lint

@@ -1,42 +1,29 @@
-include:
-  - path: docker-compose.services.yml
-    env_file:
-      - env/shared.env
-      - env/shared.local.env
-      - env/backend.env
-      - env/backend.local.env
-
-# Define the extra_hosts as a reusable anchor
-x-extra-hosts: &default-extra-hosts
-  extra_hosts:
-    - "mitxonline.odl.local:host-gateway"
-    - "kc.odl.local:host-gateway"
-    - "api.learn.odl.local:host-gateway"
-    # A decision model server on the host, e.g. Ollama (see backend.local.example.env).
-    # Docker Desktop maps this name itself; Linux Docker Engine needs it here.
-    - "host.docker.internal:host-gateway"
-
+# The frontend's local dev server. The backend runs from a mitodl/mit-learn
+# checkout (or the ol-infrastructure Tilt stack); the browser and the Next.js
+# server reach it through the hosts below.
 services:
-  web:
-    extends:
-      file: docker-compose.apps.yml
-      service: web
-    <<: *default-extra-hosts
-    env_file:
-      - path: env/shared.env
-      - path: env/shared.local.env
-        required: false
-      - path: env/backend.env
-      - path: env/backend.local.env
-        required: false
-      # DEPRECATED: legacy .env file at the repo root
-      - path: .env
-        required: false
-
   watch:
-    extends:
-      file: docker-compose.apps.yml
-      service: watch
+    build:
+      context: .
+      dockerfile: Dockerfile.watch
+    working_dir: /src
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        yarn install --immutable
+        if [ "$${NODE_ENV}" = "production" ]; then
+          yarn build
+          echo "WARNING: Production preview will NOT re-render on file changes."
+          yarn preview
+        else
+          yarn watch
+        fi
+    ports:
+      - "8062:8062"
+      - "6006:6006"
+      - "9229:9229"
+    volumes:
+      - .:/src
     extra_hosts:
       # Both the browser and NextJS server (containerized) make requests to
       # api.open.odl.local, forward those to host
@@ -51,22 +38,6 @@ services:
         required: false
       - path: env/frontend.env
       - path: env/frontend.local.env
-        required: false
-      # DEPRECATED: legacy .env file at the repo root
-      - path: .env
-        required: false
-
-  celery:
-    extends:
-      file: docker-compose.apps.yml
-      service: celery
-    <<: *default-extra-hosts
-    env_file:
-      - path: env/shared.env
-      - path: env/shared.local.env
-        required: false
-      - path: env/backend.env
-      - path: env/backend.local.env
         required: false
       # DEPRECATED: legacy .env file at the repo root
       - path: .env

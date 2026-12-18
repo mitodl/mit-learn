@@ -1,17 +1,12 @@
-# Reference prek + autofix.ci workflow for repositories that pin prek in uv.lock.
+# Reference prek + autofix.ci workflow for Node repositories that pin prek in package.json.
 #
 # Copy to .github/workflows/autofix.yml and change only the lines marked ADAPT.
 # Contract: https://github.com/mitodl/ol-github-workflows/blob/main/docs/prek-autofix-contract.md
 # Playbook: https://github.com/mitodl/ol-github-workflows/blob/main/docs/prek-autofix-playbook.md
-# Source:   https://github.com/mitodl/ol-github-workflows/blob/main/workflow-templates/autofix-uv.yml
+# Source:   https://github.com/mitodl/ol-github-workflows/blob/main/workflow-templates/autofix-node.yml
 #
-# The repository declares prek in its own dependency group, included by `dev`:
-#
-#   [dependency-groups]
-#   prek = ["prek==X.Y.Z"]
-#   dev = [{include-group = "prek"}, ...]
-#
-# so `uv sync` installs it locally and CI installs only it, hash-checked against uv.lock.
+# The repository pins "@j178/prek" to an exact version in devDependencies. The install step
+# below also provides node_modules for local `language: node` hooks such as eslint and prettier.
 name: autofix.ci # autofix.ci refuses to run under any other name
 on:
   pull_request:
@@ -31,17 +26,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # ADAPT: private repositories delete this block (contract §3.1)
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          version: "0.12.20"
-      - name: Install prek from uv.lock
-        run: |
-          uv sync --frozen --only-group prek
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/prek
-          key: prek-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "24.21.0" # ADAPT: use node-version-file if the repository pins Node
@@ -66,6 +50,12 @@ jobs:
         run: |
           yarn install --immutable # ADAPT: `npm ci` in npm repositories
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: prek-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      # ADAPT: toolchains for local hooks go here, installed from lockfiles or exact pins.
+      # See the playbook's "Toolchains" section (Node, packer, the project environment).
       - name: Tree is clean before hooks run
         id: clean-tree
         run: |

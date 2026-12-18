@@ -5,169 +5,6 @@ permissions:
   contents: read
 
 jobs:
-  # Project-wide checks that don't depend on the test run. They run in their
-  # own job so they don't add to python-tests' wall-clock time.
-  python-checks:
-    runs-on: ubuntu-24.04
-
-    env: &django-env-vars
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres # pragma: allowlist secret
-      MITOL_SECURE_SSL_REDIRECT: "False"
-      MITOL_DB_DISABLE_SSL: "True"
-      MITOL_FEATURES_DEFAULT: "True"
-      OPENSEARCH_URL: localhost:9200
-      CELERY_TASK_ALWAYS_EAGER: "True"
-      REDIS_URL: redis://localhost:6379/4
-      CELERY_BROKER_URL: redis://localhost:6379/4
-      CELERY_RESULT_BACKEND: redis://localhost:6379/4
-      TIKA_CLIENT_ONLY: "True"
-      MITOL_APP_BASE_URL: http://localhost:8062/
-      MAILGUN_KEY: fake_mailgun_key
-      MAILGUN_SENDER_DOMAIN: other.fake.site
-      OPENSEARCH_INDEX: testindex
-      INDEXING_API_USERNAME: mitodl
-      STARROCKS_HOST: localhost
-      STARROCKS_PORT: "9030"
-      STARROCKS_USER: root
-      MITOL_COOKIE_DOMAIN: localhost
-      MITOL_COOKIE_NAME: cookie_monster
-      UNSUBSCRIBE_SECRET_KEY: fake_unsubscribe_secret
-      WEBHOOK_SECRET: fake_webhook_secret
-
-    services:
-      db:
-        image: postgres:15
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: update apt
-        run: sudo apt-get update -y
-
-      - name: Apt install
-        run: sudo apt-get install -y pkg-config libffi-dev libpq-dev libxmlsec1-dev
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          enable-cache: true
-
-      - name: Install Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --locked
-
-      - name: Create test local state
-        run: ./scripts/test/stub-data.sh
-
-      - name: Django system checks
-        run: uv run ./manage.py check --fail-level WARNING
-
-      - name: No missing migrations
-        run: ./scripts/test/detect_missing_migrations.sh
-
-      - name: No auto-named migrations
-        run: ./scripts/test/no_auto_migrations.sh
-
-      - name: OpenAPI spec is up to date
-        run: uv run ./scripts/test/openapi_spec_check.sh
-
-  python-tests:
-    runs-on: ubuntu-24.04
-
-    env:
-      # pytest's addopts in pyproject.toml turn coverage on for local runs. Nothing in CI
-      # reads the report, and the instrumentation slows the suite down.
-      PYTEST_ADDOPTS: "--no-cov"
-
-    services:
-      # Label used to access the service container
-      db:
-        # Docker Hub image
-        image: postgres:15
-        # Set health checks to wait until postgres has started
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-
-      redis:
-        image: redis:8.10.0@sha256:344e3945a0b431c8ff1eecd58c5573538126bd756f02fc7e218ddf1fc2546366
-        ports:
-          - 6379:6379
-
-      starrocks:
-        # All-in-one FE+BE image, for CI/local dev only — see
-        # learning_resources.lib.warehouse for what this backs.
-        image: starrocks/allin1-ubuntu:4.1.4
-        options: >-
-          --health-cmd "bash -c 'echo > /dev/tcp/127.0.0.1/9030'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 30
-          --health-start-period 30s
-        ports:
-          - 9030:9030
-          - 8030:8030
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: update apt
-        run: sudo apt-get update -y
-
-      - name: Apt install
-        run: sudo apt-get install -y pkg-config libffi-dev libpq-dev libxmlsec1-dev poppler-utils default-jre-headless
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
-        with:
-          enable-cache: true
-
-      - name: Install Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --locked
-
-      - name: Create test local state
-        run: ./scripts/test/stub-data.sh
-
-      - name: Collect static files
-        run: uv run ./manage.py collectstatic --noinput --clear
-        env: *django-env-vars
-
-      - name: Tests
-        run: |
-          export MEDIA_ROOT="$(mktemp -d)"
-          uv run pytest -n logical
-        env:
-          # Turns on warehouse_integration_test.py against the starrocks service.
-          STARROCKS_HOST: localhost
-
   javascript-tests:
     runs-on: ubuntu-24.04
     steps:
@@ -252,7 +89,7 @@ jobs:
 
   api-clients-released:
     # A branch may pin an unreleased API client (a `next` prerelease, or a tarball
-    # from scripts/generate-branch-client.sh) for review, but it must not merge
+    # from mitodl/mit-learn's scripts/generate-branch-client.sh) for review, but it must not merge
     # until the backend change is released. This job is red until then.
     runs-on: ubuntu-24.04
     steps:
@@ -279,18 +116,8 @@ jobs:
   #
   # Requiring `ci-gate` instead keeps the list of what must pass in the same file as
   # the jobs it names, so adding or renaming a job is one edit in one repo.
-  #
-  # `openapi-diff` is absent from `needs` because `needs` can only reference jobs in
-  # this same workflow file, and `openapi-diff` runs in its own workflow (triggered on
-  # `pull_request` rather than `push`). It now has an `--err-ignore` allowlist
-  # (openapi/oasdiff-err-ignore.txt) for intentional breaking changes, so it
-  # should be required directly, alongside `ci-gate`, in the ol-infrastructure ruleset
-  # -- its job name is stable and isn't subject to the renaming/matrix drift `ci-gate`
-  # exists to solve.
   ci-gate:
     needs:
-      - python-checks
-      - python-tests
       - javascript-tests
       - build-nextjs-container
       - build-storybook
