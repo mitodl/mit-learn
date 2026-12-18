@@ -16,12 +16,15 @@ The Next.js frontend of [MIT Learn](https://learn.mit.edu), the central interfac
 
 The frontend needs a running MIT Learn backend. Run one from a [mitodl/mit-learn](https://github.com/mitodl/mit-learn) checkout (see its README) or from the ol-infrastructure local-dev Tilt stack.
 
-For `/etc/hosts`, add entries for these domains if you rely on the sample environment variables:
+For `/etc/hosts`, add entries for these domains if you rely on the sample environment variables. The `watch` container maps the same names to the host (`extra_hosts` in `docker-compose.yml`):
 
 ```
-api.open.odl.local
 open.odl.local
-kc.ol.local
+api.open.odl.local
+learn.odl.local
+api.learn.odl.local
+kc.odl.local
+mitxonline.odl.local
 ```
 
 ### Configuration
@@ -33,7 +36,11 @@ Configuration goes in these gitignored files:
 
 ### Running the frontend
 
-The frontend package root is [./frontends](./frontends). `docker compose up` starts the `watch` container, which serves the app and rebuilds it when source files change. To run on the host instead, `yarn install --immutable` and then `yarn watch`. More detail is in the [Frontend README](./frontends/README.md#frontend-development).
+The frontend package root is [./frontends](./frontends). `docker compose up` starts the `watch` container, which serves the app and rebuilds it when source files change. To run on the host instead, `yarn install --immutable` and then `yarn watch`. The [Frontend README](./frontends/README.md) covers the yarn workspaces; its "Running the frontend on host" section still describes the backend's compose profiles from before the split.
+
+### End-to-end tests
+
+The Playwright config and `e2e/` still default to `http://nginx:8063`, the backend compose's nginx service, which this repo doesn't run. Until that default changes, set the base URL: `PLAYWRIGHT_BASE_URL=http://open.odl.local:8062 yarn playwright`.
 
 ## The API client
 

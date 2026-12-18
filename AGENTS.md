@@ -58,6 +58,8 @@ yarn watch
 
 ### E2E Tests (Playwright)
 
+The default base URL (`http://nginx:8063`) is the backend compose's nginx, which this repo doesn't run; set `PLAYWRIGHT_BASE_URL` (e.g. `http://open.odl.local:8062`) until it changes.
+
 ```bash
 # Run Playwright tests
 yarn playwright
