@@ -34,8 +34,8 @@
     "video.js": "^8.23.7"
   },
   "devDependencies": {
-    "@j178/prek": "0.5.10",
-    "@playwright/test": "^1.58.1",
+    "@j178/prek": "0.6.1",
+    "@playwright/test": "^1.66.0",
     "frontends": "workspace:^",
     "type-fest": "^5.4.3"
   }
