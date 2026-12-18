@@ -8,10 +8,13 @@ from testimonials.models import Attestation
 class AttestationSerializer(serializers.ModelSerializer):
     """Serializer for attestations."""
 
+    required_prefetches: list[str] = ["course"]
+
     avatar = serializers.SerializerMethodField()
     avatar_small = serializers.SerializerMethodField()
     avatar_medium = serializers.SerializerMethodField()
     cover = serializers.SerializerMethodField()
+    course = serializers.SerializerMethodField()
 
     def get_avatar(self, attestation) -> str | None:
         """Get the avatar image URL"""
@@ -28,6 +31,11 @@ class AttestationSerializer(serializers.ModelSerializer):
     def get_cover(self, attestation) -> str | None:
         """Get the cover image URL"""
         return attestation.cover.url if attestation.cover else None
+
+    def get_course(self, attestation) -> int | None:
+        """Get the course's id, or null once the course is unpublished"""
+        course = attestation.course
+        return course.id if course and course.published else None
 
     class Meta:
         """Meta options for the serializer"""
