@@ -15,6 +15,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 blank=True,
                 default="",
+                db_default="",
                 help_text="Where the attestant is from, shown after their name",
                 max_length=255,
             ),
@@ -25,6 +26,7 @@ class Migration(migrations.Migration):
             field=models.TextField(
                 blank=True,
                 default="",
+                db_default="",
                 help_text="A short summary of the attestant's story",
             ),
         ),
@@ -34,6 +36,7 @@ class Migration(migrations.Migration):
             field=models.URLField(
                 blank=True,
                 default="",
+                db_default="",
                 help_text="The attestant's full story. Leave blank to hide the link.",
                 max_length=2048,
             ),

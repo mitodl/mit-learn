@@ -78,17 +78,20 @@ class Attestation(TimestampedModel):
         max_length=255,
         blank=True,
         default="",
+        db_default="",
         help_text="Where the attestant is from, shown after their name",
     )
     summary = models.TextField(
         blank=True,
         default="",
+        db_default="",
         help_text="A short summary of the attestant's story",
     )
     story_url = models.URLField(
         max_length=2048,
         blank=True,
         default="",
+        db_default="",
         help_text="The attestant's full story. Leave blank to hide the link.",
     )
     course = models.ForeignKey(
