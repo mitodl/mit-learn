@@ -12,6 +12,7 @@ import type { JSONContent } from "@tiptap/react"
 import { WebsiteContentEditPage } from "./WebsiteContentEditPage"
 import { websiteContentEditView } from "@/common/urls"
 import { renderWithProviders } from "@/test-utils"
+import { selectInEditor } from "@/test-utils/editor"
 
 /**
  * Mounting the editor and driving a multi-step interaction through it is slow:
@@ -243,11 +244,8 @@ describe("WebsiteContentEditPage settings drawer", () => {
   test("saving the drawer keeps unsaved body edits", async () => {
     const { article, topic } = await setup(601)
 
-    await userEvent.click(await screen.findByText(SERVER_TEXT))
-    await userEvent.type(
-      await screen.findByText(SERVER_TEXT),
-      " plus a pending edit",
-    )
+    await selectInEditor(await screen.findByText(SERVER_TEXT))
+    await userEvent.keyboard(" plus a pending edit")
     const editor = screen.getByTestId("editor")
     await within(editor).findByText(/plus a pending edit/)
 
@@ -259,9 +257,8 @@ describe("WebsiteContentEditPage settings drawer", () => {
   test("saving the drawer keeps an unsaved title edit", async () => {
     const { article, topic } = await setup(602)
 
-    const heading = await screen.findByRole("heading", { level: 1 })
-    await userEvent.click(heading)
-    await userEvent.type(heading, " Retitled")
+    await selectInEditor(await screen.findByRole("heading", { level: 1 }))
+    await userEvent.keyboard(" Retitled")
     await screen.findByRole("heading", { level: 1, name: /Retitled/ })
 
     await saveTopicInDrawer(article, topic)

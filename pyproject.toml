@@ -109,6 +109,10 @@ dependencies = [
     "tika>=3.0.0,<4",
     "tiktoken>=0.13,<0.14",
     "toolz>=1.0.0,<2",
+    # zoneinfo falls back to this when the image's system zone data lacks a
+    # name (the hardened base image has no US/* aliases). Declared directly so
+    # the image matches CI, where faker pulls it in.
+    "tzdata>=2026.1",
     "ulid-py>=1.0.0,<2",
     "urllib3>=2.0.0,<3",
     "wrapt>=1.14.1,<2",
@@ -137,7 +141,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-prek = ["prek==0.5.10"]
+prek = ["prek==0.6.1"]
 dev = [
     { include-group = "prek" },
     "bpython>=0.26,<0.27",

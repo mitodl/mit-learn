@@ -7,10 +7,9 @@ const Band = styled(Section)(({ theme }) => ({
   borderBottom: `1px solid ${theme.custom.colors.lightGray2}`,
 }))
 
-const Header = styled.div(({ theme }) => ({
+const Header = styled.div({
   paddingBottom: "24px",
-  borderBottom: `2px solid ${theme.custom.colors.darkGray2}`,
-}))
+})
 
 const Body = styled.div({
   display: "flex",
@@ -58,9 +57,10 @@ const Portrait = styled(Image)(({ theme }) => ({
 }))
 
 const SignOff = styled.div(({ theme }) => ({
+  alignSelf: "center",
   display: "flex",
   flexDirection: "column",
-  gap: "1px",
+  gap: "4px",
   color: theme.custom.colors.darkGray2,
 }))
 
@@ -69,20 +69,15 @@ const Gratitude = styled.span({
   fontFamily: "Georgia, serif",
   fontStyle: "italic",
   fontSize: "16px",
-  lineHeight: "23px",
+  lineHeight: "23.2px",
 })
 
 const Name = styled.span(({ theme }) => ({
-  ...theme.typography.subtitle1,
-  fontWeight: theme.typography.fontWeightBold,
-  fontSize: theme.typography.pxToRem(17),
-  lineHeight: theme.typography.pxToRem(25),
-  paddingTop: "3px",
+  ...theme.typography.h5,
 }))
 
 const Role = styled.span(({ theme }) => ({
   ...theme.typography.body3,
-  lineHeight: theme.typography.pxToRem(17),
   color: theme.custom.colors.silverGrayDark,
 }))
 

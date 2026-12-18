@@ -6,14 +6,19 @@ import {
   CourseResourceDeliveryInnerCodeEnum,
   ResourceTypeEnum,
 } from "api"
+import type { LearningResource } from "api"
 import { RiFileCopy2Line } from "@remixicon/react"
 import { LocalDate } from "ol-utilities"
+import { renderWithTheme, screen } from "@/test-utils"
 import { learningResourceCardContent } from "./learningResourceCardContent"
 
 const {
   course,
+  program,
   resource,
   video,
+  podcastEpisode,
+  podcast,
   learningPath,
   run: makeRun,
   contentFile,
@@ -76,25 +81,81 @@ describe("learningResourceCardContent", () => {
   })
 
   describe("metadata", () => {
-    test("Lists item count, start date, and format, in that order", () => {
+    const online = [
+      { code: CourseResourceDeliveryInnerCodeEnum.Online, name: "Online" },
+    ]
+
+    test("A course lists its start date and format, in that order", () => {
       const run = makeRun({ start_date: faker.date.future().toISOString() })
-      const format = faker.lorem.words()
-      const resource = learningPath({
+      const resource = course({
         runs: [run],
         best_run_id: run.id,
-        delivery: [
-          { code: CourseResourceDeliveryInnerCodeEnum.Online, name: format },
-        ],
+        delivery: online,
       })
 
       expect(learningResourceCardContent(resource).metadata).toEqual([
-        { label: "Items", value: resource.learning_path.item_count },
         {
           label: "Starts",
           value: <LocalDate date={run.start_date} format="MMM D, YYYY" />,
         },
-        { label: "Format", value: format },
+        { label: "Format", value: "Online" },
       ])
+    })
+
+    test("A learning path lists its item count", () => {
+      const resource = learningPath({ delivery: online })
+
+      expect(learningResourceCardContent(resource).metadata).toEqual([
+        { label: "Items", value: resource.learning_path.item_count },
+      ])
+    })
+
+    test("A type this client doesn't know has no metadata", () => {
+      const resource = {
+        ...course({ delivery: online }),
+        resource_type: "new_type",
+      } as unknown as LearningResource
+
+      expect(learningResourceCardContent(resource).metadata).toEqual([])
+    })
+
+    test.each([
+      { type: "program", makeResource: program, shown: true },
+      { type: "video", makeResource: video, shown: false },
+      { type: "podcast episode", makeResource: podcastEpisode, shown: false },
+      { type: "podcast", makeResource: podcast, shown: false },
+    ])("A $type shows its format: $shown", ({ makeResource, shown }) => {
+      const resource = makeResource({ delivery: online })
+
+      expect(
+        learningResourceCardContent(resource).metadata.some(
+          (item) => item.label === "Format",
+        ),
+      ).toBe(shown)
+    })
+
+    test.each([
+      video({ video: { duration: "PT12M20S" } }),
+      podcastEpisode({ podcast_episode: { duration: "PT12M" } }),
+    ])("A $resource_type lists its duration", (resource) => {
+      const duration = learningResourceCardContent(resource).metadata.find(
+        (item) => item.label === "Duration",
+      )
+      const { container } = renderWithTheme(<>{duration?.value}</>)
+
+      // the short form for sight, the words for screen readers
+      expect(screen.getByText("12 min")).toHaveAttribute("aria-hidden", "true")
+      expect(container).toHaveTextContent("12 minutes")
+    })
+
+    test("No duration without duration data", () => {
+      const resource = video({ video: { duration: "" } })
+
+      expect(
+        learningResourceCardContent(resource).metadata.map(
+          (item) => item.label,
+        ),
+      ).not.toContain("Duration")
     })
 
     test("Anytime availability starts 'Anytime'", () => {

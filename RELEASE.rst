@@ -1,6 +1,25 @@
 Release Notes
 =============
 
+Version 0.89.8
+--------------
+
+- Fill the home page's Explore, Learn and Earn cards from featured lists (#4456)
+- Add SummaryCard, one card for the home, Explore, Learn and Earn redesign (#4482)
+- Bump @mui/material and friends to the v7 line (#4476)
+- Update dependency Django to v5.2.20 [SECURITY] (#4480)
+- Update dependency filelock to v4.3.0 [SECURITY] (#4443)
+- add unit summary as claim (#4460)
+- Honor default=False in is_enabled (#4484)
+- Redesigned home page and header behind home-page-redesign (#4436)
+- Upgrade Storybook to 11 on Vite and fix erroring stories (#4477)
+- mitxonline languages (#4469)
+- Remove the unused recommendation-bot and video-playlist-page flags (#4464)
+- Remove the old resource cards and the card's root onClick (#4466)
+- Remove the department-page-redesign flag (#4450)
+- Read content-file search from a configurable Qdrant collection (#4430)
+- Don't send subscription digest emails to inactive users (#4472)
+
 Version 0.89.7
 --------------
 

@@ -37,8 +37,7 @@ const productQueries = {
       // appears the moment they buy a child course, and their aid tier can be
       // approved between two page views. Nothing invalidates productsKeys, so
       // without this a stale quote is served until the window elapses.
-      // baskets/queries.ts and useComplianceGate do the same for the same
-      // reason.
+      // useComplianceGate does the same for the same reason.
       staleTime: 0,
     }),
 }

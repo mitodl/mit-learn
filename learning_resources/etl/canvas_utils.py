@@ -446,7 +446,7 @@ def is_date_locked(lock_at: str, unlock_at: str) -> bool:
         try:
             unlock_dt = (
                 dateutil.parser.parse(unlock_at)
-                .replace(tzinfo=ZoneInfo("US/Eastern"))
+                .replace(tzinfo=ZoneInfo("America/New_York"))
                 .astimezone(UTC)
             )
 
@@ -459,7 +459,7 @@ def is_date_locked(lock_at: str, unlock_at: str) -> bool:
         try:
             lock_dt = (
                 dateutil.parser.parse(lock_at)
-                .replace(tzinfo=ZoneInfo("US/Eastern"))
+                .replace(tzinfo=ZoneInfo("America/New_York"))
                 .astimezone(UTC)
             )
             if now > lock_dt:

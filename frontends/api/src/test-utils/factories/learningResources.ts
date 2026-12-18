@@ -711,7 +711,7 @@ const video: LearningResourceFactory<VideoResource> = (overrides = {}) => {
     },
     {
       video: {
-        duration: faker.number.int({ min: 1, max: 70 }).toString(),
+        duration: `PT${faker.number.int({ min: 1, max: 70 })}M${faker.number.int({ max: 59 })}S`,
       },
     },
     overrides,

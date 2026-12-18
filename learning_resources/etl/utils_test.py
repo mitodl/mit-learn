@@ -390,6 +390,53 @@ def test_extract_valid_department_from_id(readable_id, is_ocw, dept_ids):
     )
 
 
+@pytest.mark.parametrize(
+    ("license_urls", "expected"),
+    [
+        (
+            [
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+                "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+            ],
+            "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        ),
+        (
+            [
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+            ],
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+        ),
+        (
+            [
+                "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+                "https://en.wikipedia.org/wiki/All_rights_reserved",
+            ],
+            "https://en.wikipedia.org/wiki/All_rights_reserved",
+        ),
+        (
+            [
+                "https://creativecommons.org/publicdomain/zero/1.0/",
+                "https://creativecommons.org/licenses/by-nc/4.0/",
+            ],
+            "https://creativecommons.org/licenses/by-nc/4.0/",
+        ),
+        (
+            ["https://creativecommons.org/publicdomain/zero/1.0/", ""],
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+        ),
+        (["", ""], ""),
+        ([], ""),
+    ],
+)
+def test_most_restrictive_license(license_urls, expected):
+    """
+    All Rights Reserved beats every Creative Commons license, which keeps every
+    condition of the given licenses, and public domain loses to all of them
+    """
+    assert utils.most_restrictive_license(license_urls) == expected
+
+
 def test_most_common_topics():
     """Test that most_common_topics returns the correct topics"""
     max_topics = 4

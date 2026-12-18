@@ -2,9 +2,9 @@ import type { User } from "@mitodl/mitxonline-api-axios/v0"
 import { factories as mitxFactories } from "api/mitxonline-test-utils"
 import {
   MINIMUM_AGE,
-  initialJitValues,
+  initialComplianceValues,
   isFieldRequired,
-  jitPatchPayload,
+  compliancePatchPayload,
   needsComplianceInfo,
   postalCodeLabel,
   requiresSubdivision,
@@ -12,9 +12,11 @@ import {
   yearOfBirthOptions,
   rejectedComplianceFields,
 } from "./complianceFields"
-import type { JitFormValues } from "./complianceFields"
+import type { ComplianceFormValues } from "./complianceFields"
 
-const values = (overrides: Partial<JitFormValues> = {}): JitFormValues => ({
+const values = (
+  overrides: Partial<ComplianceFormValues> = {},
+): ComplianceFormValues => ({
   first_name: "Ada",
   last_name: "Lovelace",
   country: "US",
@@ -71,8 +73,8 @@ describe("needsComplianceInfo", () => {
 
   test("postal_code/state reported missing outside US/CA -> not blocked", () => {
     // mitodl/mitxonline#3850 flags these as missing whenever they're empty,
-    // for every country, but the dialog only ever collects them for US/CA —
-    // so outside those countries, they can never be resolved. Counting them
+    // for every country, but the compliance form only ever collects them for
+    // US/CA — so outside those countries, they can never be resolved. Counting them
     // here would gate an entire population forever with no field to fix it.
     const user = mitxFactories.user.user({
       compliance_missing_fields: ["postal_code", "state"],
@@ -165,7 +167,7 @@ describe("isFieldRequired", () => {
   })
 })
 
-describe("initialJitValues", () => {
+describe("initialComplianceValues", () => {
   test("prefills from the stored profile, including partial data", () => {
     const user = mitxFactories.user.user({
       legal_address: {
@@ -177,7 +179,7 @@ describe("initialJitValues", () => {
       },
       user_profile: { year_of_birth: 1988 },
     })
-    expect(initialJitValues(user)).toEqual({
+    expect(initialComplianceValues(user)).toEqual({
       first_name: "Ada",
       last_name: "",
       country: "US",
@@ -195,17 +197,17 @@ describe("initialJitValues", () => {
       legal_address: null,
       user_profile: null,
     })
-    expect(Object.values(initialJitValues(user))).toEqual(
+    expect(Object.values(initialComplianceValues(user))).toEqual(
       expect.arrayContaining([""]),
     )
-    expect(initialJitValues(user).year_of_birth).toBe("")
-    expect(initialJitValues(user).country).toBe("")
+    expect(initialComplianceValues(user).year_of_birth).toBe("")
+    expect(initialComplianceValues(user).country).toBe("")
   })
 })
 
-describe("jitPatchPayload", () => {
+describe("compliancePatchPayload", () => {
   test("splits fields between legal_address and user_profile", () => {
-    expect(jitPatchPayload(values(), 1975)).toEqual({
+    expect(compliancePatchPayload(values(), 1975)).toEqual({
       legal_address: {
         first_name: "Ada",
         last_name: "Lovelace",
@@ -221,7 +223,7 @@ describe("jitPatchPayload", () => {
   })
 
   test("trims whitespace the backend would treat as absent", () => {
-    const payload = jitPatchPayload(
+    const payload = compliancePatchPayload(
       values({
         first_name: "  Ada  ",
         city: " Cambridge ",
@@ -239,7 +241,7 @@ describe("jitPatchPayload", () => {
   test("drops a subdivision that does not apply to the chosen country", () => {
     // Someone who had US-MA stored and switches to the UK must not submit a US
     // state under a country that has none.
-    const payload = jitPatchPayload(
+    const payload = compliancePatchPayload(
       values({ country: "GB", state: "US-MA" }),
       1975,
     )
@@ -249,7 +251,7 @@ describe("jitPatchPayload", () => {
   test("drops a postal code entered before switching to a country without subdivisions", () => {
     // Mirrors the state case above: the field is hidden once the country
     // changes, so a stale value from when it was visible must not be sent.
-    const payload = jitPatchPayload(
+    const payload = compliancePatchPayload(
       values({ country: "GB", postal_code: "02139" }),
       1975,
     )
@@ -258,7 +260,8 @@ describe("jitPatchPayload", () => {
 
   test("year of birth is sent as an integer", () => {
     expect(
-      jitPatchPayload(values({ year_of_birth: "1975" }), 1990).user_profile,
+      compliancePatchPayload(values({ year_of_birth: "1975" }), 1990)
+        .user_profile,
     ).toEqual({ year_of_birth: 1975 })
   })
 
@@ -267,17 +270,26 @@ describe("jitPatchPayload", () => {
     // keys are present in the user_profile payload, not the stored profile —
     // sending year_of_birth on every submit would silently reset that flag
     // for a user who already had it set, even though nothing changed.
-    const payload = jitPatchPayload(values({ year_of_birth: "1990" }), 1990)
+    const payload = compliancePatchPayload(
+      values({ year_of_birth: "1990" }),
+      1990,
+    )
     expect(payload).not.toHaveProperty("user_profile")
   })
 
   test("includes user_profile when year of birth is newly set", () => {
-    const payload = jitPatchPayload(values({ year_of_birth: "1990" }), null)
+    const payload = compliancePatchPayload(
+      values({ year_of_birth: "1990" }),
+      null,
+    )
     expect(payload.user_profile).toEqual({ year_of_birth: 1990 })
   })
 
   test("includes user_profile when year of birth changed", () => {
-    const payload = jitPatchPayload(values({ year_of_birth: "1990" }), 1975)
+    const payload = compliancePatchPayload(
+      values({ year_of_birth: "1990" }),
+      1975,
+    )
     expect(payload.user_profile).toEqual({ year_of_birth: 1990 })
   })
 })
@@ -331,7 +343,7 @@ describe("rejectedComplianceFields", () => {
     },
   })
 
-  test("returns the rejected fields the dialog collects", () => {
+  test("returns the rejected fields the compliance form collects", () => {
     const error = apiError(400, {
       detail: "Unable to complete enrollment. Error code: CS_701.",
       reason_code: "CS_701",
@@ -345,7 +357,7 @@ describe("rejectedComplianceFields", () => {
 
   test.each([
     {
-      desc: "a rejection naming only fields the dialog can't fix",
+      desc: "a rejection naming only fields the compliance form can't fix",
       error: apiError(400, {
         detail: "Unable to complete enrollment. Error code: CS_701.",
         reason_code: "CS_701",

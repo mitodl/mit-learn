@@ -266,6 +266,8 @@ const Root = styled("article", {
       "--card-bg": dark ? colors.darkGray2 : colors.white,
       "--card-ink": dark ? colors.white : colors.darkGray2,
       "--card-muted": dark ? colors.silverGrayLight : colors.silverGrayDark,
+      /** What the muted label darkens to when the card is hovered. */
+      "--card-strong": dark ? colors.white : colors.black,
       "--card-rule": dark ? colors.darkGray1 : colors.lightGray2,
       "--card-hover": dark ? colors.white : colors.red,
       /** The card's side padding. */
@@ -467,6 +469,8 @@ const Eyebrow = styled("span", {
 })<{ size: Size }>(({ theme, size }) => ({
   ...(size === "sm" ? theme.typography.subtitle3 : theme.typography.body3),
   color: "var(--card-muted)",
+  // As in Figma's hover states: the label darkens, its weight unchanged.
+  [CARD_HOVER]: { color: "var(--card-strong)" },
 }))
 
 const TITLE_TYPE = {
@@ -672,7 +676,7 @@ const Actions = styled.div({
 
 const ActionButton = styled("button", {
   shouldForwardProp: (prop) => prop !== "filled",
-})<{ filled?: boolean }>(({ theme, filled }) => ({
+})<{ filled?: boolean }>(({ filled }) => ({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -686,8 +690,10 @@ const ActionButton = styled("button", {
   color: filled ? "var(--card-hover)" : "var(--card-ink)",
   svg: { width: "18px", height: "18px" },
   "&:hover": { color: "var(--card-hover)" },
+  // Red on light cards and white on dark ones: red on a dark card is too
+  // faint for a focus ring (2.1:1, where WCAG asks 3:1).
   "&:focus-visible": {
-    outline: `2px solid ${theme.custom.colors.red}`,
+    outline: "2px solid var(--card-hover)",
     outlineOffset: "1px",
   },
 }))

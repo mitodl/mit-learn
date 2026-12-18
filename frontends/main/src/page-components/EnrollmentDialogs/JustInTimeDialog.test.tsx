@@ -17,6 +17,7 @@ import type { PartialDeep } from "type-fest"
 import NiceModal from "@ebay/nice-modal-react"
 import { getDescriptionFor } from "ol-test-utilities"
 import * as Sentry from "@sentry/nextjs"
+import type { ComplianceCheckResult } from "@/page-components/ComplianceForm/complianceCheck"
 import { JustInTimeDialog } from "./JustInTimeDialog"
 
 jest.mock("@sentry/nextjs", () => ({
@@ -115,6 +116,55 @@ describe("JustInTimeDialog", () => {
     await waitFor(() => expect(lastName).toHaveFocus())
   })
 
+  test("highlights a new show's rejected fields, even if they match the last show's", async () => {
+    setup({
+      compliance_missing_fields: [],
+      legal_address: {
+        first_name: "Ada",
+        last_name: ".",
+        country: "GB",
+        street_address_1: "1 Main St",
+        city: "London",
+        postal_code: "_",
+      },
+      user_profile: { year_of_birth: 1990 },
+    })
+    renderWithProviders(null)
+    const retry = jest
+      .fn()
+      .mockResolvedValue({ kind: "fields", fields: ["last_name"] })
+    await act(async () => {
+      NiceModal.show(JustInTimeDialog, {
+        rejectedFields: ["postal_code"],
+        retry,
+      })
+    })
+    const dialog = await screen.findByRole("dialog", {
+      name: "Just a Few More Details",
+    })
+    await waitFor(() => expect(textbox(dialog, "Postal Code")).toHaveValue("_"))
+    await user.click(within(dialog).getByRole("button", { name: "Submit" }))
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("textbox", { name: /Postal Code/ }),
+      ).not.toBeInTheDocument(),
+    )
+
+    // Another action, rejected on the same fields, reuses the mounted dialog.
+    await act(async () => {
+      NiceModal.show(JustInTimeDialog, {
+        rejectedFields: ["postal_code"],
+        retry,
+      })
+    })
+
+    await waitFor(() =>
+      expect(
+        getDescriptionFor(textbox(dialog, "Postal Code")),
+      ).toHaveTextContent("Please enter a valid postal code."),
+    )
+  })
+
   test("retries in place, updating the highlighted fields until none are rejected", async () => {
     setup({
       compliance_missing_fields: [],
@@ -131,8 +181,8 @@ describe("JustInTimeDialog", () => {
     })
     const retry = jest
       .fn()
-      .mockResolvedValueOnce(["postal_code"])
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ kind: "fields", fields: ["postal_code"] })
+      .mockResolvedValueOnce({ kind: "eligible" })
     renderWithProviders(null)
     let result: Promise<unknown> = Promise.resolve()
     await act(async () => {
@@ -187,9 +237,12 @@ describe("JustInTimeDialog", () => {
       legal_address: legalAddress,
       user_profile: { year_of_birth: 1990 },
     })
-    let finishRetry: (fields: never[]) => void = () => {}
+    let finishRetry: (result: ComplianceCheckResult) => void = () => {}
     const retry = jest.fn(
-      () => new Promise<never[]>((resolve) => (finishRetry = resolve)),
+      () =>
+        new Promise<ComplianceCheckResult>(
+          (resolve) => (finishRetry = resolve),
+        ),
     )
     renderWithProviders(null)
     let result: Promise<unknown> = Promise.resolve()
@@ -228,7 +281,7 @@ describe("JustInTimeDialog", () => {
     await user.keyboard("{Escape}")
     expect(dialog).toBeInTheDocument()
 
-    await act(async () => finishRetry([]))
+    await act(async () => finishRetry({ kind: "eligible" }))
     await expect(result).resolves.toBe(true)
   })
 

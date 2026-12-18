@@ -77,6 +77,48 @@ const formatDurationHuman = (value: string | moment.Duration): string => {
   return parts.join(" ")
 }
 
+const DURATION_UNITS = {
+  short: { hour: ["hr", "hr"], minute: ["min", "min"], second: ["sec", "sec"] },
+  long: {
+    hour: ["hour", "hours"],
+    minute: ["minute", "minutes"],
+    second: ["second", "seconds"],
+  },
+} as const
+
+/**
+ * Format an ISO-8601 duration string for display, e.g. on a resource card.
+ * Under a minute it reads in seconds; otherwise it rounds to the nearest
+ * minute and reads in hours and minutes, leaving out a zero part.
+ *
+ *  PT45S     → "45 sec"      / "45 seconds"
+ *  PT12M20S  → "12 min"      / "12 minutes"
+ *  PT1H5M    → "1 hr 5 min"  / "1 hour 5 minutes"
+ *  PT0S      → ""  (as does an unparseable value)
+ *
+ * `long` spells the units out, for screen readers. For a player's clock
+ * ("1:05:20") see `formatDurationClockTime`.
+ */
+const formatDuration = (
+  value: string | moment.Duration,
+  style: "short" | "long" = "short",
+): string => {
+  const units = DURATION_UNITS[style]
+  const part = (count: number, unit: keyof typeof units) =>
+    `${count} ${units[unit][count === 1 ? 0 : 1]}`
+
+  const totalSeconds = Math.round(moment.duration(value).asSeconds())
+  if (totalSeconds <= 0) return ""
+  if (totalSeconds < 60) return part(totalSeconds, "second")
+
+  const totalMinutes = Math.round(totalSeconds / 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return [hours && part(hours, "hour"), minutes && part(minutes, "minute")]
+    .filter(Boolean)
+    .join(" ")
+}
+
 const calendarDaysUntil = (date: string): number | null => {
   const x = moment(date)
   if (!x.isValid()) return null
@@ -119,6 +161,7 @@ const getTimezone = (dateString: string): string => {
 
 export {
   formatDate,
+  formatDuration,
   formatDurationClockTime,
   formatDurationHuman,
   isInPast,
