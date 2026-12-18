@@ -5,6 +5,7 @@ import { useLearningResourcesBulkList } from "api/hooks/learningResources"
 import { useFeaturedLists } from "api/hooks/featuredLists"
 import { ResourceSummaryCard } from "@/page-components/SummaryCard/ResourceSummaryCard"
 import { EARN, EXPLORE, LEARN } from "@/common/urls"
+import { useExploreHref } from "@/common/useExploreHref"
 import CtaLink from "./CtaLink"
 import {
   ITEM_COUNT,
@@ -207,6 +208,7 @@ const PathwayCards: React.FC = () => {
     lists.data ? pathwayResourceIds(lists.data.results) : [],
   )
   const isLoading = lists.isLoading || resources.isLoading
+  const exploreHref = useExploreHref()
 
   const byId = new Map(
     resources.data?.map((resource) => [resource.id, resource]),
@@ -223,7 +225,7 @@ const PathwayCards: React.FC = () => {
   return (
     <Cards>
       <PathwayCard
-        pathway={EXPLORE_CARD}
+        pathway={{ ...EXPLORE_CARD, href: exploreHref }}
         resources={featured(PATHWAY_SLUGS.explore)}
         isLoading={isLoading}
       />
