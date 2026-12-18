@@ -10,8 +10,13 @@ import type {
   CourseRunProductPurchasableObject,
   Product,
   ProgramProductPurchasableObject,
+  TaxLine,
 } from "@mitodl/mitxonline-api-axios/v0"
-import { DiscountResultEnum, ErrorEnum } from "@mitodl/mitxonline-api-axios/v0"
+import {
+  DiscountResultEnum,
+  ErrorEnum,
+  LocationSourceEnum,
+} from "@mitodl/mitxonline-api-axios/v0"
 import { UniqueEnforcer } from "enforce-unique"
 
 const uniqueId = new UniqueEnforcer()
@@ -69,23 +74,47 @@ const basketItem: PartialFactory<BasketItemWithProduct> = (overrides = {}) => {
     id: id(),
     basket: id(),
     product: product(),
+    taxes: [],
   }
   return mergeOverrides<BasketItemWithProduct>(defaults, overrides)
 }
 
+/** One tax charged on a basket or order, e.g. "VAT (18%)". */
+const taxLine: PartialFactory<TaxLine> = (overrides = {}) => {
+  const defaults: TaxLine = {
+    tax_rate_name: "VAT",
+    rate: "18.0000",
+    tax_amount: faker.commerce.price({ min: 5, max: 100 }),
+  }
+  return mergeOverrides<TaxLine>(defaults, overrides)
+}
+
 /**
- * A basket holding one undiscounted item, as MITx Online allows one item per
- * basket. Its prices are its item's.
+ * An untaxed basket holding one undiscounted item, as MITx Online allows one
+ * item per basket. Its prices are its item's. `tax_amount` defaults to the sum
+ * of `taxes`, and `grand_total` to the discounted price plus `tax_amount`, so
+ * overriding any of those keeps the totals consistent.
  */
 const basket: PartialFactory<BasketWithProduct> = (overrides = {}) => {
   const items = overrides.basket_items ?? [basketItem()]
   const price = items[0]?.product.price ?? "0.00"
+  const discountedPrice = overrides.discounted_price ?? price
+  const taxAmount =
+    overrides.tax_amount ??
+    (overrides.taxes ?? [])
+      .reduce((sum, tax) => sum + Number(tax.tax_amount), 0)
+      .toFixed(2)
   const defaults: BasketWithProduct = {
     id: items[0]?.basket ?? id(),
     basket_items: items,
     total_price: price,
-    discounted_price: price,
+    discounted_price: discountedPrice,
     discounts: [],
+    location_country_code: "US",
+    location_source: LocationSourceEnum.Geoip,
+    tax_amount: taxAmount,
+    grand_total: (Number(discountedPrice) + Number(taxAmount)).toFixed(2),
+    taxes: [],
   }
   return mergeOverrides<BasketWithProduct>(defaults, overrides)
 }
@@ -113,7 +142,10 @@ const checkoutPayload: PartialFactory<CheckoutPayload> = (overrides = {}) => {
 }
 
 const checkoutError: PartialFactory<CheckoutError> = (overrides = {}) => {
-  const defaults: CheckoutError = { error: ErrorEnum.PaymentError }
+  const defaults: CheckoutError = {
+    error: ErrorEnum.PaymentError,
+    location_changed: false,
+  }
   return mergeOverrides<CheckoutError>(defaults, overrides)
 }
 
@@ -123,6 +155,7 @@ export {
   basketItem,
   checkoutError,
   checkoutPayload,
+  taxLine,
   courseRunPurchasable,
   product,
   programPurchasable,

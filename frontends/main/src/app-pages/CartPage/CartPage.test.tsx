@@ -122,13 +122,46 @@ describe("CartPage order summary", () => {
     within(product).getByText(formatMoney(basket.basket_items[0].product.price))
   })
 
-  test("shows no discount row for an undiscounted basket", async () => {
-    setupCourseRunBasket()
+  test("shows each tax, and a total that includes it", async () => {
+    const tax = factories.baskets.taxLine({
+      rate: "18.0000",
+      tax_amount: "135.00",
+    })
+    setupCourseRunBasket({
+      prices: {
+        total_price: "1000.00",
+        discounted_price: "750.00",
+        taxes: [tax],
+      },
+    })
     renderWithProviders(<CartPage />)
 
     await screen.findByRole("region", { name: "Order summary" })
-    expect(within(getSummary()).queryByText("Discount")).not.toBeInTheDocument()
+    expect(getSummaryAmount(`${tax.tax_rate_name} (18%)`)).toBe(
+      formatMoney("135.00"),
+    )
+    expect(getSummaryAmount("Total")).toBe(formatMoney("885.00"))
   })
+
+  test.each([
+    { label: "untaxed", taxes: [] },
+    {
+      label: "taxed at $0.00",
+      taxes: [factories.baskets.taxLine({ tax_amount: "0.00" })],
+    },
+  ])(
+    "shows only price and total for an undiscounted basket $label",
+    async ({ taxes }) => {
+      setupCourseRunBasket({ prices: { taxes } })
+      renderWithProviders(<CartPage />)
+
+      await screen.findByRole("region", { name: "Order summary" })
+      const labels = within(getSummary())
+        .getAllByRole("term")
+        .map((term) => term.textContent)
+      expect(labels).toEqual(["Price", "Total"])
+    },
+  )
 })
 
 describe("CartPage discount code", () => {
@@ -145,6 +178,7 @@ describe("CartPage discount code", () => {
     const repriced = factories.baskets.addDiscountResponse({
       ...basket,
       discounted_price: "1.00",
+      grand_total: "1.00",
     })
     setMockResponse.post(mitxUrls.baskets.addDiscount("SAVE"), repriced)
     renderWithProviders(<CartPage />)

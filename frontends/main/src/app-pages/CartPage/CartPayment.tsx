@@ -37,6 +37,7 @@ type CheckoutNotice =
   | "canceled"
   | "basketChanged"
   | "priceChanged"
+  | "taxChanged"
   | "blocked"
   | "enrolled"
   | "upgradeDeadline"
@@ -67,18 +68,27 @@ const isHttpsUrl = (url: string) => {
   }
 }
 
+/** A basket's tax lines, for comparing the tax a learner was shown. */
+const taxSummary = (basket: BasketWithProduct | null | undefined) =>
+  JSON.stringify(
+    basket?.taxes.map((tax) => [tax.tax_rate_name, tax.rate, tax.tax_amount]),
+  )
+
 /**
- * Whether the basket offers the same item at the same price. Deep equality
- * looks tighter but reports every Continue after a discount code as a change:
- * the cached basket is then the add-discount response, with an extra
- * `discount_result`.
+ * Whether the basket offers the same item, total and taxes. The taxes count
+ * even at the same total: MITx Online records each basket read as the tax the
+ * learner saw, so Continue's refetch is the last chance to show a different
+ * one. Deep equality looks tighter but reports every Continue after a
+ * discount code as a change: the cached basket is then the add-discount
+ * response, with an extra `discount_result`.
  */
 const sameBasket = (
   a: BasketWithProduct | null | undefined,
   b: BasketWithProduct | null | undefined,
 ) =>
   a?.basket_items[0]?.product.id === b?.basket_items[0]?.product.id &&
-  a?.discounted_price === b?.discounted_price
+  a?.grand_total === b?.grand_total &&
+  taxSummary(a) === taxSummary(b)
 
 /** Stripe's back arrow returns here with `order_status=canceled`. */
 const parseCanceled = (searchParams: RegisteredSearchParams) =>
@@ -163,6 +173,13 @@ const useCartCheckout = ({
           queryKey: basketQueries.current().queryKey,
         })
         return stop("priceChanged")
+      case ErrorEnum.LocationChanged:
+        // Checkout found a different tax than the basket last showed; the
+        // refetch shows the new one.
+        queryClient.invalidateQueries({
+          queryKey: basketQueries.current().queryKey,
+        })
+        return stop("taxChanged")
       case ErrorEnum.BasketEmpty:
         // Emptied elsewhere since Continue's refetch: show the empty cart.
         queryClient.invalidateQueries({
@@ -260,6 +277,11 @@ const NOTICE_COPY: Record<
     severity: "warning",
     message:
       "Your price changed. Please review your order summary, then continue to payment.",
+  },
+  taxChanged: {
+    severity: "warning",
+    message:
+      "The tax for your location changed. Please review your order summary, then continue to payment.",
   },
   blocked: {
     severity: "error",
