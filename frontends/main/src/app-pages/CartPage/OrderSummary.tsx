@@ -11,10 +11,17 @@ import {
 import type {
   BasketWithProduct,
   DiscountResultEnum,
+  V0Discount,
 } from "@mitodl/mitxonline-api-axios/v0"
 import { basketQueries } from "api/mitxonline-hooks/baskets"
 import type { useAddDiscount } from "api/mitxonline-hooks/baskets"
 import { formatMoney } from "@/app-pages/ReceiptPage/receiptUtils"
+import { discountKind } from "@/app-pages/ProductPages/appliedSavings"
+import {
+  INFO_BODY,
+  INFO_LABEL,
+  InfoPopoverButton,
+} from "@/app-pages/ProductPages/AppliedSavingsCard"
 import { CartCard, CartCardHeading } from "./CartCard"
 
 const Rows = styled.dl({
@@ -37,6 +44,44 @@ const Row = styled.div(({ theme }) => ({
 const DiscountRow = styled(Row)(({ theme }) => ({
   dd: { color: theme.custom.colors.green },
 }))
+
+/**
+ * The discount's term, with what the discount is on a second line. Both lines
+ * live in the `dt` so a screen reader reads them as one term paired with one
+ * amount.
+ */
+const SavingsTerm = styled.dt({
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+})
+
+const SavingsSource = styled.span(({ theme }) => ({
+  ...theme.typography.body3,
+  fontWeight: theme.typography.fontWeightRegular,
+}))
+
+/**
+ * What the basket's discount is, as product pages name it, with a popover for
+ * the two kinds with a rule behind them. Aid is named; a credit's source would
+ * name the purchase it spends, but the basket's discount doesn't carry one.
+ * Any other discount MITx Online didn't attach automatically is named by its
+ * code. That is usually one the learner entered, but contract pricing is also
+ * attached unmarked, so its generated code shows too.
+ */
+const savingsDetail = (
+  discount: V0Discount | undefined,
+): { source: string | null; info: string | null } => {
+  if (!discount) return { source: null, info: null }
+  const kind = discountKind(discount)
+  const source =
+    kind === "aid"
+      ? "Financial aid"
+      : kind === "other" && !discount.automatic
+        ? `Code: ${discount.discount_code}`
+        : null
+  return { source, info: INFO_BODY[kind] }
+}
 
 const TotalRow = styled(Row)(({ theme }) => ({
   ...theme.typography.h5,
@@ -173,6 +218,7 @@ const OrderSummary: React.FC<
 > = ({ basket, addDiscount, disabled }) => {
   const headingId = useId()
   const discount = Number(basket.total_price) - Number(basket.discounted_price)
+  const savings = savingsDetail(basket.discounts[0]?.redeemed_discount)
   return (
     <CartCard aria-labelledby={headingId}>
       <CartCardHeading id={headingId}>Order summary</CartCardHeading>
@@ -183,8 +229,24 @@ const OrderSummary: React.FC<
         </Row>
         {discount > 0 ? (
           <DiscountRow>
-            <dt>Discount</dt>
-            <dd>-{formatMoney(discount)}</dd>
+            <SavingsTerm>
+              <span>
+                {INFO_LABEL}
+                {savings.info ? (
+                  <InfoPopoverButton body={savings.info} />
+                ) : null}
+              </span>
+              {savings.source ? (
+                <SavingsSource>{savings.source}</SavingsSource>
+              ) : null}
+            </SavingsTerm>
+            <dd>
+              {/* U+2212 with a hidden word, as product pages write it: screen
+                  readers don't announce either sign reliably. */}
+              <VisuallyHidden>minus </VisuallyHidden>
+              <span aria-hidden="true">&minus; </span>
+              {formatMoney(discount)}
+            </dd>
           </DiscountRow>
         ) : null}
         {basket.taxes

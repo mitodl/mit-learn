@@ -3,6 +3,7 @@ import { mergeOverrides } from "ol-test-utilities"
 import type { PartialFactory } from "ol-test-utilities"
 import type {
   AddDiscountResponse,
+  BasketDiscountDetail,
   BasketItemWithProduct,
   BasketWithProduct,
   CheckoutError,
@@ -18,6 +19,7 @@ import {
   LocationSourceEnum,
 } from "@mitodl/mitxonline-api-axios/v0"
 import { UniqueEnforcer } from "enforce-unique"
+import { discount } from "./products"
 
 const uniqueId = new UniqueEnforcer()
 const id = () => uniqueId.enforce(() => faker.number.int())
@@ -119,6 +121,22 @@ const basket: PartialFactory<BasketWithProduct> = (overrides = {}) => {
   return mergeOverrides<BasketWithProduct>(defaults, overrides)
 }
 
+/** A discount redeemed on a basket, as a basket's `discounts` lists it. */
+const basketDiscount: PartialFactory<BasketDiscountDetail> = (
+  overrides = {},
+) => {
+  const defaults: BasketDiscountDetail = {
+    redeemed_discount: discount(),
+    redeemed_basket: {
+      id: id(),
+      basket_items: [],
+      location_country_code: "US",
+      location_source: LocationSourceEnum.Geoip,
+    },
+  }
+  return mergeOverrides<BasketDiscountDetail>(defaults, overrides)
+}
+
 const addDiscountResponse: PartialFactory<AddDiscountResponse> = (
   overrides = {},
 ) => {
@@ -152,6 +170,7 @@ const checkoutError: PartialFactory<CheckoutError> = (overrides = {}) => {
 export {
   addDiscountResponse,
   basket,
+  basketDiscount,
   basketItem,
   checkoutError,
   checkoutPayload,

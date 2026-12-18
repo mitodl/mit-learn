@@ -234,3 +234,4 @@ const AppliedSavingsCard: React.FC<AppliedSavingsCardProps> = ({
 }
 
 export default AppliedSavingsCard
+export { INFO_BODY, INFO_LABEL, InfoPopoverButton }

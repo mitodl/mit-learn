@@ -7,7 +7,10 @@ import {
   waitFor,
 } from "@/test-utils"
 import EnrollmentRedirectAlert from "./EnrollmentRedirectAlert"
-import { DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
+import { CART_VIEW, DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
+import { legacyCartUrl } from "@/common/mitxonline"
+import { FeatureFlags } from "@/common/feature_flags"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { makeRequest } from "api/test-utils"
 import type { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
@@ -23,12 +26,20 @@ jest.mock("@/common/analytics/posthog", () => ({
   initPostHog: jest.fn(),
 }))
 const mockedPostHogCapture = jest.mocked(capturePostHog)
+jest.mock("@/common/useFeatureFlag")
+const setLearnCart = (enabled: boolean) =>
+  jest
+    .mocked(useFeatureFlag)
+    .mockImplementation((flag) => flag === FeatureFlags.LearnCart && enabled)
+const cartLink = () =>
+  screen.queryByRole("link", { name: "Return to your cart" })
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 describe("EnrollmentRedirectAlert", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    setLearnCart(false)
     process.env.NEXT_PUBLIC_POSTHOG_API_KEY = "test-key"
   })
 
@@ -450,6 +461,7 @@ describe("EnrollmentRedirectAlert", () => {
           /Your payment was declined\. Please try again\./,
         ),
       ).toBeInTheDocument()
+      expect(cartLink()).toBeInTheDocument()
       const requests = statusRequestCount()
       await act(() => jest.advanceTimersByTimeAsync(10_000))
       expect(statusRequestCount()).toBe(requests)
@@ -494,20 +506,23 @@ describe("EnrollmentRedirectAlert", () => {
       orderStatus: "declined",
       text: /Your payment was declined\. Please try again\./,
       contactSupport: false,
+      returnToCart: true,
     },
     {
       orderStatus: "canceled",
       text: /Your payment was cancelled\./,
       contactSupport: false,
+      returnToCart: false,
     },
     {
       orderStatus: "errored",
       text: /There was an error processing your payment\. Please try again\./,
       contactSupport: true,
+      returnToCart: true,
     },
   ])(
     "shows payment error alert for order_status=$orderStatus",
-    async ({ orderStatus, text, contactSupport }) => {
+    async ({ orderStatus, text, contactSupport, returnToCart }) => {
       const { location } = renderWithProviders(<EnrollmentRedirectAlert />, {
         url: `/dashboard?order_status=${orderStatus}&order_id=17`,
       })
@@ -518,10 +533,29 @@ describe("EnrollmentRedirectAlert", () => {
       expect(Boolean(screen.queryByText("Contact Support"))).toBe(
         contactSupport,
       )
+      expect(Boolean(cartLink())).toBe(returnToCart)
       await waitFor(() => {
         expect(location.current.search).toBe("")
       })
       expect(trackCheckoutCompleted).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([
+    { flag: true, href: CART_VIEW },
+    { flag: false, href: legacyCartUrl() },
+  ])(
+    "a failed payment links to the cart, Learn's with learn-cart $flag",
+    async ({ flag, href }) => {
+      setLearnCart(flag)
+      renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: "/dashboard?order_status=declined&order_id=17",
+      })
+
+      await screen.findByRole("alert")
+      expect(cartLink()).toHaveAttribute("href", href)
+      // No basket to check the ownership of, unlike a hand-off from Learn.
+      expect(cartLink()?.getAttribute("href")).not.toContain("basket_id")
     },
   )
 

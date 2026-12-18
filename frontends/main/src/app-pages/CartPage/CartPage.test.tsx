@@ -1,8 +1,15 @@
 import React from "react"
 import { setMockResponse } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
-import type { BasketWithProduct } from "@mitodl/mitxonline-api-axios/v0"
-import { DiscountResultEnum } from "@mitodl/mitxonline-api-axios/v0"
+import type {
+  BasketWithProduct,
+  V0Discount,
+} from "@mitodl/mitxonline-api-axios/v0"
+import {
+  DiscountResultEnum,
+  DiscountTypeEnum,
+  PaymentTypeEnum,
+} from "@mitodl/mitxonline-api-axios/v0"
 import {
   renderWithProviders,
   screen,
@@ -116,7 +123,9 @@ describe("CartPage order summary", () => {
 
     await screen.findByRole("region", { name: "Order summary" })
     expect(getSummaryAmount("Price")).toBe(formatMoney("1000.00"))
-    expect(getSummaryAmount("Discount")).toBe(`-${formatMoney("250.00")}`)
+    expect(getSummaryAmount("Applied savings")).toBe(
+      `minus \u2212 ${formatMoney("250.00")}`,
+    )
     expect(getSummaryAmount("Total")).toBe(formatMoney("750.00"))
     const product = screen.getByRole("region", { name: course.title })
     within(product).getByText(formatMoney(basket.basket_items[0].product.price))
@@ -162,6 +171,122 @@ describe("CartPage order summary", () => {
       expect(labels).toEqual(["Price", "Total"])
     },
   )
+})
+
+describe("CartPage applied savings", () => {
+  const getTerm = () =>
+    within(getSummary()).getByText("Applied savings").closest("dt")!
+  const infoButton = () =>
+    within(getTerm()).queryByRole("button", { name: "About applied savings" })
+  const setupDiscount = (redeemedDiscount: V0Discount) =>
+    setupCourseRunBasket({
+      prices: {
+        total_price: "1000.00",
+        discounted_price: "750.00",
+        discounts: [
+          factories.baskets.basketDiscount({
+            redeemed_discount: redeemedDiscount,
+          }),
+        ],
+      },
+    })
+
+  test("a program credit shows its rule, with no second line", async () => {
+    // A credit only ever discounts a program.
+    const program = factories.programs.program()
+    setMockResponse.get(mitxUrls.programs.programDetail(program.id), program)
+    setupBasket(
+      factories.baskets.basket({
+        basket_items: [
+          factories.baskets.basketItem({
+            product: factories.baskets.product({
+              price: "1000.00",
+              purchasable_object: factories.baskets.programPurchasable({
+                id: program.id,
+              }),
+            }),
+          }),
+        ],
+        discounted_price: "750.00",
+        discounts: [
+          factories.baskets.basketDiscount({
+            // Not automatic, so a code line would show if credits had one.
+            redeemed_discount: factories.products.discount({
+              discount_type: DiscountTypeEnum.PaidAmountOff,
+              automatic: false,
+            }),
+          }),
+        ],
+      }),
+    )
+    renderWithProviders(<CartPage />)
+
+    await screen.findByRole("region", { name: "Order summary" })
+    expect(getTerm()).toHaveTextContent(/^Applied savings$/)
+    await user.click(infoButton()!)
+    await screen.findByText(
+      "One previous purchase from this program can be credited toward the full program's price.",
+    )
+  })
+
+  test("financial aid is named, with its rule", async () => {
+    setupDiscount(
+      factories.products.discount({
+        payment_type: PaymentTypeEnum.FinancialAssistance,
+      }),
+    )
+    renderWithProviders(<CartPage />)
+
+    await screen.findByRole("region", { name: "Order summary" })
+    within(getTerm()).getByText("Financial aid")
+    await user.click(infoButton()!)
+    await screen.findByText("Based on your approved financial aid.")
+  })
+
+  test("a code the learner applies is named by its code, with no popover", async () => {
+    const { basket } = setupCourseRunBasket()
+    const code = factories.products.discount({ automatic: false })
+    setMockResponse.post(
+      mitxUrls.baskets.addDiscount(code.discount_code),
+      factories.baskets.addDiscountResponse({
+        ...basket,
+        discounted_price: "1.00",
+        grand_total: "1.00",
+        discounts: [
+          factories.baskets.basketDiscount({ redeemed_discount: code }),
+        ],
+      }),
+    )
+    renderWithProviders(<CartPage />)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Discount code" }),
+      code.discount_code,
+    )
+
+    await user.click(screen.getByRole("button", { name: "Apply" }))
+
+    await screen.findByText("Discount code applied.")
+    within(getTerm()).getByText(`Code: ${code.discount_code}`)
+    expect(infoButton()).not.toBeInTheDocument()
+  })
+
+  test("a basket that loads with an entered code names it", async () => {
+    const code = factories.products.discount({ automatic: false })
+    setupDiscount(code)
+    renderWithProviders(<CartPage />)
+
+    await screen.findByRole("region", { name: "Order summary" })
+    within(getTerm()).getByText(`Code: ${code.discount_code}`)
+  })
+
+  test("an automatic sale shows no second line and no popover", async () => {
+    setupDiscount(factories.products.discount({ automatic: true }))
+    renderWithProviders(<CartPage />)
+
+    await screen.findByRole("region", { name: "Order summary" })
+    expect(getTerm()).toHaveTextContent(/^Applied savings$/)
+    expect(infoButton()).not.toBeInTheDocument()
+  })
 })
 
 describe("CartPage discount code", () => {

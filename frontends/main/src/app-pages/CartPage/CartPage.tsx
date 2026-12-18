@@ -113,6 +113,7 @@ const CartContents: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
               checkout={checkout}
               address={address}
               disabled={addDiscount.isPending}
+              paymentDue={Number(basket.grand_total) > 0}
             />
           ) : null}
         </Column>
