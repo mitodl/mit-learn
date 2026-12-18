@@ -3007,6 +3007,18 @@ def test_load_model_topics_after_a_concurrent_change(no_decision_model_topics, c
         )
 
 
+def test_load_model_topics_deleted_during_a_failed_call(no_decision_model_topics):
+    """A resource deleted while the model call was failing is reported as gone"""
+    resource = LearningResourceFactory.create(topics=[])
+
+    def delete_then_fail(*args, **kwargs):
+        LearningResource.objects.filter(id=resource.id).delete()
+
+    no_decision_model_topics.side_effect = delete_then_fail
+
+    assert load_model_topics(resource, created=False) is False
+
+
 def test_load_model_topics_keeps_a_concurrent_update(no_decision_model_topics):
     """The model's topics are saved without undoing a change made meanwhile"""
     LearningResourceTopicFactory.create(name="Biology", parent=None)

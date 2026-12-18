@@ -168,6 +168,10 @@ def load_model_topics(resource, *, created, fallback=None):
     was_published = resource.published
     topics_data = similar_topics_action(resource)
     if topics_data is None:
+        # a failed call can take as long as an answer: the resource may be gone
+        if not LearningResource.objects.filter(id=resource.id).exists():
+            log.info("Resource %s was deleted while being tagged", resource.id)
+            return False
         return True
     with transaction.atomic():
         if not (
@@ -1759,7 +1763,8 @@ def load_podcast(podcast_data: dict) -> LearningResource | None:
     Returns:
         LearningResource | None:
             the updated or created podcast resource, or None if the feed
-            has no episodes (an existing podcast and its episodes get unpublished)
+            has no episodes (an existing podcast and its episodes get
+            unpublished) or the podcast was deleted while it was being tagged
     """
     readable_id = podcast_data.pop("readable_id")
     episodes_data = list(podcast_data.pop("episodes", []))
@@ -2287,7 +2292,8 @@ def load_ovs_video_from_webhook(video_payload: dict) -> LearningResource | None:
     are pruned, so its document has the new playlist, and an index failure
     leaves only the reindex for the sender's retry.
     `video_payload` is one result dict from the OVS public videos API. Returns the
-    video LearningResource, or None if the payload has no usable streaming source.
+    video LearningResource, or None if the payload has no usable streaming source
+    or the video was deleted while it was being tagged.
     """
     from learning_resources.etl.ovs import transform_video
 
