@@ -1,0 +1,348 @@
+import React, { useEffect, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { useRouter } from "next-nprogress-bar"
+import type { AxiosError } from "axios"
+import { Link, LoadingSpinner, styled } from "ol-components"
+import { Alert, Button } from "@mitodl/smoot-design"
+import { ErrorEnum } from "@mitodl/mitxonline-api-axios/v0"
+import type {
+  BasketWithProduct,
+  CheckoutError,
+} from "@mitodl/mitxonline-api-axios/v0"
+import { basketQueries, useCheckout } from "api/mitxonline-hooks/baskets"
+import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
+import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
+import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
+import {
+  EnrollmentErrorType,
+  legacyCartUrl,
+  ORDER_ID_PARAM,
+  ORDER_STATUS_PARAM,
+  OrderAlertStatus,
+} from "@/common/mitxonline"
+import {
+  ENROLLMENT_ERROR_COPY,
+  PAYMENT_ERROR_COPY,
+  PAYMENT_PROCESSING_COPY,
+} from "@/common/mitxonline/enrollmentAlertCopy"
+import { useConsumeSearchParamsOnce } from "@/common/useConsumeSearchParamsOnce"
+import type { RegisteredSearchParams } from "@/common/searchParams"
+import { DASHBOARD_HOME, DASHBOARD_MY_LEARNING } from "@/common/urls"
+import ErrorMessageWithSupport from "@/components/ErrorMessageWithSupport/ErrorMessageWithSupport"
+import { editableComplianceFields } from "@/page-components/ComplianceForm/complianceFields"
+import { checkEnrollmentCompliance } from "@/page-components/ComplianceForm/complianceCheck"
+import type { CartAddressState } from "./CartAddress"
+
+type CheckoutNotice =
+  | "canceled"
+  | "basketChanged"
+  | "priceChanged"
+  | "blocked"
+  | "enrolled"
+  | "upgradeDeadline"
+  | "processing"
+  | "profileUnfixable"
+  | "failed"
+
+type CartCheckout = {
+  /**
+   * Starts checkout. `addressChecked` says the address has just passed the
+   * compliance check, before the page's state reflects it.
+   */
+  start: (opts?: { addressChecked?: boolean }) => void
+  pending: boolean
+  notice: CheckoutNotice | null
+  /** Set on the notice, which takes focus when a checkout attempt sets it. */
+  noticeRef: React.RefObject<HTMLDivElement | null>
+}
+
+/** MITx Online's Stripe gateway answers with a GET to Stripe's hosted page. */
+const isStripePayload = (method: string) => method.toUpperCase() === "GET"
+
+const isHttpsUrl = (url: string) => {
+  try {
+    return new URL(url).protocol === "https:"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether the basket offers the same item at the same price. Deep equality
+ * looks tighter but reports every Continue after a discount code as a change:
+ * the cached basket is then the add-discount response, with an extra
+ * `discount_result`.
+ */
+const sameBasket = (
+  a: BasketWithProduct | null | undefined,
+  b: BasketWithProduct | null | undefined,
+) =>
+  a?.basket_items[0]?.product.id === b?.basket_items[0]?.product.id &&
+  a?.discounted_price === b?.discounted_price
+
+/** Stripe's back arrow returns here with `order_status=canceled`. */
+const parseCanceled = (searchParams: RegisteredSearchParams) =>
+  searchParams.get(ORDER_STATUS_PARAM) === OrderAlertStatus.CANCELED
+    ? { value: true, keysToRemove: [ORDER_STATUS_PARAM, ORDER_ID_PARAM] }
+    : null
+
+/**
+ * Checkout for the cart. Viewing the cart starts nothing: MITx Online creates
+ * a pending order, and for Stripe a payment session, only when `start` runs.
+ */
+const useCartCheckout = ({
+  basket,
+  target,
+  address,
+}: {
+  basket: BasketWithProduct
+  /** The check's target; with none, checkout's own check decides. */
+  target: EnrollmentTarget | null
+  address: CartAddressState
+}): CartCheckout => {
+  const queryClient = useQueryClient()
+  const router = useRouter()
+  const checkout = useCheckout({ meta: SILENCE_ERROR_TOAST })
+  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState<CheckoutNotice | null>(null)
+  const [focusNotice, setFocusNotice] = useState(0)
+  const noticeRef = useRef<HTMLDivElement>(null)
+  // A checkout still running when the learner leaves the cart (e.g. through
+  // the header) must not create an order or pull them to Stripe.
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
+
+  const canceled = useConsumeSearchParamsOnce(parseCanceled)
+  useEffect(() => {
+    if (canceled) setNotice("canceled")
+  }, [canceled])
+
+  useEffect(() => {
+    if (focusNotice) noticeRef.current?.focus()
+  }, [focusNotice])
+
+  // Returning from Stripe with the back button can restore this page from the
+  // back/forward cache as it was when it left: mid-checkout.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(false)
+    }
+    window.addEventListener("pageshow", onPageShow)
+    return () => window.removeEventListener("pageshow", onPageShow)
+  }, [])
+
+  const stop = (next: CheckoutNotice | null) => {
+    setPending(false)
+    setNotice(next)
+    if (next) setFocusNotice((n) => n + 1)
+  }
+
+  const handleRefusal = (error: unknown) => {
+    const body = (error as AxiosError<CheckoutError>).response?.data
+    switch (body?.error) {
+      case ErrorEnum.ProfileIncomplete: {
+        const fields = editableComplianceFields(body.missing_fields ?? [])
+        // Fields the form doesn't collect (e.g. email) can't be fixed here,
+        // and checkout refuses the same way on every retry.
+        if (fields.length === 0) return stop("profileUnfixable")
+        address.reopen(fields)
+        return stop(null)
+      }
+      case ErrorEnum.EnrollComplianceDeclined:
+        address.decline()
+        return stop(null)
+      case ErrorEnum.EnrollBlocked:
+        return stop("blocked")
+      case ErrorEnum.DiscountInvalid:
+        queryClient.invalidateQueries({
+          queryKey: basketQueries.current().queryKey,
+        })
+        return stop("priceChanged")
+      case ErrorEnum.BasketEmpty:
+        // Emptied elsewhere since Continue's refetch: show the empty cart.
+        queryClient.invalidateQueries({
+          queryKey: basketQueries.current().queryKey,
+        })
+        return stop(null)
+      case ErrorEnum.EnrollDuplicated:
+        return stop("enrolled")
+      case ErrorEnum.CourseNonUpgradable:
+        return stop("upgradeDeadline")
+      case ErrorEnum.PaymentPendingProcessing:
+        return stop("processing")
+      default:
+        return stop("failed")
+    }
+  }
+
+  const run = async (addressChecked: boolean) => {
+    if (!addressChecked && target) {
+      const result = await checkEnrollmentCompliance(target)
+      if (result.kind === "fields") {
+        address.reopen(result.fields)
+        return stop(null)
+      }
+      if (result.kind === "declined") {
+        address.decline()
+        return stop(null)
+      }
+      address.setChecked(true)
+    }
+
+    // What's paid for is what's shown: if the basket changed since it was
+    // loaded (e.g. in another tab), show the new one instead of paying.
+    const latest = await queryClient.fetchQuery(basketQueries.current())
+    if (!sameBasket(basket, latest)) return stop("basketChanged")
+
+    if (!active.current) return
+    let payload
+    try {
+      payload = await checkout.mutateAsync()
+    } catch (error) {
+      return handleRefusal(error)
+    }
+    if (!active.current) return
+    if (payload.no_checkout) {
+      const params = new URLSearchParams({
+        [ORDER_STATUS_PARAM]: OrderAlertStatus.FULFILLED,
+        [ORDER_ID_PARAM]: String(payload.order_id),
+      })
+      // The dashboard's cached enrollments predate this one.
+      queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })
+      router.push(`${DASHBOARD_HOME}?${params}`)
+    } else if (isStripePayload(payload.method)) {
+      // Only to Stripe's page: never follow a URL to another scheme.
+      if (!isHttpsUrl(payload.url)) return stop("failed")
+      window.location.assign(payload.url)
+    } else {
+      // Another gateway (CyberSource) posts a form Learn doesn't build, so the
+      // learner pays from MITx Online's cart.
+      window.location.assign(legacyCartUrl(basket.id))
+    }
+  }
+
+  const start = ({ addressChecked = address.checked } = {}) => {
+    if (pending) return
+    setPending(true)
+    setNotice(null)
+    run(addressChecked).catch(() => stop("failed"))
+  }
+
+  return { start, pending, notice, noticeRef }
+}
+
+const UnderlinedLink = styled(Link)({ textDecoration: "underline" })
+
+const NOTICE_COPY: Record<
+  CheckoutNotice,
+  {
+    severity: "error" | "warning" | "info"
+    label?: string
+    message: React.ReactNode
+  }
+> = {
+  // A cancel isn't an error, so it carries no "Payment Error" label.
+  canceled: {
+    severity: "warning",
+    message: PAYMENT_ERROR_COPY[OrderAlertStatus.CANCELED]?.message,
+  },
+  basketChanged: {
+    severity: "warning",
+    message:
+      "Your cart changed since this page loaded. Please review it, then continue to payment.",
+  },
+  priceChanged: {
+    severity: "warning",
+    message:
+      "Your price changed. Please review your order summary, then continue to payment.",
+  },
+  blocked: {
+    severity: "error",
+    label: ENROLLMENT_ERROR_COPY[EnrollmentErrorType.ENROLL_BLOCKED].label,
+    message: ENROLLMENT_ERROR_COPY[EnrollmentErrorType.ENROLL_BLOCKED].message,
+  },
+  enrolled: {
+    severity: "info",
+    message: (
+      <ErrorMessageWithSupport>
+        {ENROLLMENT_ERROR_COPY[EnrollmentErrorType.ENROLL_DUPLICATED].message}{" "}
+        <UnderlinedLink color="red" href={DASHBOARD_MY_LEARNING}>
+          Go to My Learning
+        </UnderlinedLink>
+        .
+      </ErrorMessageWithSupport>
+    ),
+  },
+  // MITx Online sends course-non-upgradable once the run's upgrade deadline
+  // has passed, whether or not the learner is enrolled. The legacy cart's copy.
+  upgradeDeadline: {
+    severity: "error",
+    message:
+      "The upgrade deadline for a course in your cart has passed. You can retake and pay for this course the next time it runs.",
+  },
+  processing: { severity: "info", message: PAYMENT_PROCESSING_COPY },
+  profileUnfixable: {
+    severity: "error",
+    message: (
+      <ErrorMessageWithSupport>
+        We couldn't start checkout because your account is missing some details.
+      </ErrorMessageWithSupport>
+    ),
+  },
+  failed: {
+    severity: "error",
+    message: "We couldn't start checkout. Please try again.",
+  },
+}
+
+/**
+ * Checkout's outcome. The Alert announces itself; the wrapper takes focus when
+ * Continue caused the outcome.
+ */
+const CheckoutNoticeAlert: React.FC<{ checkout: CartCheckout }> = ({
+  checkout,
+}) => {
+  const { notice, noticeRef } = checkout
+  if (!notice) return null
+  return (
+    <div ref={noticeRef} tabIndex={-1}>
+      <Alert
+        severity={NOTICE_COPY[notice].severity}
+        label={NOTICE_COPY[notice].label}
+      >
+        {NOTICE_COPY[notice].message}
+      </Alert>
+    </div>
+  )
+}
+
+/**
+ * "Continue to payment", disabled while a checkout is in flight, or while
+ * `disabled` (e.g. a discount code is being applied).
+ */
+const CartPayment: React.FC<{ checkout: CartCheckout; disabled: boolean }> = ({
+  checkout,
+  disabled,
+}) => (
+  <Button
+    variant="primary"
+    size="large"
+    onClick={() => checkout.start()}
+    disabled={checkout.pending || disabled}
+    endIcon={
+      checkout.pending ? (
+        <LoadingSpinner color="inherit" loading={true} size={16} />
+      ) : undefined
+    }
+  >
+    Continue to payment
+  </Button>
+)
+
+export default CartPayment
+export { CheckoutNoticeAlert, useCartCheckout }

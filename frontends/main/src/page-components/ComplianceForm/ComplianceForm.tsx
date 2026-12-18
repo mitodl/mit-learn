@@ -51,6 +51,8 @@ type UseComplianceFormOptions = {
   onSaved: () => void
   /** Called when `retry` reports a decline that editing can't fix (CS_700). */
   onDeclined: () => void
+  /** Which page the form is on, sent to Sentry as the `source` tag. */
+  sentrySource: "jit_dialog" | "cart"
 }
 
 type ComplianceFormState = {
@@ -75,6 +77,10 @@ type ComplianceFormState = {
   /** For `ComplianceFormFields`, which attaches it to the fields' container. */
   fieldsRef: React.RefObject<HTMLDivElement | null>
 }
+
+/** Introduces a form opened on fields a compliance check rejected. */
+const REJECTED_FIELDS_INTRO =
+  "We couldn't verify some of your details. Please check the highlighted fields and try again."
 
 const SelectPlaceholder = styled("span")(({ theme }) => ({
   color: theme.custom.colors.silverGrayDark,
@@ -133,6 +139,7 @@ const useComplianceForm = ({
   retry,
   onSaved,
   onDeclined,
+  sentrySource,
 }: UseComplianceFormOptions): ComplianceFormState => {
   const user = useQuery(mitxUserQueries.me())
   // Failures are surfaced by the inline error alert in ComplianceFormFields
@@ -179,6 +186,7 @@ const useComplianceForm = ({
           // Tags, not extra: Sentry indexes these, so one issue can be faceted
           // by status rather than needing a message per case to split them.
           tags: {
+            source: sentrySource,
             status: String(status ?? "none"),
             // An unauthenticated GET of users/me answers 200 carrying
             // is_anonymous, so this form can render for users the PATCH
@@ -192,7 +200,7 @@ const useComplianceForm = ({
           // `complianceSchema` validated this payload before it went out, so a
           // rejection means something upstream disagrees with us — not a
           // learner typo.
-          Sentry.captureMessage("JIT compliance dialog: save rejected", {
+          Sentry.captureMessage("Compliance form: save rejected", {
             level: "warning",
             ...context,
           })
@@ -417,5 +425,5 @@ const ComplianceFormFields: React.FC<{ form: ComplianceFormState }> = ({
   )
 }
 
-export { useComplianceForm, ComplianceFormFields }
+export { useComplianceForm, ComplianceFormFields, REJECTED_FIELDS_INTRO }
 export type { UseComplianceFormOptions, ComplianceFormState }

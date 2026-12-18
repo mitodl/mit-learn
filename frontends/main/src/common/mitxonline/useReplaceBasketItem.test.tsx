@@ -1,11 +1,21 @@
 import { act, renderHook, setupLocationMock } from "@/test-utils"
+import { mockRouter } from "ol-test-utilities/mocks/nextNavigation"
 import React from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { makeBrowserQueryClient } from "@/app/getQueryClient"
 import { makeRequest, setMockResponse } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { mitxonlineLegacyUrl } from "@/common/mitxonline"
+import { FeatureFlags } from "@/common/feature_flags"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { useReplaceBasketItem } from "./useReplaceBasketItem"
+
+jest.mock("@/common/useFeatureFlag")
+const setLearnCart = (enabled: boolean) =>
+  jest
+    .mocked(useFeatureFlag)
+    .mockImplementation((flag) => flag === FeatureFlags.LearnCart && enabled)
+beforeEach(() => setLearnCart(false))
 
 // The compliance gate fetches the MITx Online user through react-query.
 const wrapper = ({ children }: { children: React.ReactNode }) => {
@@ -72,12 +82,13 @@ describe("useReplaceBasketItem", () => {
     )
   })
 
-  test("redirects after the sync mutate path succeeds", async () => {
+  test("redirects after the sync mutate path succeeds, without onRedirect", async () => {
     const assign = jest.mocked(window.location.assign)
+    const onRedirect = jest.fn()
     const { result } = renderHook(() => useReplaceBasketItem(), { wrapper })
 
     await act(async () => {
-      result.current.mutate(42)
+      result.current.mutate(42, undefined, { onRedirect })
     })
 
     expect(reset).toHaveBeenCalled()
@@ -94,6 +105,7 @@ describe("useReplaceBasketItem", () => {
         `/switch-session/?next=/cart/&basket_id=${BASKET.id}`,
       ),
     )
+    expect(onRedirect).not.toHaveBeenCalled()
   })
 
   test("routes checkout through MITxOnline's session-reset endpoint", async () => {
@@ -245,5 +257,31 @@ describe("useReplaceBasketItem with the product's target", () => {
 
     expect(mutateAsync).toHaveBeenCalledWith(42)
     expect(jest.mocked(window.location.assign)).toHaveBeenCalled()
+  })
+})
+
+describe("useReplaceBasketItem with the learn-cart flag on", () => {
+  setupLocationMock()
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    basketErrors.add = null
+    basketErrors.clear = null
+    setLearnCart(true)
+  })
+
+  test("skips the compliance check, replaces the basket and opens Learn's cart", async () => {
+    const target = { type: "course_run" as const, id: 5 }
+    const { result } = renderHook(() => useReplaceBasketItem(), { wrapper })
+
+    await act(async () => {
+      await result.current.mutateAsync(42, target)
+    })
+
+    expect(makeRequest).not.toHaveBeenCalled()
+    expect(clearMutateAsync).toHaveBeenCalled()
+    expect(mutateAsync).toHaveBeenCalledWith(42)
+    expect(mockRouter.pathname).toBe("/cart")
+    expect(jest.mocked(window.location.assign)).not.toHaveBeenCalled()
   })
 })
