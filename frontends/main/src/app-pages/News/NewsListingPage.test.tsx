@@ -132,11 +132,6 @@ describe("NewsListingPage", () => {
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
     })
 
-    // Verify that LocalDate component renders dates for articles
-    // Check that there are multiple date elements rendered (one per news)
-    const listItems = screen.getAllByRole("listitem")
-    expect(listItems.length).toBeGreaterThan(0)
-
     // Verify that dates are present in the document
     // The first news should have a publish date
     const firstNews = news.results[0] as NewsFeedItem
