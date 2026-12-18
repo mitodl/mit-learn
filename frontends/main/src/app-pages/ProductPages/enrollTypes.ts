@@ -1,5 +1,6 @@
 import React from "react"
 import type { EnrollActionKind } from "@/common/analytics"
+import type { DiscountKind } from "@/common/mitxonline"
 
 export type { EnrollActionKind }
 
@@ -40,7 +41,7 @@ export type AppliedSavings = {
   todaysPrice: string
   /** The credited purchase, when the discount names one. */
   sourceTitle: string | null
-  kind: "credit" | "aid" | "other"
+  kind: DiscountKind
 }
 
 /**

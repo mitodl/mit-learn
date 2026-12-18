@@ -8,6 +8,10 @@ import type {
 } from "@mitodl/mitxonline-api-axios/v2"
 import { NodeTypeEnum } from "@mitodl/mitxonline-api-axios/v2"
 import {
+  DiscountTypeEnum,
+  PaymentTypeEnum,
+} from "@mitodl/mitxonline-api-axios/v0"
+import {
   EnrollmentModeEnum,
   ProgramEnrollmentModeEnum,
 } from "@mitodl/mitxonline-api-axios/v3"
@@ -73,6 +77,31 @@ type PriceRange = {
   min: number
   max: number
 }
+
+type DiscountKind = "credit" | "aid" | "other"
+
+/**
+ * Which of the two discounts with a rule behind them a discount is, if either,
+ * from the fields a pricing quote's discount and a basket's share.
+ *
+ * "credit" keys on the discount type rather than the redemption type, which
+ * holds because mitxonline's `paid_amount_off_discount_shape` CheckConstraint
+ * makes paid-amount-off imply the program-child-purchase redemption type — the
+ * constraint, not the product-link rule, is what rules out any other pairing.
+ * A course therefore reaches "aid" or "other" and never "credit": a
+ * paid-amount-off discount is only ever funded by resolving a program's
+ * requirement tree, and `_program_for_product` returns None for a product that
+ * does not sell a program, so no source resolves and no amount arrives.
+ */
+const discountKind = (discount: {
+  discount_type: DiscountTypeEnum
+  payment_type?: string | null
+}): DiscountKind =>
+  discount.discount_type === DiscountTypeEnum.PaidAmountOff
+    ? "credit"
+    : discount.payment_type === PaymentTypeEnum.FinancialAssistance
+      ? "aid"
+      : "other"
 
 /**
  * The price range a course or program advertises, or null when it advertises a
@@ -457,6 +486,7 @@ export {
   ENROLL_FAILURE_MESSAGE,
   formatPrice,
   formatMoney,
+  discountKind,
   formatPriceRange,
   formatResourcePrice,
   toPriceRange,
@@ -474,6 +504,7 @@ export {
   isPaidProgramEnrollmentMode,
 }
 export type {
+  DiscountKind,
   PriceRange,
   EnrollmentType,
   CourseEnrollmentAction,
