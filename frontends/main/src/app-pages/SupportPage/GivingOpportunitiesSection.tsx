@@ -275,7 +275,7 @@ const GivingOpportunitiesSection: React.FC = () => (
                 <ItemSummary>{item.summary}</ItemSummary>
               </SummaryText>
             </Summary>
-            <Details id={`${item.id}-content`}>
+            <Details>
               <p>{item.intro}</p>
               <Supports>
                 {item.supports.map((text) => (

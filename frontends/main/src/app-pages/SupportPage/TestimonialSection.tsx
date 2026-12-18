@@ -249,9 +249,13 @@ const Arrows = styled.div({
   padding: "8px",
 })
 
-/** Silver gray, as in the design; it wraps around, so it is never disabled. */
+/**
+ * Gray, as in the design; it wraps around, so it is never disabled. The
+ * design's Silver Gray is 2.77:1 on the section's background, below the 3:1
+ * WCAG asks of icons, so this uses the darker shade.
+ */
 const PreviousButton = styled(ActionButton)(({ theme }) => ({
-  color: theme.custom.colors.silverGray,
+  color: theme.custom.colors.silverGrayDark,
 }))
 
 /** Roughly the loaded content's height, so the page doesn't jump. */
