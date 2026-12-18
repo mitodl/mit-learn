@@ -346,13 +346,14 @@ const CheckoutNoticeAlert: React.FC<{ checkout: CartCheckout }> = ({
 const PaymentActions = styled.div({
   display: "flex",
   flexDirection: "column",
-  gap: "8px",
 })
 
-const UnsavedNote = styled.p(({ theme }) => ({
+/** Spaced by margin, not gap, so an empty status region takes no room. */
+const PaymentNote = styled.p(({ theme }) => ({
   ...theme.typography.body2,
   color: theme.custom.colors.darkGray2,
-  margin: 0,
+  margin: "8px 0 0",
+  "&:empty": { marginTop: 0 },
 }))
 
 /**
@@ -367,8 +368,11 @@ const CartPayment: React.FC<{
   checkout: CartCheckout
   address: CartAddressState
   disabled: boolean
-}> = ({ checkout, address, disabled }) => {
+  /** The order costs something; a free one never reaches the payment page. */
+  paymentDue: boolean
+}> = ({ checkout, address, disabled, paymentDue }) => {
   const noteId = useId()
+  const stripeNoteId = useId()
   const submitsForm = address.view === "complete"
   const unsaved = address.view === "edit" && address.formDirty
   const working = checkout.pending || address.formBusy
@@ -392,7 +396,11 @@ const CartPayment: React.FC<{
               },
             })}
         disabled={working || disabled || unsaved}
-        aria-describedby={unsaved ? noteId : undefined}
+        aria-describedby={
+          [unsaved && noteId, paymentDue && stripeNoteId]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
         endIcon={
           working ? (
             <LoadingSpinner color="inherit" loading={true} size={16} />
@@ -402,9 +410,14 @@ const CartPayment: React.FC<{
         Continue to payment
       </Button>
       {/* Mounted empty, so the note is announced when it appears. */}
-      <UnsavedNote id={noteId} role="status">
+      <PaymentNote id={noteId} role="status">
         {unsaved ? "Save your address to continue to payment." : null}
-      </UnsavedNote>
+      </PaymentNote>
+      {paymentDue ? (
+        <PaymentNote id={stripeNoteId}>
+          You'll enter your payment details on Stripe's secure checkout page.
+        </PaymentNote>
+      ) : null}
     </PaymentActions>
   )
 }

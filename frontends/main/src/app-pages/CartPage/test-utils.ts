@@ -21,7 +21,7 @@ const setupCourseRunBasket = ({
   prices?: Partial<
     Pick<
       BasketWithProduct,
-      "total_price" | "discounted_price" | "tax_amount" | "taxes"
+      "total_price" | "discounted_price" | "tax_amount" | "taxes" | "discounts"
     >
   >
 } = {}) => {
@@ -71,8 +71,9 @@ const UK_COUNTRIES = [{ code: "GB", name: "United Kingdom", states: [] }]
 
 /** The amount in the order summary's row labeled `label`. */
 const getSummaryAmount = (label: string) =>
-  within(screen.getByRole("region", { name: "Order summary" })).getByText(label)
-    .nextElementSibling?.textContent
+  within(screen.getByRole("region", { name: "Order summary" }))
+    .getByText(label)
+    .closest("dt")?.nextElementSibling?.textContent
 
 export {
   setupCourseRunBasket,

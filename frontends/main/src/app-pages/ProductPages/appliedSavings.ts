@@ -16,20 +16,33 @@ const toNumericPrice = (value: unknown): number | null => {
 }
 
 /**
+ * Which of the two discounts with a rule behind them a discount is, if either,
+ * from the fields a pricing quote's discount and a basket's share.
+ *
+ * "credit" keys on the discount type rather than the redemption type, which
+ * holds because mitxonline's `paid_amount_off_discount_shape` CheckConstraint
+ * makes paid-amount-off imply the program-child-purchase redemption type — the
+ * constraint, not the product-link rule, is what rules out any other pairing.
+ * A course therefore reaches "aid" or "other" and never "credit": a
+ * paid-amount-off discount is only ever funded by resolving a program's
+ * requirement tree, and `_program_for_product` returns None for a product that
+ * does not sell a program, so no source resolves and no amount arrives.
+ */
+export const discountKind = (discount: {
+  discount_type: DiscountTypeEnum
+  payment_type?: string | null
+}): AppliedSavings["kind"] =>
+  discount.discount_type === DiscountTypeEnum.PaidAmountOff
+    ? "credit"
+    : discount.payment_type === PaymentTypeEnum.FinancialAssistance
+      ? "aid"
+      : "other"
+
+/**
  * The rows a quote subtracts into, or null when it takes nothing off. Shared by
  * the course and program price hooks: the quote answers the same question for
  * either product, and the wording that differs between them belongs to the
  * views, not here.
- *
- * `kind` distinguishes the two discounts with a rule behind them. "credit" keys
- * on the discount type rather than the redemption type, which holds because
- * mitxonline's `paid_amount_off_discount_shape` CheckConstraint makes
- * paid-amount-off imply the program-child-purchase redemption type — the
- * constraint, not the product-link rule, is what rules out any other pairing.
- * A course quote therefore reaches "aid" or "other" and never "credit": a
- * paid-amount-off discount is only ever funded by resolving a program's
- * requirement tree, and `_program_for_product` returns None for a product that
- * does not sell a program, so no source resolves and no amount arrives.
  */
 export const toAppliedSavings = (
   quote: UserPricingProduct | undefined,
@@ -44,12 +57,7 @@ export const toAppliedSavings = (
     amountOff: formatPrice(amountOff),
     todaysPrice: formatPrice(quote.user_price),
     sourceTitle: discount.source?.title ?? null,
-    kind:
-      discount.discount_type === DiscountTypeEnum.PaidAmountOff
-        ? "credit"
-        : discount.payment_type === PaymentTypeEnum.FinancialAssistance
-          ? "aid"
-          : "other",
+    kind: discountKind(discount),
   }
 }
 

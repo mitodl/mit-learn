@@ -8,7 +8,9 @@ import { Link, Skeleton, styled } from "ol-components"
 import { orderQueries } from "api/mitxonline-hooks/orders"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
-import { DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
+import { CART_VIEW, DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
+import { FeatureFlags } from "@/common/feature_flags"
+import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { analytics } from "@/common/analytics"
 import {
   ENROLLMENT_STATUS_PARAM,
@@ -18,6 +20,7 @@ import {
   ORDER_STATUS_PARAM,
   ORDER_ID_PARAM,
   EnrollmentAlertStatus,
+  legacyCartUrl,
   OrderAlertStatus,
 } from "@/common/mitxonline"
 import {
@@ -141,12 +144,23 @@ const PaidGenericSuccessCopy: React.FC = () => (
   </>
 )
 
-const ErrorAlert: React.FC<{ copy: ErrorAlertCopy; supportEmail: string }> = ({
-  copy,
-  supportEmail,
-}) => (
+const ErrorAlert: React.FC<{
+  copy: ErrorAlertCopy
+  supportEmail: string
+  /** Where the copy's cart link goes. */
+  cartHref?: string
+}> = ({ copy, supportEmail, cartHref }) => (
   <Alert severity="error" closable label={copy.label}>
     {copy.message}
+    {copy.returnToCart && cartHref ? (
+      <>
+        {" "}
+        <UnderlinedLink color="red" href={cartHref}>
+          Return to your cart
+        </UnderlinedLink>
+        .
+      </>
+    ) : null}
     {copy.contactSupport ? (
       <>
         {" "}
@@ -319,6 +333,11 @@ const EnrollmentRedirectAlert: React.FC = () => {
   const request = useConsumeSearchParamsOnce(parseAlertRequest)
   const supportEmail = env("NEXT_PUBLIC_MITOL_SUPPORT_EMAIL") || ""
   const queryClient = useQueryClient()
+  // A Stripe return from MITx Online's own cart lands here too, so the alerts
+  // aren't behind the flag; the cart link follows it.
+  const cartHref = useFeatureFlag(FeatureFlags.LearnCart)
+    ? CART_VIEW
+    : legacyCartUrl()
 
   const mitxOnlineUserQuery = useQuery({
     ...mitxUserQueries.me(),
@@ -381,7 +400,13 @@ const EnrollmentRedirectAlert: React.FC = () => {
   }
 
   if (request?.kind === "paymentError") {
-    return <ErrorAlert copy={request.copy} supportEmail={supportEmail} />
+    return (
+      <ErrorAlert
+        copy={request.copy}
+        supportEmail={supportEmail}
+        cartHref={cartHref}
+      />
+    )
   }
 
   if (request?.kind === "paymentProcessing") {
@@ -408,7 +433,13 @@ const EnrollmentRedirectAlert: React.FC = () => {
         ? undefined
         : lookupCopy(PAYMENT_ERROR_COPY, processingState)
     if (paymentErrorCopy) {
-      return <ErrorAlert copy={paymentErrorCopy} supportEmail={supportEmail} />
+      return (
+        <ErrorAlert
+          copy={paymentErrorCopy}
+          supportEmail={supportEmail}
+          cartHref={cartHref}
+        />
+      )
     }
 
     return (

@@ -10,6 +10,11 @@ type ErrorAlertCopy = {
   message: string
   /** Whether to follow the message with a "Contact Support" link. */
   contactSupport: boolean
+  /**
+   * Whether to link back to the cart. A failed payment leaves the basket in
+   * place: MITx Online deletes it only once an order is fulfilled.
+   */
+  returnToCart?: boolean
 }
 
 const GENERIC_ENROLLMENT_ERROR: ErrorAlertCopy = {
@@ -62,6 +67,7 @@ const PAYMENT_ERROR_COPY: Partial<
     label: "Payment Error - ",
     message: "Your payment was declined. Please try again.",
     contactSupport: false,
+    returnToCart: true,
   },
   [OrderAlertStatus.CANCELED]: {
     label: "Payment Error - ",
@@ -72,6 +78,7 @@ const PAYMENT_ERROR_COPY: Partial<
     label: "Payment Error - ",
     message: "There was an error processing your payment. Please try again.",
     contactSupport: true,
+    returnToCart: true,
   },
 }
 

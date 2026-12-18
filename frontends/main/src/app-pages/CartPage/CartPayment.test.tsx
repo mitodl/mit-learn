@@ -98,6 +98,8 @@ const continueButton = () =>
 const clickContinue = async () => user.click(await continueButton())
 
 const DECLINED = "We can't complete your enrollment. Error code: CS_700."
+const STRIPE_NOTE =
+  "You'll enter your payment details on Stripe's secure checkout page."
 
 describe("CartPage payment", () => {
   setupLocationMock()
@@ -116,6 +118,21 @@ describe("CartPage payment", () => {
     const checkIndex = calls.indexOf(eligibilityUrl(run.id))
     expect(checkIndex).toBeGreaterThanOrEqual(0)
     expect(checkIndex).toBeLessThan(calls.indexOf(mitxUrls.baskets.checkout()))
+  })
+
+  test("Continue says payment happens on Stripe", async () => {
+    setupCart()
+    renderWithProviders(<CartPage />)
+
+    expect(await continueButton()).toHaveAccessibleDescription(STRIPE_NOTE)
+  })
+
+  test("a free order says nothing about Stripe", async () => {
+    setupCart({ prices: { discounted_price: "0.00" } })
+    renderWithProviders(<CartPage />)
+
+    expect(await continueButton()).not.toHaveAccessibleDescription()
+    expect(screen.queryByText(STRIPE_NOTE)).not.toBeInTheDocument()
   })
 
   test("Continue doesn't check again an address that passed on Save", async () => {
@@ -235,11 +252,16 @@ describe("CartPage payment", () => {
 
     expect(await continueButton()).toBeDisabled()
     expect(await continueButton()).toHaveAccessibleDescription(
+      `Save your address to continue to payment. ${STRIPE_NOTE}`,
+    )
+    const unsaved = screen.getByText(
       "Save your address to continue to payment.",
     )
+    expect(unsaved).toHaveAttribute("role", "status")
     expect(
-      screen.getByText("Save your address to continue to payment."),
-    ).toHaveAttribute("role", "status")
+      unsaved.compareDocumentPosition(screen.getByText(STRIPE_NOTE)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(async () => expect(await continueButton()).toBeEnabled())
   })

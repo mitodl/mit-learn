@@ -124,14 +124,19 @@ const mitxonlineLegacyUrl = (relative: string) => {
  * enough to be shown, and to check out with, someone else's cart. The bounce
  * discards that session so the cart page authenticates as the current user.
  *
- * `basket_id` names the basket we just filled, over an API call made on Learn's
- * own domain where the session is known to be right. MITxOnline compares it
- * against the basket its session actually owns and bounces back through the
- * reset if they disagree, so the hand-off fails safe even if the reset above
- * does not take.
+ * `basketId`, when Learn has just filled the basket over an API call made on
+ * its own domain where the session is known to be right, names that basket.
+ * MITxOnline compares it against the basket its session actually owns and
+ * bounces back through the reset if they disagree, so the hand-off fails safe
+ * even if the reset above does not take. Without it the cart shows the basket
+ * the session owns.
  */
-const legacyCartUrl = (basketId: number) =>
-  mitxonlineLegacyUrl(`/switch-session/?next=/cart/&basket_id=${basketId}`)
+const legacyCartUrl = (basketId?: number) =>
+  mitxonlineLegacyUrl(
+    basketId === undefined
+      ? "/switch-session/?next=/cart/"
+      : `/switch-session/?next=/cart/&basket_id=${basketId}`,
+  )
 
 type EnrollmentType = "none" | "free" | "paid" | "both"
 
