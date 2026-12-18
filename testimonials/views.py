@@ -30,15 +30,19 @@ class AttestationViewSet(ReadOnlyModelViewSet):
 
     serializer_class = AttestationSerializer
     queryset = (
-        Attestation.objects.filter(
-            Q(publish_date__isnull=True) | Q(publish_date__lte=now_in_utc())
-        )
-        .order_by("position", "-updated_on")
+        Attestation.objects.order_by("position", "-updated_on")
         .select_related("course")
         .prefetch_related("channels", "offerors")
-        .all()
     )
     pagination_class = LargePagination
     filter_backends = [MultipleOptionsFilterBackend]
     filterset_class = AttestationFilter
     permission_classes = [AnonymousAccessReadonlyPermission]
+
+    def get_queryset(self):
+        """Return published attestations, as of the time of each request"""
+        return (
+            super()
+            .get_queryset()
+            .filter(Q(publish_date__isnull=True) | Q(publish_date__lte=now_in_utc()))
+        )

@@ -148,6 +148,21 @@ def test_attestation_published(client):
     assert hidden_attestations_found == 0
 
 
+def test_attestation_scheduled_publish(client):
+    """A scheduled attestation is listed once its publish date passes."""
+
+    Attestation.objects.all().delete()
+    publish_date = now_in_utc() + timedelta(days=1)
+    attestation = AttestationFactory.create(publish_date=publish_date)
+
+    list_url = reverse("testimonials:v0:testimonials_api-list")
+    assert client.get(list_url).json()["count"] == 0
+
+    with freeze_time(publish_date + timedelta(minutes=1)):
+        results = client.get(list_url).json()["results"]
+    assert [result["id"] for result in results] == [attestation.id]
+
+
 def test_attestation_order(client):
     """
     Test that attestations are displayed in the correct order.
