@@ -3469,7 +3469,7 @@ def test_load_playlist_create_videos_false(
 
 
 def test_load_playlist_create_videos_false_most_restrictive_license(
-    mocker, mock_get_similar_topics_qdrant
+    mocker, mock_get_similar_topics_decision
 ):
     """
     A content-file playlist gets the most restrictive license of the videos it
