@@ -31,7 +31,7 @@ describe("api runtime configuration", () => {
     await expect(mitxAxios.get("/api/v0/baskets/")).rejects.toThrow(
       /configureApiClients/,
     )
-    await expect(basketsApi.basketsCheckoutRetrieve()).rejects.toThrow(
+    await expect(basketsApi.basketsList()).rejects.toThrow(
       /configureApiClients/,
     )
   })
@@ -117,12 +117,10 @@ describe("api runtime configuration", () => {
 
   test("MITx generated clients use the configured singleton axios instance", async () => {
     configureApiClients(makeConfig())
-    setMockResponse.get("https://mitx.example.edu/api/v0/baskets/checkout/", {
-      ok: true,
-    })
+    setMockResponse.get("https://mitx.example.edu/api/v0/baskets/", [])
 
-    const response = await basketsApi.basketsCheckoutRetrieve()
+    const response = await basketsApi.basketsList()
 
-    expect(response.data).toEqual({ ok: true })
+    expect(response.data).toEqual([])
   })
 })

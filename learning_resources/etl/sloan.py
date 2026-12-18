@@ -105,7 +105,7 @@ def parse_datetime(value):
         datetime: the parsed datetime
     """  # noqa: D401
     return (
-        parse(value).replace(tzinfo=ZoneInfo("US/Eastern")).astimezone(UTC)
+        parse(value).replace(tzinfo=ZoneInfo("America/New_York")).astimezone(UTC)
         if value
         else None
     )

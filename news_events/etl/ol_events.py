@@ -156,7 +156,7 @@ def transform_event(event_data: dict) -> dict or None:
     event_path = attributes.get("path", {}).get("alias", "")
     dt = attributes.get("field_event_date", {}).get("value")
     dt_utc = (
-        parser.parse(dt).replace(tzinfo=ZoneInfo("US/Eastern")).astimezone(UTC)
+        parser.parse(dt).replace(tzinfo=ZoneInfo("America/New_York")).astimezone(UTC)
         if dt
         else None
     )
