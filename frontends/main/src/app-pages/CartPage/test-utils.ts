@@ -51,21 +51,21 @@ const setupCourseRunBasket = ({
   return { basket, course, run, setBasket }
 }
 
+/** A complete UK address, so the form shows no state or postal code. */
+const UK_ADDRESS = {
+  first_name: "Ada",
+  last_name: "Lovelace",
+  country: "GB",
+  street_address_1: "1 Main St",
+  city: "London",
+}
+
 /**
- * A complete profile in the UK, so the form shows no state or postal code.
- * Serve `UK_COUNTRIES` as the country list with it.
+ * A complete profile at `UK_ADDRESS`. Serve `UK_COUNTRIES` as the country list
+ * with it.
  */
 const ukProfile = (overrides: Partial<User> = {}) =>
-  factories.user.user({
-    legal_address: {
-      first_name: "Ada",
-      last_name: "Lovelace",
-      country: "GB",
-      street_address_1: "1 Main St",
-      city: "London",
-    },
-    ...overrides,
-  })
+  factories.user.user({ legal_address: UK_ADDRESS, ...overrides })
 
 const UK_COUNTRIES = [{ code: "GB", name: "United Kingdom", states: [] }]
 
@@ -74,4 +74,10 @@ const getSummaryAmount = (label: string) =>
   within(screen.getByRole("region", { name: "Order summary" })).getByText(label)
     .nextElementSibling?.textContent
 
-export { setupCourseRunBasket, getSummaryAmount, ukProfile, UK_COUNTRIES }
+export {
+  setupCourseRunBasket,
+  getSummaryAmount,
+  ukProfile,
+  UK_ADDRESS,
+  UK_COUNTRIES,
+}

@@ -102,13 +102,18 @@ const CartContents: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
           />
         </Column>
         <Column>
+          {/* A code waits for the form's save, which can change the tax. */}
           <OrderSummary
             basket={basket}
             addDiscount={addDiscount}
-            disabled={checkout.pending}
+            disabled={checkout.pending || address.formBusy}
           />
-          {address.view === "summary" ? (
-            <CartPayment checkout={checkout} disabled={addDiscount.isPending} />
+          {address.view && address.view !== "declined" ? (
+            <CartPayment
+              checkout={checkout}
+              address={address}
+              disabled={addDiscount.isPending}
+            />
           ) : null}
         </Column>
       </Columns>

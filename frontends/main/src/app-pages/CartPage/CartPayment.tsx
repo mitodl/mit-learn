@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useId, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next-nprogress-bar"
 import type { AxiosError } from "axios"
@@ -343,28 +343,71 @@ const CheckoutNoticeAlert: React.FC<{ checkout: CartCheckout }> = ({
   )
 }
 
+const PaymentActions = styled.div({
+  display: "flex",
+  flexDirection: "column",
+  gap: "8px",
+})
+
+const UnsavedNote = styled.p(({ theme }) => ({
+  ...theme.typography.body2,
+  color: theme.custom.colors.darkGray2,
+  margin: 0,
+}))
+
 /**
- * "Continue to payment", disabled while a checkout is in flight, or while
- * `disabled` (e.g. a discount code is being applied).
+ * "Continue to payment". With the address form open on a profile to complete,
+ * it submits that form, which saves, checks and then starts checkout. With
+ * Edit's form open it closes the form and checks out with the saved address,
+ * unless the form has changes to save first. It waits while checkout or the
+ * form's save is in flight, or while `disabled` (e.g. a discount code is being
+ * applied).
  */
-const CartPayment: React.FC<{ checkout: CartCheckout; disabled: boolean }> = ({
-  checkout,
-  disabled,
-}) => (
-  <Button
-    variant="primary"
-    size="large"
-    onClick={() => checkout.start()}
-    disabled={checkout.pending || disabled}
-    endIcon={
-      checkout.pending ? (
-        <LoadingSpinner color="inherit" loading={true} size={16} />
-      ) : undefined
-    }
-  >
-    Continue to payment
-  </Button>
-)
+const CartPayment: React.FC<{
+  checkout: CartCheckout
+  address: CartAddressState
+  disabled: boolean
+}> = ({ checkout, address, disabled }) => {
+  const noteId = useId()
+  const submitsForm = address.view === "complete"
+  const unsaved = address.view === "edit" && address.formDirty
+  const working = checkout.pending || address.formBusy
+  return (
+    <PaymentActions>
+      <Button
+        variant="primary"
+        size="large"
+        {...(submitsForm
+          ? { type: "submit", form: address.formId }
+          : {
+              onClick: () => {
+                // Edits typed while checkout runs would be dropped unsaved.
+                if (address.view === "edit") {
+                  address.showSummary({
+                    checked: address.checked,
+                    focusEdit: false,
+                  })
+                }
+                checkout.start()
+              },
+            })}
+        disabled={working || disabled || unsaved}
+        aria-describedby={unsaved ? noteId : undefined}
+        endIcon={
+          working ? (
+            <LoadingSpinner color="inherit" loading={true} size={16} />
+          ) : undefined
+        }
+      >
+        Continue to payment
+      </Button>
+      {/* Mounted empty, so the note is announced when it appears. */}
+      <UnsavedNote id={noteId} role="status">
+        {unsaved ? "Save your address to continue to payment." : null}
+      </UnsavedNote>
+    </PaymentActions>
+  )
+}
 
 export default CartPayment
 export { CheckoutNoticeAlert, useCartCheckout }
