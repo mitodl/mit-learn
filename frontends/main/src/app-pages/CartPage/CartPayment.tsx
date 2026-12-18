@@ -18,12 +18,12 @@ const PaymentNote = styled.p(({ theme }) => ({
 }))
 
 /**
- * "Continue to payment". With the address form open on a profile to complete,
- * it submits that form, which saves, checks and then starts checkout. With
- * Edit's form open it closes the form and checks out with the saved address,
- * unless the form has changes to save first. It waits while checkout or the
- * form's save is in flight, or while `disabled` (e.g. a discount code is being
- * applied).
+ * "Continue to payment", or "Complete enrollment" when nothing is due. With the
+ * address form open on a profile to complete, it submits that form, which
+ * saves, checks and then starts checkout. With Edit's form open it closes the
+ * form and checks out with the saved address, unless the form has changes to
+ * save first. It waits while checkout or the form's save is in flight, or while
+ * `disabled` (e.g. a discount code is being applied).
  */
 const CartPayment: React.FC<{
   checkout: CartCheckout
@@ -37,6 +37,7 @@ const CartPayment: React.FC<{
   const submitsForm = address.view === "complete"
   const unsaved = address.view === "edit" && address.formDirty
   const working = checkout.pending || address.formBusy
+  const label = paymentDue ? "Continue to payment" : "Complete enrollment"
   return (
     <PaymentActions>
       <Button
@@ -65,11 +66,15 @@ const CartPayment: React.FC<{
           ) : undefined
         }
       >
-        Continue to payment
+        {label}
       </Button>
       {/* Mounted empty, so the note is announced when it appears. */}
       <PaymentNote id={noteId} role="status">
-        {unsaved ? "Save your address to continue to payment." : null}
+        {unsaved
+          ? paymentDue
+            ? "Save your address to continue to payment."
+            : "Save your address to complete enrollment."
+          : null}
       </PaymentNote>
       {paymentDue ? (
         <PaymentNote id={stripeNoteId}>

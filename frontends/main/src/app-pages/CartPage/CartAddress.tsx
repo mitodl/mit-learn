@@ -24,8 +24,8 @@ import { CartCard, CartCardHeading } from "./CartCard"
  * - `summary`: the saved name and address, with Edit.
  * - `edit`: the form, opened by Edit, with Cancel and Save.
  * - `complete`: the form with no buttons of its own. The payment section's
- *   Continue submits it, which saves, checks and continues to payment. For a
- *   profile that isn't complete, or one checkout sent back with fields to fix.
+ *   button submits it, which saves, checks and starts checkout. For a profile
+ *   that isn't complete, or one checkout sent back with fields to fix.
  * - `declined`: the compliance check declined the learner (CS_700); editing
  *   can't help.
  */
@@ -309,7 +309,7 @@ const AddressIntro: React.FC = () => {
       </IntroText>
       <IntroText id={whyId} hidden={!open}>
         U.S. export regulations require MIT to check who enrolls, using your
-        legal name and address. They aren't used for billing.
+        legal name and address.
       </IntroText>
     </>
   )

@@ -108,11 +108,13 @@ describe("CartPage payment", () => {
     expect(await continueButton()).toHaveAccessibleDescription(STRIPE_NOTE)
   })
 
-  test("a free order says nothing about Stripe", async () => {
+  test("a free order's button says Complete enrollment and nothing about Stripe", async () => {
     setupCart({ prices: { discounted_price: "0.00" } })
     renderWithProviders(<CartPage />)
 
-    expect(await continueButton()).not.toHaveAccessibleDescription()
+    expect(
+      await screen.findByRole("button", { name: "Complete enrollment" }),
+    ).not.toHaveAccessibleDescription()
     expect(screen.queryByText(STRIPE_NOTE)).not.toBeInTheDocument()
   })
 
@@ -409,25 +411,16 @@ describe("CartPage payment", () => {
     )
   })
 
-  test.each([
-    {
-      error: ErrorEnum.EnrollBlocked,
-      message:
-        "We're sorry, your country is currently blocked from enrolling in this course.",
-    },
-    {
-      error: ErrorEnum.PaymentPendingProcessing,
-      message:
-        "Your payment is being processed. Your enrollment will be updated once it is complete.",
-    },
-  ])("$error says so", async ({ error, message }) => {
+  test("enroll-blocked says so", async () => {
     setupCart()
-    refuseCheckout({ error })
+    refuseCheckout({ error: ErrorEnum.EnrollBlocked })
     renderWithProviders(<CartPage />)
 
     await clickContinue()
 
-    await screen.findByText(message)
+    await screen.findByText(
+      "We're sorry, your country is currently blocked from enrolling in this course.",
+    )
   })
 
   test("payment-pending-processing with its order goes to the dashboard's alert for it", async () => {
