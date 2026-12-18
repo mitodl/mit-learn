@@ -9,6 +9,8 @@ import {
 import EnrollmentRedirectAlert from "./EnrollmentRedirectAlert"
 import { DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
 import * as mitxonline from "api/mitxonline-test-utils"
+import { makeRequest } from "api/test-utils"
+import type { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
 import { trackCheckoutCompleted } from "@/common/analytics/gtm"
 import { capturePostHog } from "@/common/analytics/posthog"
 import { PostHogEvents } from "@/common/constants"
@@ -340,47 +342,152 @@ describe("EnrollmentRedirectAlert", () => {
     ).toHaveAttribute("href", receiptView(17))
   })
 
-  test("links the processing alert to the order's receipt when the order is named", async () => {
-    renderWithProviders(<EnrollmentRedirectAlert />, {
-      url: "/dashboard?order_status=pending&order_id=17",
+  describe("while the order is processing", () => {
+    /**
+     * Mock the processing order's receipt and a status endpoint that returns
+     * `states` in turn, repeating the last one.
+     */
+    const setupProcessingOrder = (states: StateEnum[]) => {
+      const orderId = 17
+      const receipt = mitxonline.factories.orders.order({
+        id: orderId,
+        state: "pending",
+      })
+      setMockResponse.get(mitxonline.urls.orders.receipt(orderId), receipt)
+      let call = 0
+      setMockResponse.get(mitxonline.urls.orders.status(orderId), () => {
+        const state = states[Math.min(call, states.length - 1)]
+        call += 1
+        return mitxonline.factories.orders.orderStatus({ id: orderId, state })
+      })
+      const statusRequestCount = () =>
+        makeRequest.mock.calls.filter(
+          ([req]) => req.url === mitxonline.urls.orders.status(orderId),
+        ).length
+      return { orderId, receipt, statusRequestCount }
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
     })
 
-    expect(
-      await screen.findByRole("link", { name: "View your receipt" }),
-    ).toHaveAttribute("href", receiptView(17))
-  })
-
-  test("shows no receipt link for a processing alert without an order", async () => {
-    renderWithProviders(<EnrollmentRedirectAlert />, {
-      url: "/dashboard?order_status=pending",
+    afterEach(() => {
+      jest.useRealTimers()
     })
 
-    await screen.findByText(/Your payment is being processed/)
-    expect(
-      screen.queryByRole("link", { name: "View your receipt" }),
-    ).not.toBeInTheDocument()
-  })
+    test.each<StateEnum>(["pending", "review"])(
+      "shows the course from the receipt while confirming an order_status=%s payment",
+      async (orderStatus) => {
+        const { receipt, orderId } = setupProcessingOrder([orderStatus])
 
-  test.each(["pending", "review"])(
-    "shows payment processing alert for order_status=%s without fetching the receipt",
-    async (orderStatus) => {
-      const { location, queryClient } = renderWithProviders(
-        <EnrollmentRedirectAlert />,
-        { url: `/dashboard?order_status=${orderStatus}&order_id=17` },
-      )
+        const { location } = renderWithProviders(<EnrollmentRedirectAlert />, {
+          url: `/dashboard?order_status=${orderStatus}&order_id=${orderId}`,
+        })
+
+        const alert = await screen.findByRole("alert")
+        expect(alert).toHaveTextContent(
+          `Thank you!We're confirming your payment for "${receipt.lines[0].content_title}". This usually takes a few seconds.`,
+        )
+        expect(
+          screen.getByRole("link", { name: "View your receipt" }),
+        ).toHaveAttribute("href", receiptView(orderId))
+        await waitFor(() => {
+          expect(location.current.search).toBe("")
+        })
+        expect(trackCheckoutCompleted).not.toHaveBeenCalled()
+      },
+    )
+
+    test("switches to the success alert once the order is fulfilled", async () => {
+      const { receipt, orderId } = setupProcessingOrder([
+        "pending",
+        "fulfilled",
+      ])
+
+      const { queryClient } = renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+      const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries")
+      await screen.findByText(/We're confirming your payment/)
+
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
 
       const alert = await screen.findByRole("alert")
       expect(alert).toHaveTextContent(
-        /Thank you!.*Your payment is being processed\. Your enrollment will be updated once it is complete\./,
+        `You've enrolled in the certificate track for "${receipt.lines[0].content_title}". It has been added to My Learning.`,
       )
-      await waitFor(() => {
-        expect(location.current.search).toBe("")
+      expect(
+        screen.getByRole("link", { name: "View your receipt" }),
+      ).toHaveAttribute("href", receiptView(orderId))
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["mitxonline", "enrollments"],
       })
-      expect(queryClient.isFetching()).toBe(0)
+      expect(trackCheckoutCompleted).toHaveBeenCalledTimes(1)
+      expect(trackCheckoutCompleted).toHaveBeenCalledWith({
+        orderId,
+        courseName: receipt.lines[0].content_title,
+        value: Number(receipt.total_price_paid),
+        readableId: receipt.lines[0].readable_id,
+        contentType: receipt.lines[0].content_type,
+      })
+    })
+
+    test("shows the payment error alert if the order is declined", async () => {
+      const { orderId, statusRequestCount } = setupProcessingOrder([
+        "pending",
+        "declined",
+      ])
+
+      renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+      await screen.findByText(/We're confirming your payment/)
+
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
+
+      expect(
+        await screen.findByText(
+          /Your payment was declined\. Please try again\./,
+        ),
+      ).toBeInTheDocument()
+      const requests = statusRequestCount()
+      await act(() => jest.advanceTimersByTimeAsync(10_000))
+      expect(statusRequestCount()).toBe(requests)
       expect(trackCheckoutCompleted).not.toHaveBeenCalled()
-      expect(mockedPostHogCapture).not.toHaveBeenCalled()
-    },
-  )
+    })
+
+    test("stops polling after 30 seconds and says the payment is still processing", async () => {
+      const { orderId, statusRequestCount } = setupProcessingOrder(["pending"])
+
+      renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+      await screen.findByText(/We're confirming your payment/)
+
+      await act(() => jest.advanceTimersByTimeAsync(30_000))
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Your payment is being processed. Your enrollment will be updated once it is complete.",
+      )
+      const requests = statusRequestCount()
+      await act(() => jest.advanceTimersByTimeAsync(10_000))
+      expect(statusRequestCount()).toBe(requests)
+    })
+  })
+
+  test("shows the processing alert without fetching anything when the order is not named", async () => {
+    const { queryClient } = renderWithProviders(<EnrollmentRedirectAlert />, {
+      url: "/dashboard?order_status=pending",
+    })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your payment is being processed. Your enrollment will be updated once it is complete.",
+    )
+    expect(
+      screen.queryByRole("link", { name: "View your receipt" }),
+    ).not.toBeInTheDocument()
+    expect(queryClient.isFetching()).toBe(0)
+  })
 
   test.each([
     {

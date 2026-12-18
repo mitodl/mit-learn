@@ -2,10 +2,11 @@
 
 import { env } from "@/env"
 import React from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert } from "@mitodl/smoot-design"
 import { Link, Skeleton, styled } from "ol-components"
 import { orderQueries } from "api/mitxonline-hooks/orders"
+import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
 import { DASHBOARD_MY_LEARNING, receiptView } from "@/common/urls"
 import { analytics } from "@/common/analytics"
@@ -54,6 +55,19 @@ const PAYMENT_PROCESSING_STATUSES: string[] = [
   OrderAlertStatus.PENDING,
   OrderAlertStatus.REVIEW,
 ]
+
+/**
+ * How often, and for how long, to poll a processing order's status. The
+ * payment processor's webhook fulfills the order, usually within seconds of
+ * the learner's return, but a slow enrollment call can hold it up, and
+ * delayed payment methods (e.g. bank debits) can leave it pending for days.
+ */
+const ORDER_POLL_INTERVAL_MS = 2_000
+const ORDER_POLL_TIMEOUT_MS = 30_000
+
+/** Whether an order's state is final, so there is nothing left to wait for. */
+const isSettled = (state: string | undefined): boolean =>
+  state !== undefined && !PAYMENT_PROCESSING_STATUSES.includes(state)
 
 const BoldTitle = styled.strong(({ theme }) => ({
   fontWeight: theme.typography.fontWeightBold,
@@ -106,6 +120,19 @@ const ReceiptLink: React.FC<{ orderId?: number }> = ({ orderId }) =>
       </UnderlinedLink>
     </>
   )
+
+const ConfirmingPaymentCopy: React.FC<{ title?: string }> = ({ title }) => (
+  <>
+    {title ? (
+      <>
+        We're confirming your payment for "<BoldTitle>{title}</BoldTitle>".
+      </>
+    ) : (
+      "We're confirming your payment."
+    )}{" "}
+    This usually takes a few seconds.
+  </>
+)
 
 const PaidGenericSuccessCopy: React.FC = () => (
   <>
@@ -259,42 +286,92 @@ const parseAlertRequest = (
   return null
 }
 
+/**
+ * Poll a processing order's state until it settles or ORDER_POLL_TIMEOUT_MS
+ * passes. After that, the state is still re-checked when the learner returns
+ * to the tab.
+ */
+const usePolledOrderState = (orderId: number | undefined) => {
+  const [timedOut, setTimedOut] = React.useState(false)
+  React.useEffect(() => {
+    if (orderId === undefined) return
+    const timer = setTimeout(() => setTimedOut(true), ORDER_POLL_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [orderId])
+
+  const status = useQuery({
+    ...orderQueries.status(orderId ?? 0),
+    enabled: orderId !== undefined,
+    // The browser client's default staleTime is long enough to skip the
+    // refetch when the learner returns to the tab.
+    staleTime: 0,
+    refetchInterval: (query) =>
+      timedOut || isSettled(query.state.data?.state)
+        ? false
+        : ORDER_POLL_INTERVAL_MS,
+  })
+  const state = status.data?.state
+
+  return { state, polling: !timedOut && !isSettled(state) }
+}
+
 const EnrollmentRedirectAlert: React.FC = () => {
   const request = useConsumeSearchParamsOnce(parseAlertRequest)
   const supportEmail = env("NEXT_PUBLIC_MITOL_SUPPORT_EMAIL") || ""
+  const queryClient = useQueryClient()
 
   const mitxOnlineUserQuery = useQuery({
     ...mitxUserQueries.me(),
     enabled: request?.kind === "b2b",
   })
-  const paidReceipt = useQuery({
-    ...orderQueries.receipt(request?.kind === "paid" ? request.orderId : 0),
-    enabled: request?.kind === "paid",
+  const receiptOrderId =
+    request?.kind === "paid" || request?.kind === "paymentProcessing"
+      ? request.orderId
+      : undefined
+  const receipt = useQuery({
+    ...orderQueries.receipt(receiptOrderId ?? 0),
+    enabled: receiptOrderId !== undefined,
   })
+  const processingOrder = usePolledOrderState(
+    request?.kind === "paymentProcessing" ? request.orderId : undefined,
+  )
+  // The receipt's state counts until the first status response arrives.
+  const processingState = processingOrder.state ?? receipt.data?.state
+  const fulfilledWhileProcessing =
+    request?.kind === "paymentProcessing" &&
+    processingState === OrderAlertStatus.FULFILLED
+  const paymentConfirmed = request?.kind === "paid" || fulfilledWhileProcessing
+
+  React.useEffect(() => {
+    if (!fulfilledWhileProcessing) return
+    // The dashboard may have loaded its enrollments before the order was
+    // fulfilled.
+    queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })
+  }, [fulfilledWhileProcessing, queryClient])
 
   const checkoutCompletedTracked = React.useRef(false)
   React.useEffect(() => {
-    if (request?.kind !== "paid") return
-    if (paidReceipt.isPending) return
+    if (!paymentConfirmed || receiptOrderId === undefined) return
+    if (receipt.isPending) return
     if (checkoutCompletedTracked.current) return
     checkoutCompletedTracked.current = true
 
-    const parsedValue = paidReceipt.data
-      ? Number(paidReceipt.data.total_price_paid)
+    const parsedValue = receipt.data
+      ? Number(receipt.data.total_price_paid)
       : NaN
 
-    const courseName = paidReceipt.data?.lines[0]?.content_title
+    const courseName = receipt.data?.lines[0]?.content_title
     const value = Number.isNaN(parsedValue) ? null : parsedValue
 
-    const line = paidReceipt.data?.lines[0]
+    const line = receipt.data?.lines[0]
     analytics.checkoutCompleted({
-      orderId: request.orderId,
+      orderId: receiptOrderId,
       courseName,
       value,
       readableId: line?.readable_id,
       contentType: line?.content_type,
     })
-  }, [request, paidReceipt.isPending, paidReceipt.data])
+  }, [paymentConfirmed, receiptOrderId, receipt.isPending, receipt.data])
 
   if (request?.kind === "error") {
     const copy =
@@ -308,9 +385,39 @@ const EnrollmentRedirectAlert: React.FC = () => {
   }
 
   if (request?.kind === "paymentProcessing") {
+    if (request.orderId !== undefined && receipt.isPending) {
+      return <AlertPlaceholder severity="success" />
+    }
+
+    const title = receipt.data?.lines[0]?.content_title
+    if (fulfilledWhileProcessing) {
+      return (
+        <Alert severity="success" label="Success!">
+          {title ? (
+            <PaidSuccessCopy title={title} />
+          ) : (
+            <PaidGenericSuccessCopy />
+          )}
+          <ReceiptLink orderId={request.orderId} />
+        </Alert>
+      )
+    }
+
+    const paymentErrorCopy =
+      processingState === undefined
+        ? undefined
+        : lookupCopy(PAYMENT_ERROR_COPY, processingState)
+    if (paymentErrorCopy) {
+      return <ErrorAlert copy={paymentErrorCopy} supportEmail={supportEmail} />
+    }
+
     return (
       <Alert severity="success" label="Thank you!">
-        {PAYMENT_PROCESSING_COPY}
+        {request.orderId !== undefined && processingOrder.polling ? (
+          <ConfirmingPaymentCopy title={title} />
+        ) : (
+          PAYMENT_PROCESSING_COPY
+        )}
         <ReceiptLink orderId={request.orderId} />
       </Alert>
     )
@@ -350,11 +457,11 @@ const EnrollmentRedirectAlert: React.FC = () => {
   }
 
   if (request?.kind === "paid") {
-    if (paidReceipt.isPending) {
+    if (receipt.isPending) {
       return <AlertPlaceholder severity="success" />
     }
 
-    if (paidReceipt.isError) {
+    if (receipt.isError) {
       return (
         <Alert severity="success" label="Success!">
           <PaidGenericSuccessCopy />
@@ -363,7 +470,7 @@ const EnrollmentRedirectAlert: React.FC = () => {
       )
     }
 
-    const title = paidReceipt.data?.lines[0]?.content_title
+    const title = receipt.data?.lines[0]?.content_title
     return (
       <Alert severity="success" label="Success!">
         {title ? <PaidSuccessCopy title={title} /> : <PaidGenericSuccessCopy />}
