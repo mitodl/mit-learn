@@ -23,13 +23,17 @@ import { CartCard, CartCardHeading } from "./CartCard"
 /**
  * - `summary`: the saved name and address, with Edit.
  * - `edit`: the form, opened by Edit, with Cancel and Save.
- * - `complete`: the form with no Cancel, whose one button saves, checks and
- *   continues to payment: for a profile that isn't complete, or one checkout
- *   or the compliance check sent back with fields to fix.
+ * - `complete`: the form with no buttons of its own. The payment section's
+ *   Continue submits it, which saves, checks and continues to payment. For a
+ *   profile that isn't complete, or one checkout or the compliance check sent
+ *   back with fields to fix.
  * - `declined`: the compliance check declined the learner (CS_700); editing
  *   can't help.
  */
 type AddressView = "summary" | "edit" | "complete" | "declined"
+
+type FormStatus = { dirty: boolean; busy: boolean }
+const CLOSED_FORM: FormStatus = { dirty: false, busy: false }
 
 type CartAddressState = {
   /** Null until the profile has loaded. */
@@ -42,6 +46,14 @@ type CartAddressState = {
   rejectedFields: ComplianceField[]
   /** Edit should take focus when the summary mounts. */
   focusEdit: boolean
+  /** The form's `id`, for the submit button outside it. */
+  formId: string
+  /** The open form has changes that aren't saved. */
+  formDirty: boolean
+  /** The open form is saving, or running its check. */
+  formBusy: boolean
+  /** The open form reports its status here. */
+  reportForm: (status: FormStatus) => void
   edit: () => void
   showSummary: (opts: { checked: boolean; focusEdit: boolean }) => void
   /** Opens the form with no Cancel, highlighting `fields`. */
@@ -52,8 +64,8 @@ type CartAddressState = {
 
 /**
  * The address section's state, held by the page so the payment section can
- * read whether the address has been checked and send the learner back to the
- * form.
+ * read whether the address has been checked, submit or wait for the open form,
+ * and send the learner back to the form.
  */
 const useCartAddress = (): CartAddressState => {
   const user = useQuery(mitxUserQueries.me())
@@ -61,6 +73,8 @@ const useCartAddress = (): CartAddressState => {
   const [checked, setChecked] = useState(false)
   const [rejectedFields, setRejectedFields] = useState<ComplianceField[]>([])
   const [focusEdit, setFocusEdit] = useState(false)
+  const formId = useId()
+  const [formStatus, setFormStatus] = useState(CLOSED_FORM)
   // The profile picks only the first view. A save refetches it, complete, while
   // its compliance check is still running: following it then would swap the
   // form for the summary before the check could reject it.
@@ -73,6 +87,10 @@ const useCartAddress = (): CartAddressState => {
     checked,
     rejectedFields,
     focusEdit,
+    formId,
+    formDirty: formStatus.dirty,
+    formBusy: formStatus.busy,
+    reportForm: setFormStatus,
     edit: () => {
       setRejectedFields([])
       setView("edit")
@@ -229,6 +247,12 @@ const AddressForm: React.FC<{
     // Only when Edit opens the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  const { reportForm } = address
+  const { dirty } = form.formik
+  useEffect(() => {
+    reportForm({ dirty, busy: form.busy })
+    return () => reportForm(CLOSED_FORM)
+  }, [reportForm, dirty, form.busy])
 
   const handleCancel = () =>
     address.showSummary({ checked: address.checked, focusEdit: true })
@@ -237,41 +261,30 @@ const AddressForm: React.FC<{
   ) : undefined
 
   return (
-    <Form noValidate onSubmit={form.handleSubmit}>
+    <Form id={address.formId} noValidate onSubmit={form.handleSubmit}>
       {form.rejected.length > 0 ? (
         <RejectionNotice onlyHiddenField={form.onlyHiddenFieldRejected} />
       ) : null}
       <ComplianceFormFields form={form} />
-      <Actions>
-        {editing ? (
-          <>
-            <Button
-              variant="secondary"
-              onClick={handleCancel}
-              disabled={form.busy}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={form.busy}
-              endIcon={spinner}
-            >
-              Save
-            </Button>
-          </>
-        ) : (
+      {editing ? (
+        <Actions>
+          <Button
+            variant="secondary"
+            onClick={handleCancel}
+            disabled={form.busy}
+          >
+            Cancel
+          </Button>
           <Button
             variant="primary"
             type="submit"
             disabled={form.busy || busy}
             endIcon={spinner}
           >
-            Continue to payment
+            Save
           </Button>
-        )}
-      </Actions>
+        </Actions>
+      ) : null}
     </Form>
   )
 }
@@ -299,10 +312,7 @@ const DeclinedMessage: React.FC = () => {
 const CartAddress: React.FC<{
   address: CartAddressState
   target: EnrollmentTarget | null
-  /**
-   * Checkout, or a discount code, is in flight: Edit and "Continue to payment"
-   * wait for it.
-   */
+  /** Checkout, or a discount code, is in flight: Edit and Save wait for it. */
   busy: boolean
   /**
    * Called once the `complete` form has saved and its check, if any, came back

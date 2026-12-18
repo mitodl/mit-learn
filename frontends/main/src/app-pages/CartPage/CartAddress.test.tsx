@@ -28,6 +28,10 @@ const Harness: React.FC<{ onContinue?: () => void }> = ({
         busy={false}
         onContinue={onContinue}
       />
+      {/* Stands in for the payment section's Continue. */}
+      <button type="submit" form={address.formId}>
+        Submit
+      </button>
       <output aria-label="checked">{String(address.checked)}</output>
     </>
   )
@@ -137,25 +141,21 @@ describe("CartAddress", () => {
     )
   })
 
-  test("shows an incomplete profile as the form, with Continue to payment and no Cancel", async () => {
+  test("shows an incomplete profile as the form, with no buttons of its own", async () => {
     setupUser({ compliance_missing_fields: ["city"] })
     renderWithProviders(<Harness />)
 
-    await screen.findByRole("button", { name: "Continue to payment" })
-    expect(
-      screen.queryByRole("button", { name: "Cancel" }),
-    ).not.toBeInTheDocument()
+    await within(getSection()).findByRole("textbox", { name: "City" })
+    expect(within(getSection()).queryByRole("button")).not.toBeInTheDocument()
   })
 
-  test("Continue to payment on the incomplete form saves, checks and continues", async () => {
+  test("submitting the incomplete form saves, checks and continues", async () => {
     setupUser({ compliance_missing_fields: ["city"] })
     setEligibility({})
     const onContinue = jest.fn()
     renderWithProviders(<Harness onContinue={onContinue} />)
 
-    await user.click(
-      await screen.findByRole("button", { name: "Continue to payment" }),
-    )
+    await user.click(await screen.findByRole("button", { name: "Submit" }))
 
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
     expect(patchCalls()).toHaveLength(1)
@@ -168,9 +168,7 @@ describe("CartAddress", () => {
     const onContinue = jest.fn()
     renderWithProviders(<Harness onContinue={onContinue} />)
 
-    await user.click(
-      await screen.findByRole("button", { name: "Continue to payment" }),
-    )
+    await user.click(await screen.findByRole("button", { name: "Submit" }))
 
     await waitFor(() => expect(textbox("Last Name")).toHaveFocus())
     screen.getByText(

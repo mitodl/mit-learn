@@ -25,6 +25,7 @@ import CartPage from "./CartPage"
 import {
   getSummaryAmount,
   setupCourseRunBasket,
+  UK_ADDRESS,
   UK_COUNTRIES,
   ukProfile,
 } from "./test-utils"
@@ -172,15 +173,75 @@ describe("CartPage payment", () => {
     )
   })
 
-  test("Edit hides Continue to payment until the form is closed", async () => {
-    setupCart()
+  test("the incomplete profile's Continue to payment shows the form's errors and saves nothing", async () => {
+    setupCart({
+      profile: {
+        compliance_missing_fields: ["city"],
+        legal_address: { ...UK_ADDRESS, city: "" },
+      },
+    })
     renderWithProviders(<CartPage />)
 
+    await clickContinue()
+
+    const city = screen.getByRole("textbox", { name: "City" })
+    await waitFor(() => expect(city).toHaveFocus())
+    expect(city).toHaveAttribute("aria-invalid", "true")
+    expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(0)
+    expect(checkoutCalls()).toHaveLength(0)
+  })
+
+  test("while the incomplete profile saves, Continue and Apply wait", async () => {
+    setupCart({ profile: { compliance_missing_fields: ["city"] } })
+    setMockResponse.patch(mitxUrls.userMe.get(), later(null))
+    // The save goes on to checkout once the test's assertions are done.
+    setCheckout(factories.baskets.checkoutPayload())
+    renderWithProviders(<CartPage />)
+    await user.type(
+      await screen.findByRole("textbox", { name: "Discount code" }),
+      "SAVE",
+    )
+
+    await clickContinue()
+
+    const button = await continueButton()
+    expect(button).toBeDisabled()
+    within(button).getByRole("progressbar")
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled()
+  })
+
+  test("with Edit's form open and unchanged, Continue closes it and checks out with the saved address", async () => {
+    setupCart()
+    const payload = factories.baskets.checkoutPayload()
+    setCheckout(payload)
+    renderWithProviders(<CartPage />)
     await user.click(await screen.findByRole("button", { name: "Edit" }))
 
+    await clickContinue()
+
     expect(
-      screen.queryByRole("button", { name: "Continue to payment" }),
+      screen.queryByRole("textbox", { name: "City" }),
     ).not.toBeInTheDocument()
+    await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
+    expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(0)
+  })
+
+  test("changing Edit's form disables Continue until it's saved", async () => {
+    setupCart()
+    renderWithProviders(<CartPage />)
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+
+    await user.type(screen.getByRole("textbox", { name: "City" }), "shire")
+
+    expect(await continueButton()).toBeDisabled()
+    expect(await continueButton()).toHaveAccessibleDescription(
+      "Save your address to continue to payment.",
+    )
+    expect(
+      screen.getByText("Save your address to continue to payment."),
+    ).toHaveAttribute("role", "status")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(async () => expect(await continueButton()).toBeEnabled())
   })
 
   test("a non-Stripe gateway hands the learner to MITx Online's cart", async () => {
@@ -540,6 +601,27 @@ describe("CartPage payment", () => {
     expect(await continueButton()).toBeDisabled()
     expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled()
+  })
+
+  test("while a discount code is being applied, Edit's Save waits", async () => {
+    const { basket } = setupCart()
+    setMockResponse.post(
+      mitxUrls.baskets.addDiscount("SAVE"),
+      later(factories.baskets.addDiscountResponse(basket)),
+    )
+    renderWithProviders(<CartPage />)
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+    await user.type(
+      screen.getByRole("textbox", { name: "Discount code" }),
+      "SAVE",
+    )
+
+    await user.click(screen.getByRole("button", { name: "Apply" }))
+
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
+    )
   })
 
   test("while a discount code is being applied, Continue waits", async () => {
