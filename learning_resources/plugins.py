@@ -5,7 +5,7 @@ import logging
 from django.apps import apps
 from django.db import transaction
 
-from learning_resources.constants import FAVORITES_TITLE
+from learning_resources.constants import FAVORITES_DESCRIPTION, FAVORITES_TITLE
 from learning_resources.models import UserList
 
 log = logging.getLogger(__name__)
@@ -24,7 +24,9 @@ class FavoritesListPlugin:
             user_data(dict): the user data
         """
         UserList.objects.get_or_create(
-            author=user, title=FAVORITES_TITLE, defaults={"description": "My Favorites"}
+            author=user,
+            title=FAVORITES_TITLE,
+            defaults={"description": FAVORITES_DESCRIPTION},
         )
 
 
