@@ -154,7 +154,8 @@ def load_model_topics(resource, *, created, fallback=None):
     Args:
         resource (LearningResource): the resource to tag
         created (bool): whether the resource was just created
-        fallback (list of dict): topics to use if the model picks none
+        fallback (iterable of dict): topics to use if the model picks none,
+            read only then: pass a QuerySet to skip the query otherwise
 
     Returns:
         bool: False if the resource was deleted while the model was answering,
@@ -2048,7 +2049,8 @@ def load_video_with_content_file(
     if not load_model_topics(
         learning_resource,
         created=created,
-        fallback=[{"name": topic.name} for topic in parent_resource.topics.all()],
+        # a QuerySet, so the course's topics are read only if they are needed
+        fallback=parent_resource.topics.values("name"),
     ):
         return None
 
