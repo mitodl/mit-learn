@@ -143,7 +143,7 @@ def test_attestation_published(client):
     for attestation in response["results"]:
         for hidden_attestation in hidden_attestation_batch:
             if hidden_attestation.id == attestation["id"]:
-                hidden_attestation_batch += 1
+                hidden_attestations_found += 1
 
     assert hidden_attestations_found == 0
 
