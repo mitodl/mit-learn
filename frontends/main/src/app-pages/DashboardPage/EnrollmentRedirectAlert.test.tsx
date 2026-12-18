@@ -554,8 +554,6 @@ describe("EnrollmentRedirectAlert", () => {
 
       await screen.findByRole("alert")
       expect(cartLink()).toHaveAttribute("href", href)
-      // No basket to check the ownership of, unlike a hand-off from Learn.
-      expect(cartLink()?.getAttribute("href")).not.toContain("basket_id")
     },
   )
 

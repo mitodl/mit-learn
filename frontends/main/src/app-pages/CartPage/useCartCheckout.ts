@@ -31,7 +31,6 @@ type CheckoutNotice =
   | "blocked"
   | "enrolled"
   | "upgradeDeadline"
-  | "processing"
   | "profileUnfixable"
   | "failed"
 
@@ -190,7 +189,7 @@ const useCartCheckout = ({
       case ErrorEnum.CourseNonUpgradable:
         return stop("upgradeDeadline")
       case ErrorEnum.PaymentPendingProcessing:
-        if (body.order_id === undefined) return stop("processing")
+        if (body.order_id === undefined) return stop("failed")
         // The dashboard's alert follows the order until it settles.
         router.push(dashboardOrderUrl(OrderAlertStatus.PENDING, body.order_id))
         return

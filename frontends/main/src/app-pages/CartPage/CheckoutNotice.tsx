@@ -5,7 +5,6 @@ import { EnrollmentErrorType, OrderAlertStatus } from "@/common/mitxonline"
 import {
   ENROLLMENT_ERROR_COPY,
   PAYMENT_ERROR_COPY,
-  PAYMENT_PROCESSING_COPY,
 } from "@/common/mitxonline/enrollmentAlertCopy"
 import { DASHBOARD_MY_LEARNING } from "@/common/urls"
 import ErrorMessageWithSupport from "@/components/ErrorMessageWithSupport/ErrorMessageWithSupport"
@@ -65,7 +64,6 @@ const NOTICE_COPY: Record<
     message:
       "The upgrade deadline for a course in your cart has passed. You can retake and pay for this course the next time it runs.",
   },
-  processing: { severity: "info", message: PAYMENT_PROCESSING_COPY },
   profileUnfixable: {
     severity: "error",
     message: (
