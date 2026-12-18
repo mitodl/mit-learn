@@ -387,6 +387,43 @@ def test_unknown_ids_dropped(fake_llm, run_inputs):
     assert "Summary cites no known claim" not in notes
 
 
+def test_skill_grounded_by_verified_objective(fake_llm, run_inputs):
+    """A stated objective grounds a skill only when its quote was verified"""
+    run, context, extractions = run_inputs
+    context.output = {
+        **CONTEXT_OUTPUT,
+        "objectives": [
+            {
+                "text": "Apply Newton's laws",
+                "evidence": [{"passage": "apply Newton's laws", "verified": "exact"}],
+            },
+            {
+                "text": "Model rockets",
+                "evidence": [{"passage": "model rockets", "verified": "unverified"}],
+            },
+        ],
+    }
+    context.save()
+    fake_llm.return_value = (
+        _response(
+            skills=[
+                {"text": "Apply Newton's laws", "claim_ids": ["ctx:obj:0"]},
+                {"text": "Model rockets", "claim_ids": ["ctx:obj:1"]},
+                # the audience isn't an objective
+                {"text": "Be a first-year student", "claim_ids": ["ctx:aud:0"]},
+            ]
+        ),
+        "run raw",
+    )
+
+    output = generate_run_claims(run, context, extractions).output
+
+    assert [item["text"] for item in output["skills"]] == ["Apply Newton's laws"]
+    notes = output["extraction_notes"]
+    assert any("Model rockets" in note for note in notes)
+    assert any("Be a first-year student" in note for note in notes)
+
+
 def test_context_notes_only_supports_limitations(fake_llm, run_inputs):
     """ctx:notes backs a coverage limitation, but nothing else"""
     run, context, extractions = run_inputs

@@ -132,11 +132,11 @@ Rules
 - Every statement you make must list the claim ids that support it. Do not introduce facts that no claim supports.
 - skills: what a learner of this online course can do after it, each starting with a measurable
   verb, one idea each, 8-14 in all. When the course context states objectives (ctx:obj claims), base the
-  skills on them: keep each stated objective that concept or skill claims support, in its own wording,
-  citing the ctx:obj id together with those claims. Add a skill of your own only for taught content no
-  stated objective covers. Ground every skill in skill/concept claims and assessment expectations; do not
-  present an assessment expectation as proof the course teaches something unless a concept or skill claim
-  also supports it.
+  skills on them: keep each stated objective in its own wording, citing its ctx:obj id together with the
+  concept or skill claims that support it. Keep a stated objective even when no unit claim supports it,
+  citing only its ctx:obj id. Add a skill of your own only for taught content no stated objective covers,
+  and ground it in skill/concept claims and assessment expectations; do not present an assessment
+  expectation as proof the course teaches something unless a concept or skill claim also supports it.
 - prerequisites: knowledge a learner needs BEFORE STARTING the course. Start from the units' prerequisite claims.
   first_needed_unit_id is the earliest unit whose prerequisite claims you cite. For each candidate, find every
   concept claim that teaches or reviews the same knowledge, even when it is worded

@@ -36,6 +36,7 @@ from learning_resources.profiles.schemas import RunExtraction
 from learning_resources.profiles.unit_claims import (
     CLAIM_PREFIXES,
 )
+from learning_resources.profiles.verification import EXACT, FUZZY
 
 log = logging.getLogger(__name__)
 
@@ -309,10 +310,33 @@ def split_prerequisites(
     return kept, excluded
 
 
-def _drop_ungrounded_skills(output: dict, claims_by_id: dict) -> list[str]:
-    """Drop run skills that cite no unit skill and no concept"""
+def _verified_objective_ids(context: dict | None) -> set[str]:
+    """
+    Return the ids of the context's stated objectives that quote the course's
+    pages: at least one of their evidence passages was found in its source
+    """
+    return {
+        claim.claim_id
+        for claim in context_claims(context)
+        if claim.field == "objectives"
+        and any(
+            evidence.get("verified") in (EXACT, FUZZY)
+            for evidence in claim.item.get("evidence", [])
+        )
+    }
+
+
+def _drop_ungrounded_skills(
+    output: dict, claims_by_id: dict, objective_ids: set[str]
+) -> list[str]:
+    """
+    Drop run skills that cite no unit skill, no concept and no stated objective
+    quoted from the course's pages
+    """
 
     def grounds(claim_id):
+        if claim_id in objective_ids:
+            return True
         kind, _ = claims_by_id.get(claim_id, (None, {}))
         return kind in ("skill", "concept")
 
@@ -322,8 +346,8 @@ def _drop_ungrounded_skills(output: dict, claims_by_id: dict) -> list[str]:
             grounded.append(item)
         else:
             notes.append(
-                f"Dropped skill {item['text'][:80]!r}: it cites no skill"
-                " or taught concept"
+                f"Dropped skill {item['text'][:80]!r}: it cites no skill, concept"
+                " or verified stated objective"
             )
     output["skills"] = grounded
     return notes
@@ -338,7 +362,8 @@ def drop_unsupported_citations(
     """
     Remove cited ids that aren't in the input, and what is left unsupported.
 
-    Skills must also cite a unit skill or a concept: one supported only by
+    Skills must also cite a unit skill, a concept, or a stated objective with
+    a verified quote from the course's pages: one supported only by
     assessments or unit prerequisites is dropped. The teaching a prerequisite
     cites keeps only concepts.
 
@@ -392,7 +417,9 @@ def drop_unsupported_citations(
         output[field] = filter_items(
             output[field], field, "claim_ids", claim_ids=valid_ids
         )
-    notes += _drop_ungrounded_skills(output, claims_by_id)
+    notes += _drop_ungrounded_skills(
+        output, claims_by_id, _verified_objective_ids(context)
+    )
     output["concepts"] = filter_items(
         output["concepts"],
         "concept",
