@@ -2068,13 +2068,21 @@ class UserListRelationshipSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         position = validated_data["position"]
         with transaction.atomic():
+            list_items = models.UserListRelationship.objects.filter(
+                parent=instance.parent
+            )
+            # moving past the last item moves the item to the end of the list
+            position = min(
+                position,
+                list_items.aggregate(Max("position"))["position__max"],
+            )
             if position > instance.position:
                 # move items between old & new positions up, inclusive of new position
-                models.UserListRelationship.objects.filter(
+                list_items.filter(
                     position__lte=position, position__gt=instance.position
                 ).update(position=F("position") - 1)
-            else:
-                models.UserListRelationship.objects.filter(
+            elif position < instance.position:
+                list_items.filter(
                     position__lt=instance.position, position__gte=position
                 ).update(position=F("position") + 1)
             instance.position = position

@@ -312,6 +312,59 @@ def test_user_list_items_endpoint_update_item(client, user, is_author, position)
             assert item.position == expected_pos
 
 
+def test_user_list_item_move_does_not_touch_other_lists(client):
+    """Moving an item only changes positions within its own list"""
+    other_list = factories.UserListFactory.create(author=UserFactory.create())
+    author = UserFactory.create()
+    userlist = factories.UserListFactory.create(author=author)
+    other_items = [
+        factories.UserListRelationshipFactory.create(parent=other_list, position=i)
+        for i in range(4)
+    ]
+    items = [
+        factories.UserListRelationshipFactory.create(parent=userlist, position=i)
+        for i in range(3)
+    ]
+    client.force_login(author)
+
+    for item_index, position in ((0, 2), (2, 0)):
+        resp = client.patch(
+            reverse(
+                "lr:v1:userlistitems_api-detail",
+                args=[userlist.id, items[item_index].id],
+            ),
+            data={"position": position},
+            content_type="application/json",
+        )
+        assert resp.status_code == 200
+
+    assert [
+        UserListRelationship.objects.get(pk=item.pk).position for item in other_items
+    ] == [0, 1, 2, 3]
+
+
+def test_user_list_item_move_past_end_moves_to_end(client):
+    """A position past the end of the list moves the item to the end"""
+    author = UserFactory.create()
+    userlist = factories.UserListFactory.create(author=author)
+    items = [
+        factories.UserListRelationshipFactory.create(parent=userlist, position=i)
+        for i in range(3)
+    ]
+    client.force_login(author)
+
+    resp = client.patch(
+        reverse("lr:v1:userlistitems_api-detail", args=[userlist.id, items[0].id]),
+        data={"position": 2147483647},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    assert resp.json()["position"] == 2
+    assert [
+        UserListRelationship.objects.get(pk=item.pk).position for item in items
+    ] == [2, 0, 1]
+
+
 def test_user_list_items_endpoint_update_items_wrong_list(client, user):
     """Verify that trying an update via userlistitems api in wrong list fails"""
     userlist = factories.UserListFactory.create(author=user)
