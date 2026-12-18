@@ -3,15 +3,19 @@
 import {
   QueryClient,
   MutationCache,
+  QueryCache,
+  hashKey,
   isServer,
   focusManager,
 } from "@tanstack/react-query"
-import type { Mutation } from "@tanstack/react-query"
+import type { Mutation, Query } from "@tanstack/react-query"
 import type { AxiosError } from "axios"
 import { cache } from "react"
 import { notFound } from "next/navigation"
 import { bootstrapApiClients } from "@/bootstrap/api"
 import { getCacheSMaxageSeconds } from "@/common/config"
+import { isForbiddenResponse } from "api/errors"
+import { userQueries } from "api/hooks/user"
 import { showErrorToast } from "@/page-components/Toaster/toastStore"
 import { rejectedComplianceFields } from "@/page-components/ComplianceForm/complianceFields"
 // Type-only: augments `mutation.meta` (see api/src/mutations/mutationMeta.ts).
@@ -90,6 +94,26 @@ export const handleMutationError = (
     contactSupport: meta?.contactSupport === true,
   })
 }
+
+/**
+ * Refetch the current user when an API refuses a signed-in one, since their
+ * session may have ended while the page was open. If it has,
+ * `ReloadOnUserChange` reloads the page, and a restricted one then sends them
+ * to log in.
+ *
+ * Anonymous users are left alone: being refused tells them nothing new. So are
+ * mutations, since the reload would discard whatever the user tried to save.
+ */
+const recheckUserIfRefused = (client: QueryClient, error: unknown): void => {
+  if (!isForbiddenResponse(error)) return
+  const me = userQueries.me()
+  if (!client.getQueryData(me.queryKey)?.is_authenticated) return
+  // prefetchQuery never rejects, and shares a request already in flight.
+  client.prefetchQuery({ ...me, staleTime: 0 })
+}
+
+const isUserQuery = (query: Query<unknown, unknown, unknown>): boolean =>
+  query.queryHash === hashKey(userQueries.me().queryKey)
 
 /**
  * Extended QueryClient with custom fetchQueryOr404 method.
@@ -214,7 +238,13 @@ const makeBrowserQueryClient = (
   config: BrowserClientConfig = DEFAULT_BROWSER_CLIENT_CONFIG,
 ): AugmentedQueryClient => {
   const { maxRetries } = config
-  return new AugmentedQueryClient({
+  const client: AugmentedQueryClient = new AugmentedQueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        // Refetching the user because fetching the user failed would not end.
+        if (!isUserQuery(query)) recheckUserIfRefused(client, error)
+      },
+    }),
     mutationCache: new MutationCache({ onError: handleMutationError }),
     defaultOptions: {
       queries: {
@@ -256,6 +286,7 @@ const makeBrowserQueryClient = (
       },
     },
   })
+  return client
 }
 
 let browserQueryClient: AugmentedQueryClient | undefined = undefined

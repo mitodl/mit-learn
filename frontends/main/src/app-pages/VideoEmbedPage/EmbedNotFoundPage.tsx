@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { ErrorContent } from "@/app-pages/ErrorPage/ErrorPageTemplate"
+import { ErrorContent } from "@/components/ErrorPageTemplate/ErrorPageTemplate"
 import { styled } from "ol-components"
 import backgroundImage from "@/public/images/backgrounds/error_page_background.svg"
 

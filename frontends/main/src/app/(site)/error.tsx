@@ -13,6 +13,7 @@ import React, { useEffect } from "react"
 import * as Sentry from "@sentry/nextjs"
 import FallbackErrorPage from "@/app-pages/ErrorPage/FallbackErrorPage"
 import { ForbiddenError } from "@/common/errors"
+import { isForbiddenResponse } from "api/errors"
 import ForbiddenPage from "@/app-pages/ErrorPage/ForbiddenPage"
 
 const Error = ({ error }: { error: Error }) => {
@@ -21,7 +22,7 @@ const Error = ({ error }: { error: Error }) => {
     Sentry.captureException(error)
   }, [error])
 
-  if (error instanceof ForbiddenError) {
+  if (error instanceof ForbiddenError || isForbiddenResponse(error)) {
     return <ForbiddenPage />
   }
 
