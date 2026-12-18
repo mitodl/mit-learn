@@ -80,8 +80,9 @@ Extract, with evidence:
      explain why each step is done, choose conditions or controls, interpret or compare results,
      evaluate reliability. Use "Perform X" only when an assignment has the learner do X.
 4. prerequisites: knowledge or skills the material relies on without explaining in this unit (mathematics such as
-   derivatives, integrals, trigonometry, vector components; earlier physics). Set flagged_as_prior=true only when the
-   material explicitly frames it as prior knowledge. Do not decide here whether the course taught it earlier; just report.
+   derivatives, integrals, trigonometry, vector components; earlier physics). Set basis to declared only when the
+   material explicitly frames it as prior knowledge, otherwise inferred. Do not decide here whether the course taught
+   it earlier; just report.
 5. assessment_expectations: what the problem sets, assignments or graded checks ask learners to do, with the concept labels each problem requires.
    Only from assessment sources. These are expectations, not evidence that the unit teaches the skill.
 6. extraction_notes: materials you could not use, ambiguities, missing transcripts.
@@ -108,7 +109,7 @@ Produce one record for the whole unit, in the same format as a single-part unit:
   canonical label. Keep claims apart when they mean different things, however small the difference in their labels:
   C and C++ are different concepts. A concept is taught if any part teaches it, otherwise reviewed.
 - skills and assessment_expectations: merge duplicates the same way.
-- prerequisites: keep an item only if no part teaches or reviews it. Keep flagged_as_prior=true if any part set it.
+- prerequisites: keep an item only if no part teaches or reviews it. Its basis is declared if any part declared it.
 - taught_prerequisites: list each part's prerequisite that you leave out because a part teaches or reviews it,
   with the ids of the concepts that teach or review it. A concept must teach or
   review the same knowledge, even when it is worded differently. A narrower, broader or merely related topic is not

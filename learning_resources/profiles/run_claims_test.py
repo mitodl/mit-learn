@@ -49,7 +49,7 @@ def _prerequisite(claim_id, label):
         "label": label,
         "description": f"Relies on {label}.",
         "how_used": "in worked examples",
-        "flagged_as_prior": False,
+        "basis": "inferred",
         "evidence": [{"source_id": "S01", "passage": "a quoted passage here"}],
     }
 

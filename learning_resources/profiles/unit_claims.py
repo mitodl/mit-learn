@@ -212,10 +212,7 @@ def _part_claim_line(claim_id: str, field: str, claim: dict) -> str:
         line += f" [{claim['teaching_status']}] ({claim['kind']})"
     line += f" {claim['label']}: {claim['description']}"
     if field == "prerequisites":
-        line += (
-            f" | used: {claim['how_used']}"
-            f" | flagged_as_prior={claim['flagged_as_prior']}"
-        )
+        line += f" | used: {claim['how_used']} | basis: {claim['basis']}"
     if field == "assessment_expectations":
         line += " | tests: " + ", ".join(claim.get("tests_concept_labels", []))
     return line
@@ -302,8 +299,8 @@ def _complete_merged_claims(
     number the claims.
 
     The evidence was verified in the part calls. A concept takes the strongest
-    status any cited concept has, and a prerequisite is flagged as prior if
-    any cited one is.
+    status any cited concept has, and a prerequisite is declared if any cited
+    one is, otherwise inferred.
 
     The output's part_keys are the keys of the parts its claims cite, in unit
     order: P2:c4 is claim c4 of the extraction with the second key. A unit
@@ -322,7 +319,7 @@ def _complete_merged_claims(
         for merged in output[field]:
             cited = [part_claims[claim_id][1] for claim_id in merged["part_claim_ids"]]
             merged["evidence"] = _merge_evidence(cited)
-            # status and prior flag come from the cited claims only, so the
+            # status and basis come from the cited claims only, so the
             # merge can't make a claim stronger than any part found it
             if field == "concepts":
                 merged["teaching_status"] = min(
@@ -330,8 +327,10 @@ def _complete_merged_claims(
                     key=TEACHING_STATUS_ORDER.index,
                 )
             if field == "prerequisites":
-                merged["flagged_as_prior"] = any(
-                    claim["flagged_as_prior"] for claim in cited
+                merged["basis"] = (
+                    "declared"
+                    if any(claim["basis"] == "declared" for claim in cited)
+                    else "inferred"
                 )
     return _number_claims(output)
 

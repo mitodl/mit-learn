@@ -80,10 +80,11 @@ class PrerequisiteOutput(Strict):
     how_used: str = Field(
         description="Where/how the material relies on it without explaining it"
     )
-    flagged_as_prior: bool = Field(
+    basis: Literal["declared", "inferred"] = Field(
         description=(
-            "True if the material explicitly frames it as prior knowledge"
-            " ('recall', 'you learned', 'from calculus')"
+            "declared if the material explicitly frames it as prior knowledge"
+            " ('recall', 'you learned', 'from calculus'); inferred if only how the"
+            " material uses it shows it is needed"
         )
     )
     evidence: list[Evidence] = Field(min_length=1)
@@ -149,7 +150,7 @@ class MergedPrerequisiteOutput(Strict):
     label: str
     description: str
     how_used: str
-    flagged_as_prior: bool
+    basis: Literal["declared", "inferred"]
     part_claim_ids: list[str] = Field(
         min_length=1, description=PART_CLAIM_IDS_DESCRIPTION
     )

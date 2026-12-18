@@ -75,7 +75,7 @@ def _unit_output(files, concepts=(), skills=(), prerequisites=()):
                 "label": label,
                 "description": f"Relies on {label}.",
                 "how_used": "in worked examples",
-                "flagged_as_prior": True,
+                "basis": "declared",
                 "evidence": [_evidence(), _evidence("S02")],
             }
             for index, label in enumerate(prerequisites, 1)
@@ -263,6 +263,7 @@ def test_build_run_profile_claims(resource):
     }
     assert claims["U01:p1"].kind == ProfileClaim.Kind.PREREQUISITE
     assert claims["U01:p1"].data["how_used"] == "in worked examples"
+    assert claims["U01:p1"].data["basis"] == "declared"
     assert claims["U02:c1"].unit == second
     prerequisite = claims["ctx:prereq:0"]
     assert prerequisite.level == ProfileClaim.Level.CONTEXT

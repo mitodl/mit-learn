@@ -72,12 +72,12 @@ def _unit_out(prompt):
     )
 
 
-def _prerequisite(source_id, text, label, *, flagged_as_prior=False):
+def _prerequisite(source_id, text, label, *, basis="inferred"):
     return {
         "label": label,
         "description": f"{label}, a prerequisite",
         "how_used": "Used without explanation",
-        "flagged_as_prior": flagged_as_prior,
+        "basis": basis,
         "evidence": [{"source_id": source_id, "passage": text, "locator": None}],
     }
 
@@ -88,7 +88,12 @@ def _part_out(prompt):
     source_id, text = _SOURCE.findall(prompt)[0]
     output["prerequisites"] = [
         _prerequisite(source_id, text, "Newton's second law"),
-        _prerequisite(source_id, text, "Algebra", flagged_as_prior="PART 2 " in prompt),
+        _prerequisite(
+            source_id,
+            text,
+            "Algebra",
+            basis="declared" if "PART 2 " in prompt else "inferred",
+        ),
     ]
     return UnitExtraction.model_validate(output)
 
@@ -105,7 +110,7 @@ def _merged(label, part_claim_ids, **fields):
 def _merge_out(_prompt):
     """Return a merge of a two-part unit's parts, with claims code should drop"""
     concept = {"kind": "concept", "teaching_status": "reviewed"}
-    prerequisite = {"how_used": "Used without explanation", "flagged_as_prior": False}
+    prerequisite = {"how_used": "Used without explanation", "basis": "inferred"}
     return UnitMergeExtraction.model_validate(
         {
             "summary": "The whole unit teaches forces.",
@@ -544,11 +549,11 @@ def test_split_unit_claims_resolved(fake_llm):
     assert skill["id"] == "s1"
     assert len(skill["evidence"]) == 2
     # the prerequisites the merge says the unit teaches are left out, and
-    # flagged_as_prior is kept from the part that set it
+    # the basis is declared, as one part declared it
     [prerequisite] = output["prerequisites"]
     assert prerequisite["label"] == "Algebra"
     assert prerequisite["id"] == "p1"
-    assert prerequisite["flagged_as_prior"] is True
+    assert prerequisite["basis"] == "declared"
     assert output["taught_prerequisites"] == [
         {"part_claim_id": "P1:p1", "taught_by": ["P1:c1"]},
         {"part_claim_id": "P2:p1", "taught_by": ["P2:c1"]},
@@ -561,7 +566,7 @@ def test_split_unit_claims_resolved(fake_llm):
 
 
 def test_merge_cannot_strengthen_part_claims(fake_llm):
-    """The merge's own status and prior flag are replaced by the cited claims'"""
+    """The merge's own status and basis are replaced by the cited claims'"""
 
     def answer(extractor, prompt):
         parsed, raw = _answer(extractor, prompt)
@@ -569,12 +574,12 @@ def test_merge_cannot_strengthen_part_claims(fake_llm):
         if extractor.schema is UnitMergeExtraction:
             output["concepts"][0]["teaching_status"] = "taught"
             for item in output["prerequisites"]:
-                item["flagged_as_prior"] = True
+                item["basis"] = "declared"
         else:
             for concept in output["concepts"]:
                 concept["teaching_status"] = "reviewed"
             for item in output["prerequisites"]:
-                item["flagged_as_prior"] = False
+                item["basis"] = "inferred"
         return extractor.schema.model_validate(output), raw
 
     fake_llm.side_effect = answer
@@ -584,7 +589,7 @@ def test_merge_cannot_strengthen_part_claims(fake_llm):
 
     [concept] = output["concepts"]
     assert concept["teaching_status"] == "reviewed"
-    assert not any(item["flagged_as_prior"] for item in output["prerequisites"])
+    assert {item["basis"] for item in output["prerequisites"]} == {"inferred"}
 
 
 def _answer_merge(merge_output):
@@ -682,7 +687,7 @@ def test_merge_left_out_claims_added_back(fake_llm):
             "Algebra",
             ["P1:p2"],
             how_used="Used without explanation",
-            flagged_as_prior=False,
+            basis="inferred",
         )
     ]
     output["taught_prerequisites"] = []

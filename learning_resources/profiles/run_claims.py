@@ -188,7 +188,7 @@ def _claim_line(claim_id: str, kind: str, claim: dict) -> str:
         evidence = claim.get("evidence") or [{}]
         line += (
             f" | used: {claim['how_used'][:120]}"
-            f" | flagged_as_prior={claim['flagged_as_prior']}"
+            f" | basis: {claim['basis']}"
             f" | quote: “{(evidence[0].get('passage') or '')[:140]}”"
         )
     if kind == "assessment":
