@@ -2,9 +2,8 @@ import { styled } from "ol-components"
 
 /**
  * Layout primitives shared by the sections of this page: a full-bleed band
- * with a centred 1276px column, white or light gray. Two gray sections in a
- * row share one band with a divider between them (see TestimonialSection).
- * The site layout paints its own gray page background, so each band sets one.
+ * with a centred 1276px column, white or light gray. The site layout paints
+ * its own gray page background, so each band sets one.
  */
 
 export const Section = styled("section", {
@@ -13,7 +12,7 @@ export const Section = styled("section", {
   display: "flex",
   justifyContent: "center",
   width: "100%",
-  padding: "64px 24px",
+  padding: "80px 24px",
   backgroundColor:
     shade === "gray"
       ? theme.custom.colors.lightGray1
