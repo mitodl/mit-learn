@@ -159,6 +159,8 @@ const baskets = {
 const orders = {
   receipt: (orderId: number) =>
     `${getApiBaseUrl()}/api/v0/orders/receipt/${orderId}/`,
+  status: (orderId: number) =>
+    `${getApiBaseUrl()}/api/v0/orders/status/${orderId}/`,
   historyList: (params?: OrdersApiOrdersHistoryListRequest) =>
     `${getApiBaseUrl()}/api/v0/orders/history/${queryify(params)}`,
   refundRequests: () => `${getApiBaseUrl()}/api/v0/orders/refund-requests/`,

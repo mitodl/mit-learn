@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query"
 import { ordersApi } from "../../clients"
 import type {
   Order,
+  OrderStatus,
   OrdersApiOrdersHistoryListRequest,
   PaginatedOrderHistoryList,
 } from "@mitodl/mitxonline-api-axios/v0"
@@ -9,6 +10,7 @@ import type {
 const orderKeys = {
   root: ["mitxonline", "orders"],
   receipt: (orderId: number) => [...orderKeys.root, "receipt", orderId],
+  status: (orderId: number) => [...orderKeys.root, "status", orderId],
   historyList: (opts: OrdersApiOrdersHistoryListRequest) => [
     ...orderKeys.root,
     "history",
@@ -25,6 +27,20 @@ const orderQueries = {
           .ordersReceiptRetrieve({
             id: orderId,
           })
+          .then((res) => res.data)
+      },
+    }),
+  /**
+   * An order's state, without its lines. A single query, so it is cheap to
+   * poll while waiting for the payment processor's webhook to fulfill the
+   * order.
+   */
+  status: (orderId: number) =>
+    queryOptions({
+      queryKey: orderKeys.status(orderId),
+      queryFn: async (): Promise<OrderStatus> => {
+        return ordersApi
+          .ordersStatusRetrieve({ order_id: String(orderId) })
           .then((res) => res.data)
       },
     }),

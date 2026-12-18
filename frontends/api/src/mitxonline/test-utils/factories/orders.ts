@@ -8,6 +8,7 @@ import type {
   Order,
   OrderHistory,
   OrderRefundsInner,
+  OrderStatus,
   OrderStreetAddress,
   OrderTransactions,
   PaginatedOrderHistoryList,
@@ -103,6 +104,14 @@ const order = (overrides: Partial<Order> = {}): Order => ({
   created_on: faker.date.past().toISOString(),
   transactions: orderTransactions(),
   street_address: orderStreetAddress(),
+  ...overrides,
+})
+
+const orderStatus = (overrides: Partial<OrderStatus> = {}): OrderStatus => ({
+  id: faker.number.int(),
+  reference_number: faker.string.alphanumeric(10),
+  total_price_paid: faker.commerce.price({ min: 50, max: 500 }),
+  state: "fulfilled",
   ...overrides,
 })
 
@@ -211,6 +220,7 @@ const orderHistoryList = (
 
 export {
   order,
+  orderStatus,
   orderHistory,
   orderHistoryList,
   orderRefund,
