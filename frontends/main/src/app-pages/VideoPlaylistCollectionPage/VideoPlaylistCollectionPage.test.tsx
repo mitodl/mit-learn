@@ -112,7 +112,7 @@ describe("VideoPage", () => {
 
       const emphasis = await screen.findByText("seminar")
       expect(emphasis.tagName).toBe("STRONG")
-      expect(screen.getByRole("listitem")).toBeInTheDocument()
+      expect(screen.getByText(/Start with/).tagName).toBe("LI")
       expect(screen.getByRole("link", { name: "session 3" })).toHaveAttribute(
         "href",
         "https://learn.mit.edu/x",

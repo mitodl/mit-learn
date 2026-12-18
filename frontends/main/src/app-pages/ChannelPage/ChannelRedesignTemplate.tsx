@@ -350,7 +350,7 @@ const BannerArea = styled("div", {
     /* The shared Breadcrumbs carries its own 16px bottom padding, which would
      stack with that gap and push the title further from the trail than any
      of the design's spacings. */
-    "> span": {
+    "> nav, > .MuiSkeleton-root": {
       paddingBottom: 0,
     },
     /**
@@ -359,7 +359,7 @@ const BannerArea = styled("div", {
      * one leads to the parent topic, and the link is worth keeping, so it is
      * styled to match rather than flattened into plain text.
      */
-    "> span > span:last-of-type": {
+    "> nav li:last-of-type": {
       "&, a, a:hover": {
         ...theme.typography.body3,
         color: theme.custom.colors.silverGrayDark,
@@ -372,7 +372,11 @@ const BannerArea = styled("div", {
     /* The 8px here replaces the zeroed bottom padding above, which is why this
      follows it rather than sitting with the other narrow-screen rules. */
     ...(overPhoto
-      ? { [theme.breakpoints.down("sm")]: { "> span": HERO_TEXT_PANEL } }
+      ? {
+          [theme.breakpoints.down("sm")]: {
+            "> nav, > .MuiSkeleton-root": HERO_TEXT_PANEL,
+          },
+        }
       : {}),
   }),
 )
