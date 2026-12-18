@@ -1658,6 +1658,11 @@ components:
           nullable: true
           description: Get the cover image URL
           readOnly: true
+        course:
+          type: integer
+          nullable: true
+          description: Get the course's id, or null once the course is unpublished
+          readOnly: true
         created_on:
           type: string
           format: date-time
@@ -1687,6 +1692,21 @@ components:
           format: date-time
           nullable: true
           description: The datetime to show the testimonial
+        location:
+          type: string
+          description: Where the attestant is from, shown after their name
+          maxLength: 255
+        summary:
+          type: string
+          description: A short summary of the attestant's story
+        story_url:
+          description: The attestant's full story. Leave blank to hide the link.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 2048
+          - type: string
+            maxLength: 0
         channels:
           type: array
           items:
@@ -1702,6 +1722,7 @@ components:
       - avatar
       - avatar_medium
       - avatar_small
+      - course
       - cover
       - created_on
       - id

@@ -7,7 +7,10 @@ from django.urls import reverse
 from freezegun import freeze_time
 
 from channels.factories import ChannelFactory
-from learning_resources.factories import LearningResourceOfferorFactory
+from learning_resources.factories import (
+    LearningResourceFactory,
+    LearningResourceOfferorFactory,
+)
 from main.utils import now_in_utc
 from testimonials.factories import AttestationFactory
 from testimonials.models import Attestation
@@ -140,9 +143,24 @@ def test_attestation_published(client):
     for attestation in response["results"]:
         for hidden_attestation in hidden_attestation_batch:
             if hidden_attestation.id == attestation["id"]:
-                hidden_attestation_batch += 1
+                hidden_attestations_found += 1
 
     assert hidden_attestations_found == 0
+
+
+def test_attestation_scheduled_publish(client):
+    """A scheduled attestation is listed once its publish date passes."""
+
+    Attestation.objects.all().delete()
+    publish_date = now_in_utc() + timedelta(days=1)
+    attestation = AttestationFactory.create(publish_date=publish_date)
+
+    list_url = reverse("testimonials:v0:testimonials_api-list")
+    assert client.get(list_url).json()["count"] == 0
+
+    with freeze_time(publish_date + timedelta(minutes=1)):
+        results = client.get(list_url).json()["results"]
+    assert [result["id"] for result in results] == [attestation.id]
 
 
 def test_attestation_order(client):
@@ -172,3 +190,24 @@ def test_attestation_order(client):
 
     # idx 2 should be the one that we appended separately
     assert response["results"][2]["updated_on"] > response["results"][3]["updated_on"]
+
+
+@pytest.mark.parametrize("retire", ["unpublish", "delete"])
+def test_attestation_course(client, retire):
+    """A story's course is its resource id, and None once the course is retired."""
+
+    Attestation.objects.all().delete()
+    course = LearningResourceFactory.create(is_course=True)
+    attestation = AttestationFactory.create(course=course)
+
+    detail_url = reverse(
+        "testimonials:v0:testimonials_api-detail", kwargs={"pk": attestation.id}
+    )
+    assert client.get(detail_url).json()["course"] == course.id
+
+    if retire == "unpublish":
+        course.published = False
+        course.save()
+    else:
+        course.delete()
+    assert client.get(detail_url).json()["course"] is None
