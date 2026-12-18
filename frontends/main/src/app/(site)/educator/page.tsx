@@ -10,7 +10,8 @@ import type { AppPageProps } from "@/common/searchParams"
 import { getMetadataAsync, safeGenerateMetadata } from "@/common/metadata"
 import { getQueryClient } from "@/app/getQueryClient"
 import EducatorPage from "@/app-pages/EducatorPage/EducatorPage"
-import EducatorFlagGate from "./EducatorFlagGate"
+import { FeatureFlags } from "@/common/feature_flags"
+import FlagGate from "@/page-components/FlagGate/FlagGate"
 import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 import {
   SELECTED_COURSES_PARAMS,
@@ -49,11 +50,11 @@ const Page: React.FC<AppPageProps<"/educator">> = async ({ searchParams }) => {
   ])
 
   return (
-    <EducatorFlagGate>
+    <FlagGate flag={FeatureFlags.EducatorPage}>
       <HydrationBoundary state={dehydrate(queryClient)}>
         <EducatorPage />
       </HydrationBoundary>
-    </EducatorFlagGate>
+    </FlagGate>
   )
 }
 

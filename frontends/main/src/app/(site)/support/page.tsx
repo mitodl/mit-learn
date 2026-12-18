@@ -6,7 +6,8 @@ import { standardizeMetadata } from "@/common/metadata"
 import { getQueryClient } from "@/app/getQueryClient"
 import SupportPage from "@/app-pages/SupportPage/SupportPage"
 import { FEATURED_TESTIMONIAL_PARAMS } from "@/app-pages/SupportPage/queryParams"
-import SupportFlagGate from "./SupportFlagGate"
+import { FeatureFlags } from "@/common/feature_flags"
+import FlagGate from "@/page-components/FlagGate/FlagGate"
 
 export const metadata: Metadata = standardizeMetadata({
   title: "Support open education",
@@ -23,11 +24,11 @@ const Page = async () => {
   )
 
   return (
-    <SupportFlagGate>
+    <FlagGate flag={FeatureFlags.SupportPage}>
       <HydrationBoundary state={dehydrate(queryClient)}>
         <SupportPage />
       </HydrationBoundary>
-    </SupportFlagGate>
+    </FlagGate>
   )
 }
 
