@@ -101,21 +101,23 @@ const Breadcrumbs: React.FC<BreadcrumbsProps> = (props) => {
             />
           </Breadcrumb>
         ))}
-        <Breadcrumb>
-          {currentHref ? (
-            <BreadcrumbLink
-              size="small"
-              href={currentHref}
-              color={linkColor}
-              hovercolor={linkColor}
-              aria-current="page"
-            >
-              <BreadcrumbText>{current}</BreadcrumbText>
-            </BreadcrumbLink>
-          ) : (
-            <_Current aria-current="page">{current}</_Current>
-          )}
-        </Breadcrumb>
+        {current ? (
+          <Breadcrumb>
+            {currentHref ? (
+              <BreadcrumbLink
+                size="small"
+                href={currentHref}
+                color={linkColor}
+                hovercolor={linkColor}
+                aria-current="page"
+              >
+                <BreadcrumbText>{current}</BreadcrumbText>
+              </BreadcrumbLink>
+            ) : (
+              <_Current aria-current="page">{current}</_Current>
+            )}
+          </Breadcrumb>
+        ) : null}
       </BreadcrumbList>
     </BreadcrumbsContainer>
   )

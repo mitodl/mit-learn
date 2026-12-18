@@ -65,4 +65,19 @@ describe("Breadcrumbs", () => {
       "aria-current",
     )
   })
+
+  test.each([undefined, null, ""])(
+    "omits the current page item while current is %p",
+    (current) => {
+      renderWithTheme(
+        <Breadcrumbs
+          variant="light"
+          ancestors={[{ href: "/home", label: "Home" }]}
+          current={current}
+          currentHref="/current"
+        />,
+      )
+      expect(screen.getAllByRole("listitem")).toHaveLength(1)
+    },
+  )
 })
