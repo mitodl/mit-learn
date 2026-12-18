@@ -12,6 +12,7 @@ import {
 import * as urls from "@/common/urls"
 
 export const OPEN_LICENSE_ID = "open-license"
+export const USE_OF_AI_ID = "use-of-ai"
 const CC_BY_NC_SA_URL = "https://creativecommons.org/licenses/by-nc-sa/4.0/"
 
 const PageContainer = styled.div(({ theme }) => ({
@@ -341,41 +342,6 @@ const TermsPage: React.FC = () => {
               the original.
             </li>
           </UnorderedList>
-          <BodyText variant="body1" style={{ fontWeight: "bold" }}>
-            Permitted Use for AI Training
-          </BodyText>
-          <BodyText variant="body1">
-            Unless otherwise specified, Openly Licensed Content may be used to
-            train, develop, and improve artificial intelligence and machine
-            learning models, provided that such use complies fully with the
-            restrictions set forth below and is consistent with the applicable
-            Creative Commons License. Any use of Openly Licensed Content for AI
-            training purposes shall be subject to the following restrictions:
-          </BodyText>
-          <UnorderedList>
-            <li>
-              Attribution. Openly Licensed Content used in AI training must
-              include proper attribution to the original creator, maintained in
-              all training documentation and any derivative works. Attribution
-              shall be provided in a manner that does not suggest that MIT
-              endorses the AI system or its outputs.
-            </li>
-            <li>
-              Non-Commercial Use Only. AI models trained on Openly Licensed
-              Content shall be used for non-commercial purposes. Non-commercial
-              means not primarily intended for or directed towards commercial
-              advantage or monetary compensation. Any commercial application of
-              Openly Licensed Content through AI training is strictly
-              prohibited.
-            </li>
-            <li>
-              ShareAlike Obligations. Any derivative models, or AI systems that
-              incorporate Openly Licensed Content through training, shall be
-              distributed under the same CC BY-NC-SA 4.0 license terms, or a
-              compatible CC license as defined by Creative Commons.
-            </li>
-          </UnorderedList>
-
           <Header component="h1" variant="h3">
             User Postings
           </Header>
@@ -417,7 +383,7 @@ const TermsPage: React.FC = () => {
             User Postings in connection with their uses of the Site for their
             own personal, noncommercial purposes.
           </BodyText>
-          <Header component="h1" variant="h3">
+          <Header component="h1" variant="h3" id={USE_OF_AI_ID}>
             Use of AI Technology
           </Header>
           <BodyText variant="body1">
@@ -447,7 +413,46 @@ const TermsPage: React.FC = () => {
             course completion. You remain fully responsible for all Course work
             and for compliance with MIT Learn's Honor Code.
           </BodyText>
-
+          <BodyText variant="body1" style={{ fontWeight: "bold" }}>
+            Use for AI Training:
+          </BodyText>
+          <BodyText variant="body1">
+            Unless otherwise indicated or as provided for in a specific
+            Offering, you may not use any Site Content for developing, training,
+            or improving artificial intelligence systems or large language
+            models.
+          </BodyText>
+          <BodyText variant="body1">
+            Where specified, Openly Licensed Content may be used to train,
+            develop, and improve artificial intelligence and machine learning
+            models, provided that such use complies fully with the restrictions
+            set forth below and is consistent with the applicable Creative
+            Commons License. Any use of Openly Licensed Content for AI training
+            purposes shall be subject to the following restrictions:
+          </BodyText>
+          <UnorderedList>
+            <li>
+              Attribution. Openly Licensed Content used in AI training must
+              include proper attribution to the original creator, maintained in
+              all training documentation and any derivative works. Attribution
+              shall be provided in a manner that does not suggest that MIT
+              endorses the AI system or its outputs.
+            </li>
+            <li>
+              Non-Commercial Use Only. AI models trained on Openly Licensed
+              Content shall be used for non-commercial purposes. Non-commercial
+              means not primarily intended for or directed towards commercial
+              advantage or monetary compensation. Any commercial application of
+              Openly Licensed Content through AI training is strictly
+              prohibited.
+            </li>
+            <li>
+              ShareAlike Obligations. Any derivative models, or AI systems that
+              incorporate Openly Licensed Content through training, shall be
+              distributed under the same CC BY-NC-SA 4.0 license terms, or a
+              compatible CC license as defined by Creative Commons.
+            </li>
+          </UnorderedList>
           <Header component="h1" variant="h3">
             Certificates of Completion
           </Header>
@@ -903,7 +908,7 @@ const TermsPage: React.FC = () => {
             inconvenience of forum).
           </BodyText>
           <BodyText variant="body1">
-            These terms of service were last updated on November 4, 2026.
+            These terms of service were last updated on December 22, 2026.
           </BodyText>
         </BodyContainer>
       </PageContainer>
