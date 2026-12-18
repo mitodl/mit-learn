@@ -14,9 +14,10 @@ const PAGE_SIZE = 1_000
  *
  * `learn_url` is the resource's location within Learn — its own page where it
  * has one (videos, playlists, podcasts, episodes, MITx Online courses and
- * programs), else the search drawer. Because the backend decides, this sitemap
- * covers every resource type with no per-type branching, and an episode or
- * video with multiple parents appears once, under its canonical parent.
+ * programs, OCW courses), else the search drawer. Because the backend decides,
+ * this sitemap covers every resource type with no per-type branching, and an
+ * episode or video with multiple parents appears once, under its canonical
+ * parent.
  */
 export const dynamic = "force-dynamic"
 
