@@ -85,6 +85,14 @@ describe("SummaryCard", () => {
     expect(titleLink()).not.toHaveAttribute("aria-describedby")
   })
 
+  test("with no href, the title is a heading without a link", () => {
+    const { props } = fullProps({ href: undefined })
+    renderWithProviders(<SummaryCard {...props} />)
+
+    const heading = screen.getByRole("heading", { level: 3, name: props.title })
+    expect(heading.querySelector("a")).toBeNull()
+  })
+
   test("the title is described by the parts shown, in reading order", () => {
     const { props } = fullProps()
     renderWithProviders(<SummaryCard {...props} />)

@@ -50,46 +50,27 @@ type CardContentSource =
   | Pick<MitxOnlineCourseCardProps, "resource" | "resourceType">
   | Pick<MitxOnlineProgramCardProps, "resource" | "resourceType">
 
-type CertificateSource = {
-  certificate_available: boolean
-  certificate_type: string
-}
-
-/**
- * The certificate type as cards label it. A certificate of completion reads
- * plainly "Certificate", like an empty type. MITx Online sends the type as
- * display text, not a code.
- */
-const certificateTypeLabel = (resource: CertificateSource): string =>
-  !resource.certificate_type ||
-  resource.certificate_type === "Certificate of Completion"
-    ? "Certificate"
-    : resource.certificate_type
-
-/**
- * The certificate label a card shows: the certificate type when the learner
- * can choose a certificate track, otherwise the certificate the resource
- * awards, if it awards one.
- */
-const cardCertificateLabel = (
-  resource: CertificateSource,
-  enrollmentModes: Parameters<typeof getEnrollmentType>[0],
-): string | undefined =>
-  getEnrollmentType(enrollmentModes) === "both" ||
-  resource.certificate_available
-    ? certificateTypeLabel(resource)
-    : undefined
-
 const getPricePanel = (
-  resource: CertificateSource & {
+  resource: {
     min_price?: number | null
     max_price?: number | null
+    certificate_available: boolean
+    certificate_type: string
   },
   productPrice: string | number | undefined | null,
   enrollmentModes: Parameters<typeof getEnrollmentType>[0],
 ): PricePanel => {
   const price = formatResourcePrice(resource, productPrice)
-  const certificate = cardCertificateLabel(resource, enrollmentModes)
+  // A certificate of completion reads plainly "Certificate", like an empty
+  // type. MITx Online sends the type as display text, not a code.
+  const certificateType =
+    !resource.certificate_type ||
+    resource.certificate_type === "Certificate of Completion"
+      ? "Certificate"
+      : resource.certificate_type
+  const certificate = resource.certificate_available
+    ? certificateType
+    : undefined
   switch (getEnrollmentType(enrollmentModes)) {
     case "free":
       return freePanel({ certificate })
@@ -97,7 +78,7 @@ const getPricePanel = (
       return { tone: "dark", primary: price ?? "Paid", certificate }
     case "both":
       return freePanel({
-        certificate,
+        certificate: certificateType,
         certificatePrice: price ?? undefined,
       })
     default:
@@ -178,5 +159,5 @@ const MitxOnlineResourceCard: React.FC<MitxOnlineResourceCardProps> = (
 }
 
 export default MitxOnlineResourceCard
-export { mitxOnlineCardContent, cardCertificateLabel }
+export { mitxOnlineCardContent }
 export type { MitxOnlineResourceCardProps }

@@ -39,26 +39,35 @@ beforeEach(() => {
 const getSummary = () => screen.getByRole("region", { name: "Order summary" })
 
 describe("CartPage product", () => {
-  test("shows the course run with the card's labels and the basket's price", async () => {
+  test("shows the course run as a card linking to the course, with its start and the basket's price", async () => {
     const run = factories.courses.courseRun({
       start_date: "2030-03-04T12:00:00Z",
     })
     const course = factories.courses.course({
       courseruns: [run],
-      certificate_available: true,
-      certificate_type: "Certificate of Completion",
+      include_in_learn_catalog: true,
+      page: { live: true },
     })
     const { basket } = setupCourseRunBasket({ run, course })
     renderWithProviders(<CartPage />)
 
     const product = await screen.findByRole("region", { name: course.title })
-    await within(product).findByText("Course")
-    within(product).getByText("Certificate")
-    within(product).getByText("Starts: Mar 4, 2030")
+    const link = await within(product).findByRole("link", {
+      name: course.title,
+    })
+    expect(link).toHaveAttribute(
+      "href",
+      urls.coursePageView(course.readable_id),
+    )
+    // Each part of the cart is headed one level below the page's h1.
+    within(product).getByRole("heading", { level: 2, name: course.title })
+    within(product).getByText("Course")
+    within(product).getByText("Mar 4, 2030")
+    within(product).getByText("Certificate track")
     within(product).getByText(formatMoney(basket.basket_items[0].product.price))
   })
 
-  test("shows 'Starts: Anytime' for a self-paced run already underway", async () => {
+  test("shows 'Anytime' for a self-paced run already underway", async () => {
     const run = factories.courses.courseRun({
       is_self_paced: true,
       is_archived: false,
@@ -67,11 +76,14 @@ describe("CartPage product", () => {
     setupCourseRunBasket({ run })
     renderWithProviders(<CartPage />)
 
-    await screen.findByText("Starts: Anytime")
+    await screen.findByText("Anytime")
   })
 
-  test("shows a program with the program card's type label and start", async () => {
-    const program = factories.programs.program({ availability: "anytime" })
+  test("shows a program as a card linking to the program", async () => {
+    const program = factories.programs.program({
+      live: true,
+      page: { live: true, include_in_learn_catalog: true },
+    })
     setupBasket(
       factories.baskets.basket({
         basket_items: [
@@ -90,27 +102,39 @@ describe("CartPage product", () => {
     renderWithProviders(<CartPage />)
 
     const product = await screen.findByRole("region", { name: program.title })
-    await within(product).findByText("Program")
-    within(product).getByText("Starts: Anytime")
+    expect(
+      await within(product).findByRole("link", { name: program.title }),
+    ).toHaveAttribute(
+      "href",
+      urls.programPageView({
+        readable_id: program.readable_id,
+        display_mode: program.display_mode,
+      }),
+    )
   })
 
-  test("labels the certificate track of a run that offers one, as the card does", async () => {
-    const run = factories.courses.courseRun({
-      enrollment_modes: [
-        factories.courses.enrollmentMode({ requires_payment: false }),
-        factories.courses.enrollmentMode({ requires_payment: true }),
+  test("shows the title and price when the course isn't found", async () => {
+    const purchasable = factories.baskets.courseRunPurchasable()
+    const basket = factories.baskets.basket({
+      basket_items: [
+        factories.baskets.basketItem({
+          product: factories.baskets.product({
+            purchasable_object: purchasable,
+          }),
+        }),
       ],
     })
-    const course = factories.courses.course({
-      courseruns: [run],
-      certificate_available: false,
-      certificate_type: "Certificate of Completion",
-    })
-    setupCourseRunBasket({ run, course })
+    setupBasket(basket)
+    setMockResponse.get(
+      mitxUrls.courses.coursesList({ id: [purchasable.course.id] }),
+      { count: 0, next: null, previous: null, results: [] },
+    )
     renderWithProviders(<CartPage />)
 
-    const product = await screen.findByRole("region", { name: course.title })
-    await within(product).findByText("Certificate")
+    const title = purchasable.course.title
+    const product = await screen.findByRole("region", { name: title })
+    await within(product).findByRole("heading", { name: title })
+    within(product).getByText(formatMoney(basket.basket_items[0].product.price))
   })
 })
 
@@ -128,7 +152,9 @@ describe("CartPage order summary", () => {
     )
     expect(getSummaryAmount("Total")).toBe(formatMoney("750.00"))
     const product = screen.getByRole("region", { name: course.title })
-    within(product).getByText(formatMoney(basket.basket_items[0].product.price))
+    await within(product).findByText(
+      formatMoney(basket.basket_items[0].product.price),
+    )
   })
 
   test("shows each tax, and a total that includes it", async () => {
