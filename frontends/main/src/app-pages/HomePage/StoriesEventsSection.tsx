@@ -21,14 +21,20 @@ const Section = styled.section(({ theme }) => ({
   },
 }))
 
-const Header = styled.div({
+/** Centred, except on phones, where it lines up with the columns below. */
+const Header = styled.div(({ theme }) => ({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   gap: "10px",
   textAlign: "center",
   marginBottom: "40px",
-})
+  [theme.breakpoints.down("sm")]: {
+    alignItems: "flex-start",
+    gap: "8px",
+    textAlign: "start",
+  },
+}))
 
 const Title = styled.h2(({ theme }) => ({
   ...theme.typography.h2,
@@ -85,6 +91,14 @@ const ColumnTitle = styled.h3(({ theme }) => ({
   margin: 0,
 }))
 
+/** The width of a story on phones, where the stories scroll sideways. */
+const PHONE_STORY_WIDTH = 264
+
+/**
+ * A grid, except on phones, where the stories form one row that scrolls
+ * sideways. The row runs to the screen's edges, past the container's 16px
+ * padding, so the next story peeks in from the right.
+ */
 const StoryGrid = styled.ul(({ theme }) => ({
   listStyle: "none",
   margin: 0,
@@ -96,7 +110,16 @@ const StoryGrid = styled.ul(({ theme }) => ({
     gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
   },
   [theme.breakpoints.down("sm")]: {
-    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateColumns: "none",
+    gridAutoFlow: "column",
+    gridAutoColumns: `${PHONE_STORY_WIDTH}px`,
+    gap: "16px",
+    margin: "0 -16px",
+    padding: "0 16px",
+    overflowX: "auto",
+    scrollSnapType: "x mandatory",
+    scrollPaddingInline: "16px",
+    "> li": { scrollSnapAlign: "start" },
   },
 }))
 
@@ -153,9 +176,13 @@ const SeeAll = styled.div({
   paddingTop: "24px",
 })
 
-const SeeAllButton = styled(ButtonLink)({
+/** `responsive` makes it the medium size on phones. */
+const SeeAllButton = styled(ButtonLink)(({ theme }) => ({
   minWidth: "200px",
-})
+  [theme.breakpoints.down("sm")]: {
+    minWidth: "160px",
+  },
+}))
 
 const EventList = styled.ul({
   listStyle: "none",
@@ -235,7 +262,7 @@ const Story: React.FC<{ item: NewsFeedItem }> = ({ item }) => (
             src={item.image.url}
             alt={item.image.alt || ""}
             fill
-            sizes="(max-width: 600px) 100vw, (max-width: 1280px) 50vw, 264px"
+            sizes={`(max-width: 600px) ${PHONE_STORY_WIDTH}px, (max-width: 1280px) 50vw, 264px`}
             style={{ objectFit: "cover" }}
           />
         )}
@@ -307,7 +334,7 @@ const StoriesEventsSection: React.FC = () => {
                 ))}
               </StoryGrid>
               <SeeAll>
-                <SeeAllButton href={NEWS_LISTING} size="large">
+                <SeeAllButton href={NEWS_LISTING} size="large" responsive>
                   See all stories
                 </SeeAllButton>
               </SeeAll>

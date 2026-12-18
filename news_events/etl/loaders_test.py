@@ -58,7 +58,7 @@ def test_load_feed_sources(sources_data, feed_type):
                     )
 
 
-def load_feed_sources_bad_item(mocker, sources_data):
+def test_load_feed_sources_bad_item(mocker, sources_data):
     """Error should be logged for a bad feed item"""
     mock_log = mocker.patch("news_events.etl.loaders.log.exception")
     original_data = sources_data.news
@@ -69,9 +69,13 @@ def load_feed_sources_bad_item(mocker, sources_data):
     )
 
 
-@pytest.mark.parametrize("empty_data", [True, False])
-def test_load_feed_sources_delete_old_items(sources_data, empty_data):
-    """Tests that load_sources deletes old items and images"""
+@pytest.mark.parametrize("batch", ["full", "empty", "bad_item"])
+def test_load_feed_sources_delete_old_items(sources_data, batch):
+    """
+    Omitted items are deleted only when a non-empty batch fully loads, a failed
+    item leaves no half-written row, and past events and orphaned images are
+    always deleted
+    """
     source_data = sources_data.events
     source = FeedSourceFactory.create(
         url=source_data[0]["url"], feed_type=FeedType.events.name
@@ -85,15 +89,23 @@ def test_load_feed_sources_delete_old_items(sources_data, empty_data):
     other_source_item = FeedItemFactory.create(is_event=True)
     orphaned_image = FeedImageFactory.create()  # no source or item
 
-    if empty_data:
+    loaded_guids = {item["guid"] for item in source_data[0]["items"]}
+    if batch == "empty":
         source_data[0]["items"] = []
+        loaded_guids = set()
+    elif batch == "bad_item":
+        bad = deepcopy(source_data[0]["items"][0])
+        bad["guid"] = "bad"
+        # Fails on its detail, after its FeedItem is written
+        bad["detail"]["event_datetime"] = None
+        source_data[0]["items"].append(bad)
     loaders.load_feed_sources(FeedType.events.name, source_data)
 
-    # Existing feed items with future dates should be removed only if source data exists
-    assert FeedItem.objects.filter(pk=omitted_event_item.pk).exists() is empty_data
-    assert (
-        FeedImage.objects.filter(pk=omitted_event_item.image.pk).exists() is empty_data
-    )
+    # Future items the batch omitted are removed only when it fully loads
+    kept = batch != "full"
+    assert FeedItem.objects.filter(pk=omitted_event_item.pk).exists() is kept
+    assert FeedImage.objects.filter(pk=omitted_event_item.image.pk).exists() is kept
+    assert not FeedItem.objects.filter(guid="bad").exists()
 
     # Events from other sources should be unaffected
     assert FeedItem.objects.filter(pk=other_source_item.pk).exists() is True
@@ -103,7 +115,11 @@ def test_load_feed_sources_delete_old_items(sources_data, empty_data):
     assert FeedImage.objects.filter(pk=expired_event_item.image.pk).exists() is False
     assert FeedImage.objects.filter(pk=orphaned_image.pk).exists() is False
 
-    assert FeedItem.objects.filter(source=source).count() == 1 if empty_data else 2
+    expected = loaded_guids | ({omitted_event_item.guid} if kept else set())
+    assert (
+        set(FeedItem.objects.filter(source=source).values_list("guid", flat=True))
+        == expected
+    )
 
 
 def test_load_item_null_data():

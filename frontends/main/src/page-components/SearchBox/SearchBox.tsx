@@ -9,8 +9,8 @@ import { SEARCH, querifiedSearchUrl } from "@/common/urls"
 
 /**
  * White, with a gray border, a search icon before the text and a red button
- * at the end. Focus shows the input's own dark outline: the gray border alone
- * is too faint against white.
+ * at the end. Phones leave out the icon. Focus shows the input's own dark
+ * outline: the gray border alone is too faint against white.
  */
 const StyledSearchField = styled(SearchField)(({ theme }) => ({
   "&&": {
@@ -32,8 +32,9 @@ const StyledSearchField = styled(SearchField)(({ theme }) => ({
   },
   "&& input": {
     padding: "16px 8px 16px 10px",
+    // Without the icon, the text starts 16px in.
     [theme.breakpoints.down("sm")]: {
-      padding: "12px 8px",
+      padding: "12px 8px 12px 0",
     },
   },
 }))
@@ -44,8 +45,7 @@ const SearchIcon = styled(RiSearch2Line)(({ theme }) => ({
   height: "28px",
   color: theme.custom.colors.silverGrayDark,
   [theme.breakpoints.down("sm")]: {
-    width: "24px",
-    height: "24px",
+    display: "none",
   },
 }))
 

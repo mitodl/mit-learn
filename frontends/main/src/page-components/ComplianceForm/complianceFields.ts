@@ -11,7 +11,7 @@ import type {
 } from "@mitodl/mitxonline-api-axios/v0"
 
 /**
- * Fields the just-in-time dialog collects, in display order.
+ * Fields the compliance form collects, in display order.
  *
  * Country leads the address block because the subdivision and postal code
  * requirements — and the list of state options — depend on it.
@@ -25,9 +25,9 @@ import type {
  *
  * Email is deliberately not collected here: it comes from the user's SSO
  * identity, so editing it would silently diverge the MITx Online account from
- * Keycloak, and the dialog can't change it anyway.
+ * Keycloak, and the compliance form can't change it anyway.
  */
-const JIT_FIELDS = [
+const COMPLIANCE_FIELDS = [
   "first_name",
   "last_name",
   "country",
@@ -39,9 +39,9 @@ const JIT_FIELDS = [
   "year_of_birth",
 ] as const
 
-type JitField = (typeof JIT_FIELDS)[number]
+type ComplianceField = (typeof COMPLIANCE_FIELDS)[number]
 
-type JitFormValues = Record<JitField, string>
+type ComplianceFormValues = Record<ComplianceField, string>
 
 type FieldSpec = {
   label: string
@@ -54,7 +54,7 @@ type FieldSpec = {
   patch: "legal_address" | "user_profile" | null
 }
 
-const FIELD_SPECS: Record<JitField, FieldSpec> = {
+const FIELD_SPECS: Record<ComplianceField, FieldSpec> = {
   first_name: { label: "First Name", kind: "text", patch: "legal_address" },
   last_name: { label: "Last Name", kind: "text", patch: "legal_address" },
   country: { label: "Country", kind: "country", patch: "legal_address" },
@@ -82,9 +82,9 @@ const FIELD_SPECS: Record<JitField, FieldSpec> = {
  * these countries. We have to mirror the rule rather than read it off
  * `compliance_missing_fields`, because that list is computed from the country
  * *already stored* on the profile — a user with no country on file gets a list
- * with no state/postal in it, then picks "United States" in this dialog. If we
- * trusted the list verbatim they could submit an address that still fails the
- * export check.
+ * with no state/postal in it, then picks "United States" in the compliance
+ * form. If we trusted the list verbatim they could submit an address that
+ * still fails the export check.
  */
 const SUBDIVISION_COUNTRIES = new Set(["US", "CA"])
 
@@ -136,13 +136,13 @@ const yearOfBirthOptions = (): string[] => {
 }
 
 /**
- * `compliance_missing_fields` entries this dialog can actually resolve.
+ * `compliance_missing_fields` entries the compliance form can actually resolve.
  *
  * mitxonline flags `state`/`postal_code` as missing whenever they're empty,
  * for *every* country (mitodl/mitxonline#3850) — not just
  * {@link SUBDIVISION_COUNTRIES}, unlike the CyberSource check itself. The
- * dialog only collects those two fields for US/CA, so for anyone else they
- * can never be cleared. Counting them here would gate that entire population
+ * compliance form only collects those two fields for US/CA, so for anyone
+ * else they can never be cleared. Counting them here would gate that entire population
  * on every enroll attempt, forever, with no field in the form to fix it —
  * so they're disregarded unless the stored country actually requires them.
  */
@@ -155,9 +155,9 @@ const relevantMissingFields = (user: User): string[] => {
 /**
  * Whether the user must supply profile information before enrolling.
  *
- * Two independent reasons, either of which opens the dialog: MITx Online
- * reports missing export-compliance fields, or we have no year of birth for
- * the minimum-age requirement.
+ * Two independent reasons, either of which calls for the compliance form:
+ * MITx Online reports missing export-compliance fields, or we have no year of
+ * birth for the minimum-age requirement.
  */
 const needsComplianceInfo = (user: User | undefined): boolean => {
   if (!user) return false
@@ -167,24 +167,27 @@ const needsComplianceInfo = (user: User | undefined): boolean => {
 }
 
 /**
- * The fields this dialog can fix, from an enrollment MITx Online rejected
- * because the export compliance check couldn't use the profile data - e.g. a
- * last name CyberSource refuses. Those come back as `missing_fields` on a 400
- * whose `reason_code` is `CS_701`, and are invisible to
+ * The fields the compliance form can fix, from an enrollment MITx Online
+ * rejected because the export compliance check couldn't use the profile data -
+ * e.g. a last name CyberSource refuses. Those come back as `missing_fields` on
+ * a 400 whose `reason_code` is `CS_701`, and are invisible to
  * `compliance_missing_fields`, which only flags empty fields.
  *
  * Empty for any other failure, and for a rejection naming only fields the
- * dialog doesn't collect (e.g. `email`): reopening the dialog can't help there.
+ * compliance form doesn't collect (e.g. `email`): editing the profile can't
+ * help there.
  */
-const rejectedComplianceFields = (error: unknown): JitField[] => {
+const rejectedComplianceFields = (error: unknown): ComplianceField[] => {
   if (badRequestReasonCode(error) !== "CS_701") return []
-  return editableJitFields(badRequestMissingFields(error))
+  return editableComplianceFields(badRequestMissingFields(error))
 }
 
-/** The given profile field names this dialog collects. */
-const editableJitFields = (fields: readonly string[]): JitField[] =>
-  fields.filter((field): field is JitField =>
-    (JIT_FIELDS as readonly string[]).includes(field),
+/** The given profile field names the compliance form collects. */
+const editableComplianceFields = (
+  fields: readonly string[],
+): ComplianceField[] =>
+  fields.filter((field): field is ComplianceField =>
+    (COMPLIANCE_FIELDS as readonly string[]).includes(field),
   )
 
 /**
@@ -195,7 +198,9 @@ const editableJitFields = (fields: readonly string[]): JitField[] =>
  * reported missing while holding a whitespace-only value, which the backend
  * treats as absent.
  */
-const initialJitValues = (user: User | undefined): JitFormValues => {
+const initialComplianceValues = (
+  user: User | undefined,
+): ComplianceFormValues => {
   const address = user?.legal_address
   const yearOfBirth = user?.user_profile?.year_of_birth
   return {
@@ -219,22 +224,23 @@ const ALWAYS_REQUIRED_FIELDS = [
   "street_address_1",
   "city",
   "year_of_birth",
-] as const satisfies readonly JitField[]
+] as const satisfies readonly ComplianceField[]
 
 /** Fields required only for {@link SUBDIVISION_COUNTRIES}. */
 const SUBDIVISION_REQUIRED_FIELDS = [
   "state",
   "postal_code",
-] as const satisfies readonly JitField[]
+] as const satisfies readonly ComplianceField[]
 
 /**
  * Whether a field is required given the currently *selected* country.
  *
- * Single source of truth: {@link jitSchema} validates against this, and the
- * dialog marks inputs `required` from it, so the two cannot drift.
+ * Single source of truth: {@link complianceSchema} validates against this,
+ * and the compliance form marks inputs `required` from it, so the two cannot
+ * drift.
  */
 const isFieldRequired = (
-  field: JitField,
+  field: ComplianceField,
   country: string | null | undefined,
 ): boolean => {
   if ((ALWAYS_REQUIRED_FIELDS as readonly string[]).includes(field)) return true
@@ -248,7 +254,7 @@ const isFieldRequired = (
  * A string field whose required-ness is resolved from {@link isFieldRequired}
  * against the sibling `country` value.
  */
-const requiredWhen = (field: JitField, message: string) =>
+const requiredWhen = (field: ComplianceField, message: string) =>
   Yup.string().when("country", {
     is: (country: string) => isFieldRequired(field, country),
     then: (schema) => schema.trim().required(message),
@@ -263,7 +269,7 @@ const requiredWhen = (field: JitField, message: string) =>
  * `country` is declared directly rather than via {@link requiredWhen}: a
  * `when("country")` on `country` itself would be a cyclic dependency.
  */
-const jitSchema = Yup.object().shape({
+const complianceSchema = Yup.object().shape({
   first_name: requiredWhen("first_name", "First name is required"),
   last_name: requiredWhen("last_name", "Last name is required"),
   country: Yup.string().trim().required("Country is required"),
@@ -281,8 +287,8 @@ const jitSchema = Yup.object().shape({
 /**
  * Build the `users/me` PATCH body.
  *
- * Because the dialog renders the whole address, we submit it whole rather
- * than diffing, which sidesteps partial-update semantics on the nested
+ * Because the compliance form renders the whole address, we submit it whole
+ * rather than diffing, which sidesteps partial-update semantics on the nested
  * serializer.
  *
  * `user_profile` is the exception: it is only included when `year_of_birth`
@@ -293,12 +299,12 @@ const jitSchema = Yup.object().shape({
  * `false` — sending the branch on every submit would silently clobber it for
  * any user who already had it set.
  */
-const jitPatchPayload = (
-  values: JitFormValues,
+const compliancePatchPayload = (
+  values: ComplianceFormValues,
   currentYearOfBirth: number | null | undefined,
-  // The dialog also shows the postal code outside subdivision countries when
-  // CyberSource rejected it (it's sent for every country); keep the
-  // learner's correction then.
+  // The compliance form also shows the postal code outside subdivision
+  // countries when CyberSource rejected it (it's sent for every country); keep
+  // the learner's correction then.
   { keepPostalCode = false }: { keepPostalCode?: boolean } = {},
 ): PatchedUserRequest => {
   const legalAddress: LegalAddressRequest = {
@@ -311,7 +317,7 @@ const jitPatchPayload = (
     // A US state, or a postal code entered while the field was visible, is
     // meaningless under a country that has no subdivisions, so a
     // previously-stored value is dropped rather than carried over - except a
-    // postal code CyberSource rejected, which the dialog shows for any
+    // postal code CyberSource rejected, which the compliance form shows for any
     // country (`keepPostalCode`), so the learner's correction is saved.
     state: requiresSubdivision(values.country) ? values.state : "",
     postal_code:
@@ -328,7 +334,7 @@ const jitPatchPayload = (
 }
 
 export {
-  JIT_FIELDS,
+  COMPLIANCE_FIELDS,
   FIELD_SPECS,
   MINIMUM_AGE,
   requiresSubdivision,
@@ -338,9 +344,9 @@ export {
   yearOfBirthOptions,
   needsComplianceInfo,
   rejectedComplianceFields,
-  editableJitFields,
-  initialJitValues,
-  jitSchema,
-  jitPatchPayload,
+  editableComplianceFields,
+  initialComplianceValues,
+  complianceSchema,
+  compliancePatchPayload,
 }
-export type { JitField, JitFormValues }
+export type { ComplianceField, ComplianceFormValues }

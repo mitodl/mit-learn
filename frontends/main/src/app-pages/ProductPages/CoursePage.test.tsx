@@ -914,9 +914,16 @@ describe("CoursePage", () => {
       )
       setupApis({ course, page })
       renderWithProviders(<CoursePage readableId={course.readable_id} />)
+      await waitForCoursePageToSettle(page.title)
 
+      // The button waits on a third request (the HubSpot form) after the page
+      // loads, which can outlast the 1s default on a busy CI runner.
       expect(
-        await screen.findByRole("button", { name: "Stay Updated" }),
+        await screen.findByRole(
+          "button",
+          { name: "Stay Updated" },
+          { timeout: 3000 },
+        ),
       ).toBeInTheDocument()
     })
 

@@ -31,6 +31,18 @@ def sparse_encoder():
     return Encoder()
 
 
+def top_sparse_terms(
+    pairs: list[tuple[int, float]], max_terms: int
+) -> list[tuple[int, float]]:
+    """
+    Return the max_terms highest-weight (index, value) pairs, heaviest first.
+
+    Weights are compared by absolute value, as hashed terms can be negative.
+    Ties go to the lower index so the result is deterministic.
+    """
+    return sorted(pairs, key=lambda pair: (-abs(pair[1]), pair[0]))[:max_terms]
+
+
 @cache
 def _warn_character_fallback(model: str, token_encoding_name: str | None) -> None:
     """

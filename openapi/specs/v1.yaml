@@ -11014,11 +11014,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -11142,7 +11137,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course
       - course_feature
       - delivery
@@ -11553,11 +11547,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -11689,7 +11678,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - content_files
       - course_feature
       - delivery
@@ -12715,11 +12703,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -12844,7 +12827,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -13545,30 +13527,6 @@ components:
       - id
       - parent
       - resource
-    LearningResourceRelationshipChildField:
-      type: object
-      description: |-
-        Serializer field for the LearningResourceRelationship model that uses
-        the LearningResourceSerializer to serialize the child resources
-      properties:
-        child:
-          type: integer
-        position:
-          type: integer
-          maximum: 2147483647
-          minimum: 0
-        relation_type:
-          $ref: '#/components/schemas/RelationTypeEnum'
-        title:
-          type: string
-          readOnly: true
-        readable_id:
-          type: string
-          readOnly: true
-      required:
-      - child
-      - readable_id
-      - title
     LearningResourceRequest:
       oneOf:
       - $ref: '#/components/schemas/ProgramResourceRequest'
@@ -15785,11 +15743,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -15913,7 +15866,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -16229,11 +16181,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -16357,7 +16304,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -16830,11 +16776,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -16958,7 +16899,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -17772,6 +17712,14 @@ components:
             format: uri
           - type: string
             maxLength: 0
+        license:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - type: string
+            format: uri
+          - type: string
+            maxLength: 0
         duration:
           type: string
           maxLength: 11
@@ -17780,6 +17728,7 @@ components:
       - cover_image_url
       - duration
       - id
+      - license
       - streaming_url
     VideoChannel:
       type: object
@@ -17841,9 +17790,18 @@ components:
             type: string
           description: Extract the course number(s) from the parent course, if any
           readOnly: true
+        license:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - type: string
+            format: uri
+          - type: string
+            maxLength: 0
       required:
       - channel
       - id
+      - license
       - parent_course_numbers
       - parent_learning_resource_id
       - parent_title
@@ -18007,11 +17965,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -18135,7 +18088,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - course_feature
       - delivery
       - departments
@@ -18420,11 +18372,6 @@ components:
             - code
             - name
           readOnly: true
-        children:
-          allOf:
-          - $ref: '#/components/schemas/LearningResourceRelationshipChildField'
-          nullable: true
-          readOnly: true
         best_run_id:
           type: integer
           nullable: true
@@ -18562,7 +18509,6 @@ components:
       - best_run_id
       - certification
       - certification_type
-      - children
       - content_files
       - course_feature
       - delivery

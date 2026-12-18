@@ -4,6 +4,7 @@ from django.db.models import TextChoices
 from named_enum import ExtendedEnum
 
 FAVORITES_TITLE = "Favorites"
+FAVORITES_DESCRIPTION = "My Favorites"
 
 
 class RunStatus(ExtendedEnum):
@@ -93,6 +94,8 @@ RESOURCE_TYPE_GROUP_CHOICES = [
 
 PROGRAM_COURSE_CACHE_KEY_TEST_MODE = "program_course_resource_cache_with_test_mode"
 PROGRAM_COURSE_CACHE_KEY_PUBLISHED = "program_course_resource_cache_published_only"
+# Serializer context key for program_relationships_by_parent's result
+PROGRAM_RELATIONSHIPS_CONTEXT_KEY = "program_relationships"
 
 
 class OfferedBy(ExtendedEnum):
@@ -184,6 +187,13 @@ OCW_CONTENT_CATEGORY_OPEN_TEXTBOOKS = "Open Textbook"
 OCW_CONTENT_CATEGORY_LECTURE_VIDEOS = "Lecture Video"
 
 OCW_INSTRUCTOR_INSIGHTS_TAG = "Instructor Insights"
+
+CC_LICENSES_URL = "https://creativecommons.org/licenses/"
+# The license OCW gives a resource that has none of its own
+OCW_DEFAULT_LICENSE = f"{CC_LICENSES_URL}by-nc-sa/4.0/"
+# The two non-Creative Commons licenses OCW Studio offers
+CC0_LICENSE = "https://creativecommons.org/publicdomain/zero/1.0/"
+ALL_RIGHTS_RESERVED_LICENSE = "https://en.wikipedia.org/wiki/All_rights_reserved"
 
 VIDEO_SHORT_RESOURCE_CATEGORY = "Video Short"
 

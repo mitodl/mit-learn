@@ -412,8 +412,11 @@ class LearningResourceQuerySet(TimestampedModelQuerySet):
             ),
             Prefetch(
                 "children",
-                queryset=LearningResourceRelationship.objects.for_serialization(),
-                to_attr="_children",
+                # Read by first_learning_path_item_for_serialization
+                queryset=LearningResourceRelationship.objects.filter(
+                    relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value
+                ).for_serialization(),
+                to_attr="_learning_path_items",
             ),
             Prefetch(
                 "direct_content_files",
@@ -723,20 +726,23 @@ class LearningResource(TimestampedModel):
         """Return resource price amounts using the prefetch cache when available."""
         return [price.amount for price in self.resource_prices_for_serialization()]
 
-    def children_for_serialization(self):
-        """Return children using the prefetch cache when available."""
-        if hasattr(self, "_children"):
-            return self._children
-        return list(
-            self.children.order_by("position", "id").select_related(
-                "child", "child__image"
-            )
-        )
+    def first_learning_path_item_for_serialization(self):
+        """
+        Return a learning path's first published item, or None.
 
-    def first_child_relationship_for_serialization(self):
-        """Return the first child relationship ordered by position."""
-        children = self.children_for_serialization()
-        return children[0] if children else None
+        The serializer shows this item's image when a learning path has none of
+        its own. Uses the prefetch cache when available.
+        """
+        if hasattr(self, "_learning_path_items"):
+            items = self._learning_path_items
+            return items[0] if items else None
+        return (
+            self.children.filter(
+                relation_type=LearningResourceRelationTypes.LEARNING_PATH_ITEMS.value
+            )
+            .for_serialization()
+            .first()
+        )
 
     def direct_content_files_for_serialization(self):
         """Return direct content files using the prefetch cache when available."""
@@ -1404,6 +1410,12 @@ class ContentFile(TimestampedModel):
     flashcards = models.JSONField(blank=True, default=list)
     duration = models.CharField(max_length=11, null=True, blank=True)  # noqa: DJ001
     youtube_id = models.CharField(max_length=32, null=True, blank=True)  # noqa: DJ001
+    license = models.URLField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="License URL of an OCW resource",
+    )
     is_assessment = models.BooleanField(
         default=False,
         help_text="edX problem or Canvas quiz, kept out of search and summaries",
@@ -2059,6 +2071,9 @@ class Video(LearningResourceDetailModel):
     )
     caption_urls = models.JSONField(default=list, blank=True)
     cover_image_url = models.URLField(max_length=2048, blank=True, default="")
+    license = models.URLField(
+        blank=True, default="", db_default="", help_text="License URL of an OCW video"
+    )
 
     def __str__(self):
         return f"Video: {self.id} - {self.learning_resource.readable_id}"
@@ -2170,6 +2185,12 @@ class VideoPlaylist(LearningResourceDetailModel):
         related_name="child_video_playlists",
         null=True,
         blank=True,
+    )
+    license = models.URLField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Most restrictive license among the playlist's OCW videos",
     )
 
     @cached_property

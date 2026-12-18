@@ -2,6 +2,7 @@ from qdrant_client import models
 from sklearn.feature_extraction.text import HashingVectorizer
 
 from vector_search.encoders.base import BaseEncoder
+from vector_search.encoders.utils import top_sparse_terms
 
 
 class SparseHashEncoder(BaseEncoder):
@@ -26,7 +27,7 @@ class SparseHashEncoder(BaseEncoder):
         """
         pairs = [(i, v) for i, v in zip(vec["indices"], vec["values"]) if v != 0]
         if max_terms is not None and len(pairs) > max_terms:
-            pairs = sorted(pairs, key=lambda pair: (-abs(pair[1]), pair[0]))[:max_terms]
+            pairs = top_sparse_terms(pairs, max_terms)
         return {
             "indices": [i for i, _ in pairs],
             "values": [v for _, v in pairs],
