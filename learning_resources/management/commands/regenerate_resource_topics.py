@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from learning_resources.constants import LearningResourceType
+from learning_resources.etl.constants import ETLSource
 from learning_resources.etl.loaders import load_topics
 from learning_resources.models import LearningResource
 from learning_resources.utils import (
@@ -22,10 +23,13 @@ RESOURCE_FILTERS = {
         resource_type=LearningResourceType.podcast_episode.name
     ),
     PRACTICE_PROBLEM: Q(practice_problem__isnull=False),
-    # documents such as OCW open textbooks; practice problems are documents
-    # too, and have their own type here
+    # OCW documents such as open textbooks, which OCW gives no topics. Other
+    # sources' documents, such as MIT Climate articles, keep the topics their
+    # source gives. Practice problems are documents too, and have their own
+    # type here.
     LearningResourceType.document.name: Q(
         resource_type=LearningResourceType.document.name,
+        etl_source=ETLSource.ocw.name,
         practice_problem__isnull=True,
     ),
 }
@@ -36,7 +40,7 @@ class Command(BaseCommand):
 
     help = (
         "Ask the decision model (OL_LLM_DECISION_MODEL) for the topics of published "
-        "videos, podcasts, podcast episodes, practice problems and documents, "
+        "videos, podcasts, podcast episodes, practice problems and OCW documents, "
         "and replace their topics with its answer. A resource it picks no topics "
         "for keeps the ones it has."
     )

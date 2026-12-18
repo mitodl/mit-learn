@@ -52,7 +52,7 @@ def test_regenerate_resource_topics(topics, mock_model_topics, mock_upserted):
     problem = PracticeProblemFactory.create().learning_resource
     problem.topics.set([topics["History"]])
     document = LearningResourceFactory.create(
-        resource_type="document", topics=[topics["History"]]
+        resource_type="document", etl_source="ocw", topics=[topics["History"]]
     )
     course = LearningResourceFactory.create(is_course=True, topics=[topics["History"]])
 
@@ -156,15 +156,24 @@ def test_regenerate_resource_topics_reindexes_after_a_concurrent_change(
     mock_upserted.assert_called_once()
 
 
-def test_regenerate_resource_topics_documents_leave_out_problems(
-    topics, mock_model_topics, mock_upserted
-):
-    """The document type tags documents such as open textbooks, not problems"""
-    textbook = LearningResourceFactory.create(resource_type="document", topics=[])
-    problem = PracticeProblemFactory.create().learning_resource
+def test_regenerate_resource_topics_documents(topics, mock_model_topics, mock_upserted):
+    """
+    The document type tags OCW documents such as open textbooks, and leaves
+    practice problems and other sources' documents, such as MIT Climate
+    articles, alone
+    """
+    textbook = LearningResourceFactory.create(
+        resource_type="document", etl_source="ocw", topics=[]
+    )
+    problem = PracticeProblemFactory.create(learning_resource__etl_source="ocw")
+    problem = problem.learning_resource
     problem.topics.set([topics["History"]])
+    article = LearningResourceFactory.create(
+        resource_type="document", etl_source="mit_climate", topics=[topics["History"]]
+    )
 
     call_command("regenerate_resource_topics", resource_types=["document"])
 
     assert _names(textbook) == ["Biology"]
     assert _names(problem) == ["History"]
+    assert _names(article) == ["History"]
