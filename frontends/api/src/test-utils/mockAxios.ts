@@ -64,6 +64,25 @@ const makeSortedRequest: RequestMaker = ({ method, url, body }) =>
   makeRequest({ method, url: standardizeUrl(url), body })
 
 /**
+ * The requests made with this method to this URL, oldest first. The URL's
+ * query parameters may be in any order.
+ *
+ * Example assertion:
+ * ```ts
+ * expect(requestsTo("post", "/some/url")).toHaveLength(1)
+ * expect(requestsTo("post", "/some/url")[0].body).toEqual({ a: 1 })
+ * ```
+ */
+const requestsTo = (method: Method, url: string): RequestArgs[] => {
+  const expectedUrl = standardizeUrl(url)
+  return makeRequest.mock.calls
+    .map(([request]) => request)
+    .filter(
+      (request) => request.method === method && request.url === expectedUrl,
+    )
+}
+
+/**
  * The mock axios adapter — the single point where tests divert from real
  * axios. Installed on `axios.defaults.adapter` in setupJest so it intercepts
  * every request regardless of whether it goes through the default export, an
@@ -315,6 +334,7 @@ const assertMockAdapterInstalled = () => {
 export {
   setMockResponse,
   makeRequest,
+  requestsTo,
   mockAdapter,
   mockAxiosFactory,
   assertMockAdapterInstalled,

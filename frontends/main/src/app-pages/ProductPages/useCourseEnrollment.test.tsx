@@ -7,7 +7,7 @@ import {
 } from "@/test-utils"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { makeBrowserQueryClient } from "@/app/getQueryClient"
-import { makeRequest, urls, factories } from "api/test-utils"
+import { makeRequest, requestsTo, urls, factories } from "api/test-utils"
 import {
   factories as mitxFactories,
   urls as mitxUrls,
@@ -690,13 +690,7 @@ describe("useCourseEnrollment — actions", () => {
       await waitFor(() => expect(replaceState).toHaveBeenCalledTimes(1))
       await waitFor(() =>
         expect(
-          jest
-            .mocked(makeRequest)
-            .mock.calls.filter(
-              ([req]) =>
-                req.method === "post" &&
-                req.url === mitxUrls.baskets.createFromProduct(product.id),
-            ),
+          requestsTo("post", mitxUrls.baskets.createFromProduct(product.id)),
         ).toHaveLength(1),
       )
     })

@@ -2,7 +2,7 @@ import { act, renderHook, setupLocationMock } from "@/test-utils"
 import React from "react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { makeBrowserQueryClient } from "@/app/getQueryClient"
-import { makeRequest, setMockResponse } from "api/test-utils"
+import { requestsTo, setMockResponse } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { mitxonlineLegacyUrl } from "@/common/mitxonline"
 import { useReplaceBasketItem } from "./useReplaceBasketItem"
@@ -215,14 +215,7 @@ describe("useReplaceBasketItem with the product's target", () => {
       await result.current.mutateAsync(42, target)
     })
 
-    expect(
-      jest
-        .mocked(makeRequest)
-        .mock.calls.some(
-          ([request]) =>
-            request.method === "post" && request.url === eligibilityUrl,
-        ),
-    ).toBe(true)
+    expect(requestsTo("post", eligibilityUrl)).not.toHaveLength(0)
     expect(mutateAsync).toHaveBeenCalledWith(42)
     expect(jest.mocked(window.location.assign)).toHaveBeenCalledWith(
       mitxonlineLegacyUrl(

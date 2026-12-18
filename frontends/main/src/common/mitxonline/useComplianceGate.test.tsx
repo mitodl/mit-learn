@@ -8,7 +8,7 @@ import type {
 } from "@tanstack/react-query"
 import { ThemeProvider } from "ol-components"
 import { makeBrowserQueryClient } from "@/app/getQueryClient"
-import { makeRequest, setMockResponse } from "api/test-utils"
+import { requestsTo, setMockResponse } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
 import NiceModal from "@ebay/nice-modal-react"
 import { useComplianceGate, ComplianceGateProvider } from "./useComplianceGate"
@@ -131,13 +131,7 @@ describe("useComplianceGate", () => {
     await expect(result.current.ensureCompliance()).resolves.toBe(true)
     await expect(result.current.ensureCompliance()).resolves.toBe(true)
 
-    const profileGets = jest
-      .mocked(makeRequest)
-      .mock.calls.map(([request]) => request)
-      .filter(
-        ({ method, url }) =>
-          method === "get" && url === mitxonline.urls.userMe.get(),
-      )
+    const profileGets = requestsTo("get", mitxonline.urls.userMe.get())
     // The query client's default staleTime would otherwise let the second
     // call reuse the first's cached response without hitting the network.
     expect(profileGets.length).toBeGreaterThanOrEqual(2)
@@ -699,13 +693,7 @@ describe("ensureEligibility", () => {
     missing_fields: missingFields,
   })
 
-  const eligibilityCalls = () =>
-    jest
-      .mocked(makeRequest)
-      .mock.calls.filter(
-        ([request]) =>
-          request.method === "post" && request.url === eligibilityUrl,
-      )
+  const eligibilityCalls = () => requestsTo("post", eligibilityUrl)
 
   test("continues without a dialog when the learner may enroll", async () => {
     setupCompleteUser()

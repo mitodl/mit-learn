@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@/test-utils"
-import { makeRequest } from "api/test-utils"
+import { requestsTo } from "api/test-utils"
 import {
   urls as mitxUrls,
   factories as mitxFactories,
@@ -73,13 +73,7 @@ const chooseOption = async (control: HTMLElement, optionName: string) => {
   await user.click(await screen.findByRole("option", { name: optionName }))
 }
 
-const patchCalls = () =>
-  jest
-    .mocked(makeRequest)
-    .mock.calls.map(([request]) => request)
-    .filter(
-      ({ method, url }) => method === "patch" && url === mitxUrls.userMe.get(),
-    )
+const patchCalls = () => requestsTo("patch", mitxUrls.userMe.get())
 
 describe("JustInTimeDialog", () => {
   test("picks up rejected fields when shown again while still mounted", async () => {

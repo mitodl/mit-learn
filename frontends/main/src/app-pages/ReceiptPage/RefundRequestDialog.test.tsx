@@ -6,7 +6,7 @@ import {
   user,
   within,
 } from "@/test-utils"
-import { makeRequest } from "api/test-utils"
+import { requestsTo } from "api/test-utils"
 import * as mitxonline from "api/mitxonline-test-utils"
 import NiceModal from "@ebay/nice-modal-react"
 import type { Order } from "@mitodl/mitxonline-api-axios/v0"
@@ -45,13 +45,7 @@ const openDialog = async ({
 
 /** The refund request POSTs the dialog actually made. */
 const submittedRequests = () =>
-  jest
-    .mocked(makeRequest)
-    .mock.calls.map(([request]) => request)
-    .filter(
-      ({ method, url }) =>
-        method === "post" && url === mitxonline.urls.orders.refundRequests(),
-    )
+  requestsTo("post", mitxonline.urls.orders.refundRequests())
 
 describe("RefundRequestDialog, inside the refund window", () => {
   test("names the course, the amount, and how it will be refunded", async () => {
