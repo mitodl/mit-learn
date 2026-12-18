@@ -6,6 +6,7 @@ Generate Open Badges credential metadata for a learning resource.
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Annotated, NamedTuple
 
@@ -77,12 +78,24 @@ MAX_ERROR_DETAIL_CHARS = 500
 MARKETING_PAGE_DROPPED_SECTIONS = (
     "meet your instructors",
     "about professor",
-    "prerequisites",
 )
 
-# Heading levels that open a new section, and so end a dropped one. A deeper
-# heading (`### Prof. Somebody`) belongs to the section it sits in.
-SECTION_HEADING_LEVELS = ("# ", "## ")
+# Matched whole, because a course's own title can start with one of these words
+# ("Faculty Development ...") and is a heading on its program's page.
+MARKETING_PAGE_DROPPED_TITLES = frozenset(
+    {
+        "instructors",
+        "faculty",
+        "prerequisites",
+        "what are the prerequisites?",
+        "are there any prerequisites?",
+    }
+)
+
+MARKDOWN_HEADING = re.compile(r"(#{1,6}) +(.*)")
+
+# An h1 or h2 always opens a new section, and so ends a dropped one.
+TOP_SECTION_LEVEL = 2
 
 # Structure markup and duplicate transcript formats: never prose, and they
 # crowd out chunks that are.
@@ -191,24 +204,15 @@ def _render_metadata(resource: LearningResource) -> str:
     )
 
 
-def _section_title(line: str) -> str | None:
-    """
-    Return a section heading's title, or None if the line is not one.
-
-    Titles are lowercased, because they are whatever the page's h1s and h2s
-    happened to say.
-    """
-    stripped = line.strip()
-    if not stripped.startswith(SECTION_HEADING_LEVELS):
-        return None
-    return stripped.lstrip("#").strip().lower()
-
-
 def _prepare_marketing_page(content: str) -> str:
     """
     Cut the marketing page down to the part that bears on skills gained.
 
-    Drops every MARKETING_PAGE_DROPPED_SECTIONS section wherever it appears.
+    Drops every MARKETING_PAGE_DROPPED_SECTIONS and MARKETING_PAGE_DROPPED_TITLES
+    section wherever it appears and whatever its heading level, because a program
+    page can nest its courses' headings below its own. A deeper heading
+    (`### Prof. Somebody` under `## Instructors`) belongs to the section it sits
+    in, so it goes too.
 
     The site footer -- an MIT address, nav links and a copyright line, under no
     heading of its own -- is left in. Truncating at the copyright line looks
@@ -217,15 +221,19 @@ def _prepare_marketing_page(content: str) -> str:
     to 18,500 characters of child-course content.
     """
     kept = []
-    dropping = False
+    dropped_level = None
     for line in content.splitlines():
-        title = _section_title(line)
-        if title is not None:
-            # A section heading always ends whatever section preceded it, so
-            # content after a dropped one is kept.
-            dropping = title.startswith(MARKETING_PAGE_DROPPED_SECTIONS)
+        heading = MARKDOWN_HEADING.match(line.strip())
+        if heading:
+            level = len(heading[1])
+            if dropped_level is None or level <= max(dropped_level, TOP_SECTION_LEVEL):
+                title = heading[2].strip().lower()
+                dropped = title in MARKETING_PAGE_DROPPED_TITLES or title.startswith(
+                    MARKETING_PAGE_DROPPED_SECTIONS
+                )
+                dropped_level = level if dropped else None
 
-        if not dropping:
+        if dropped_level is None:
             kept.append(line)
 
     page = "\n".join(kept).strip()
