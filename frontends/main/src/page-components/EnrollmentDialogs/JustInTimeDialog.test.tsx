@@ -68,9 +68,18 @@ const textbox = (dialog: HTMLElement, name: string) =>
 const combobox = (dialog: HTMLElement, name: string) =>
   within(dialog).getByRole("combobox", { name })
 
+/**
+ * Looks the option up by text inside the open menu. A `findByRole("option")`
+ * over the document is slow here: Year of Birth alone has over a hundred
+ * options, each mirrored in a hidden autofill select.
+ */
 const chooseOption = async (control: HTMLElement, optionName: string) => {
   await user.click(control)
-  await user.click(await screen.findByRole("option", { name: optionName }))
+  const option = within(await screen.findByRole("listbox"))
+    .getByText(optionName)
+    .closest<HTMLElement>('[role="option"]')
+  if (!option) throw new Error(`"${optionName}" is not inside an option`)
+  await user.click(option)
 }
 
 const patchCalls = () =>
