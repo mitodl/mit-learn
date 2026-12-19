@@ -344,7 +344,12 @@ const ComplianceFormFields: React.FC<{ form: ComplianceFormState }> = ({
 
     if (spec.kind === "text") {
       return (
-        <TextField {...shared} value={value} onChange={formik.handleChange} />
+        <TextField
+          {...shared}
+          value={value}
+          onChange={formik.handleChange}
+          inputProps={{ autoComplete: spec.autoComplete }}
+        />
       )
     }
 
@@ -394,6 +399,7 @@ const ComplianceFormFields: React.FC<{ form: ComplianceFormState }> = ({
             ? undefined
             : () => <SelectPlaceholder>{PLACEHOLDER_LABEL}</SelectPlaceholder>
         }
+        autoComplete={spec.autoComplete}
       />
     )
   }

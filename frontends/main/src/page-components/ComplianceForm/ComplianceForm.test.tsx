@@ -1,5 +1,6 @@
 import React from "react"
 import {
+  fireEvent,
   renderWithProviders,
   screen,
   setMockResponse,
@@ -116,6 +117,57 @@ describe("useComplianceForm", () => {
     await user.click(screen.getByRole("button", { name: "Edit" }))
 
     expect(screen.getByRole("textbox", { name: "First Name" })).toHaveFocus()
+  })
+
+  test("a text field carries its autocomplete token", async () => {
+    setupCompleteUser()
+    renderWithProviders(<ComplianceForm />)
+    await waitForProfile()
+
+    expect(screen.getByRole("textbox", { name: "First Name" })).toHaveAttribute(
+      "autocomplete",
+      "given-name",
+    )
+  })
+
+  test("an autofilled country and state select those options", async () => {
+    setMockResponse.get(
+      mitxUrls.userMe.get(),
+      mitxFactories.user.user({ legal_address: { country: "" } }),
+    )
+    setMockResponse.get(mitxUrls.countries.list(), [
+      {
+        code: "US",
+        name: "United States",
+        states: [{ code: "US-MA", name: "Massachusetts" }],
+      },
+    ])
+    const { view } = renderWithProviders(<ComplianceForm />)
+    const country = await screen.findByRole("combobox", { name: "Country" })
+    await waitFor(() =>
+      expect(
+        view.container.querySelector(
+          'select[autocomplete="country"] option[value="US"]',
+        ),
+      ).toBeInTheDocument(),
+    )
+
+    // fireEvent, not user-event: a browser fill is not a user action, and
+    // the hidden selects are out of a user's reach.
+    fireEvent.change(
+      view.container.querySelector('select[autocomplete="country"]')!,
+      { target: { value: "US" } },
+    )
+    const state = await screen.findByRole("combobox", {
+      name: "State/Province",
+    })
+    fireEvent.change(
+      view.container.querySelector('select[autocomplete="address-level1"]')!,
+      { target: { value: "US-MA" } },
+    )
+
+    expect(country).toHaveTextContent("United States")
+    await waitFor(() => expect(state).toHaveTextContent("Massachusetts"))
   })
 
   test("each invalid submit moves focus to the first field still invalid", async () => {

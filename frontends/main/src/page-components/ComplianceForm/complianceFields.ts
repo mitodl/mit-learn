@@ -1,3 +1,4 @@
+import type { AutoFillNormalField } from "react"
 import * as Yup from "yup"
 import {
   badRequestMissingFields,
@@ -52,25 +53,64 @@ type FieldSpec = {
   kind: "text" | "country" | "state" | "year"
   /** Branch of the PATCH payload this field belongs to, or null if not written. */
   patch: "legal_address" | "user_profile" | null
+  /** The HTML `autocomplete` token browsers fill this field from. */
+  autoComplete: AutoFillNormalField
 }
 
 const FIELD_SPECS: Record<ComplianceField, FieldSpec> = {
-  first_name: { label: "First Name", kind: "text", patch: "legal_address" },
-  last_name: { label: "Last Name", kind: "text", patch: "legal_address" },
-  country: { label: "Country", kind: "country", patch: "legal_address" },
-  street_address_1: { label: "Address", kind: "text", patch: "legal_address" },
+  first_name: {
+    label: "First Name",
+    kind: "text",
+    patch: "legal_address",
+    autoComplete: "given-name",
+  },
+  last_name: {
+    label: "Last Name",
+    kind: "text",
+    patch: "legal_address",
+    autoComplete: "family-name",
+  },
+  country: {
+    label: "Country",
+    kind: "country",
+    patch: "legal_address",
+    autoComplete: "country",
+  },
+  street_address_1: {
+    label: "Address",
+    kind: "text",
+    patch: "legal_address",
+    autoComplete: "address-line1",
+  },
   street_address_2: {
     label: "Address Line 2 (optional)",
     kind: "text",
     patch: "legal_address",
+    autoComplete: "address-line2",
   },
-  city: { label: "City", kind: "text", patch: "legal_address" },
-  state: { label: "State/Province", kind: "state", patch: "legal_address" },
-  postal_code: { label: "Postal Code", kind: "text", patch: "legal_address" },
+  city: {
+    label: "City",
+    kind: "text",
+    patch: "legal_address",
+    autoComplete: "address-level2",
+  },
+  state: {
+    label: "State/Province",
+    kind: "state",
+    patch: "legal_address",
+    autoComplete: "address-level1",
+  },
+  postal_code: {
+    label: "Postal Code",
+    kind: "text",
+    patch: "legal_address",
+    autoComplete: "postal-code",
+  },
   year_of_birth: {
     label: "Year of Birth",
     kind: "year",
     patch: "user_profile",
+    autoComplete: "bday-year",
   },
 }
 
