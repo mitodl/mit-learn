@@ -177,7 +177,10 @@ const SimpleSelectField = function <V = unknown>({
           aria-hidden
           tabIndex={-1}
         >
-          <option value="">None</option>
+          {/* Disabled so a fill can't choose it and empty the field. */}
+          <option value="" disabled>
+            None
+          </option>
           {options
             // An empty-valued option is a placeholder, which "None" covers.
             .filter(({ value }) => value !== "")
