@@ -35,8 +35,8 @@
   },
   "devDependencies": {
     "@j178/prek": "0.5.10",
-    "@playwright/test": "^1.58.1",
+    "@playwright/test": "1.65.2",
     "frontends": "workspace:^",
-    "type-fest": "^5.4.3"
+    "type-fest": "5.10.0"
   }
 }
