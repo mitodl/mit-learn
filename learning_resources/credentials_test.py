@@ -290,6 +290,75 @@ def test_prepare_marketing_page_drops_prerequisites():
     assert "Prerequisites" not in prepared
 
 
+def test_prepare_marketing_page_drops_sections_of_nested_courses():
+    """
+    A course's sections go from a program page that nests its headings.
+
+    The data platform's program pages put each course two heading levels down,
+    so a course's prerequisites sit under an h4.
+    """
+    page = """
+# Fluids program
+
+## Program Contents
+
+### Advanced Fluids
+
+#### Prerequisites
+
+Multivariable calculus
+
+#### What you will learn
+
+- Derive the Navier-Stokes equations
+
+#### Instructors
+
+##### Prof. Somebody
+
+Author of 40 papers.
+
+### Heat Transfer
+
+Solve the heat equation.
+"""
+    prepared = _prepare_marketing_page(page)
+    assert "Multivariable calculus" not in prepared
+    assert "Prof. Somebody" not in prepared
+    assert "40 papers" not in prepared
+    assert "Advanced Fluids" in prepared
+    assert "Derive the Navier-Stokes equations" in prepared
+    assert "### Heat Transfer\n\nSolve the heat equation." in prepared
+
+
+@pytest.mark.parametrize(
+    ("heading", "dropped"),
+    [
+        ("## Instructors", True),
+        ("## Faculty", True),
+        ("### What are the prerequisites?", True),
+        ("### Are there any prerequisites?", True),
+        ("### Course Overviews and Prerequisites", False),
+        ("### Faculty Development for Online Teaching", False),
+        ("### Prerequisites for Quantum Computing", False),
+        ("## Faculty & Team", False),
+        ("#Prerequisites", False),
+    ],
+)
+def test_prepare_marketing_page_dropped_titles(heading, dropped):
+    """Only a heading that opens a dropped section takes its text with it"""
+    prepared = _prepare_marketing_page(f"## About\n\nKept.\n\n{heading}\n\nBody.")
+    assert "Kept." in prepared
+    assert ("Body." not in prepared) is dropped
+
+
+def test_prepare_marketing_page_h2_ends_a_dropped_h1():
+    """An h2 after a dropped h1 is kept, since scraped pages mix the two"""
+    prepared = _prepare_marketing_page("# Prerequisites\n\nAlgebra\n\n## Outcomes\n\nX")
+    assert "Algebra" not in prepared
+    assert "## Outcomes" in prepared
+
+
 @pytest.mark.parametrize("content", ["", "   \n  "])
 def test_prepare_marketing_page_empty(content):
     """An empty page contributes no section at all"""
