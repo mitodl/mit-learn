@@ -13,6 +13,7 @@ import { FeatureFlags } from "@/common/feature_flags"
 import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { makeRequest } from "api/test-utils"
+import { orderQueries } from "api/mitxonline-hooks/orders"
 import type { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
 import { trackCheckoutCompleted } from "@/common/analytics/gtm"
 import { capturePostHog } from "@/common/analytics/posthog"
@@ -441,6 +442,111 @@ describe("EnrollmentRedirectAlert", () => {
         readableId: receipt.lines[0].readable_id,
         contentType: receipt.lines[0].content_type,
       })
+    })
+
+    const receiptRequestCount = (orderId: number) =>
+      makeRequest.mock.calls.filter(
+        ([req]) => req.url === mitxonline.urls.orders.receipt(orderId),
+      ).length
+
+    test("refreshes the cached receipt once the order is fulfilled, for the receipt page", async () => {
+      const { receipt, orderId } = setupProcessingOrder([
+        "pending",
+        "fulfilled",
+      ])
+      const fulfilledReceipt = { ...receipt, state: "fulfilled" }
+      let releaseRefetch = () => {}
+      const refetched = new Promise<void>((resolve) => {
+        releaseRefetch = resolve
+      })
+      let receiptCalls = 0
+      setMockResponse.get(mitxonline.urls.orders.receipt(orderId), () =>
+        receiptCalls++ === 0 ? receipt : refetched.then(() => fulfilledReceipt),
+      )
+
+      const { queryClient } = renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+      await screen.findByText(/We're confirming your payment/)
+
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
+
+      await waitFor(() => expect(receiptRequestCount(orderId)).toBe(2))
+      expect(
+        screen.getByRole("link", { name: "View your receipt" }),
+      ).toBeInTheDocument()
+      await act(async () => releaseRefetch())
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(orderQueries.receipt(orderId).queryKey),
+        ).toEqual(fulfilledReceipt),
+      )
+      expect(trackCheckoutCompleted).toHaveBeenCalledTimes(1)
+    })
+
+    test("refreshes a receipt that was still loading when the order was fulfilled", async () => {
+      const { receipt, orderId } = setupProcessingOrder(["fulfilled"])
+      const fulfilledReceipt = { ...receipt, state: "fulfilled" }
+      let receiptCalls = 0
+      setMockResponse.get(mitxonline.urls.orders.receipt(orderId), () =>
+        receiptCalls++ === 0
+          ? new Promise((resolve) => setTimeout(() => resolve(receipt), 1_000))
+          : fulfilledReceipt,
+      )
+
+      const { queryClient } = renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+      await act(() => jest.advanceTimersByTimeAsync(1_000))
+
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(orderQueries.receipt(orderId).queryKey),
+        ).toEqual(fulfilledReceipt),
+      )
+    })
+
+    test("doesn't refetch a receipt that's already fulfilled", async () => {
+      const { receipt, orderId } = setupProcessingOrder(["fulfilled"])
+      setMockResponse.get(mitxonline.urls.orders.receipt(orderId), {
+        ...receipt,
+        state: "fulfilled",
+      })
+
+      renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+
+      await screen.findByRole("link", { name: "View your receipt" })
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
+      expect(receiptRequestCount(orderId)).toBe(1)
+    })
+
+    test("keeps the generic success alert when the receipt failed to load", async () => {
+      const { orderId } = setupProcessingOrder(["pending", "fulfilled"])
+      setMockResponse.get(
+        mitxonline.urls.orders.receipt(orderId),
+        "Server error",
+        { code: 500 },
+      )
+
+      renderWithProviders(<EnrollmentRedirectAlert />, {
+        url: `/dashboard?order_status=pending&order_id=${orderId}`,
+      })
+      await screen.findByText(/We're confirming your payment/)
+
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
+
+      expect(
+        await screen.findByText(
+          /Your certificate track enrollment is confirmed/i,
+        ),
+      ).toBeInTheDocument()
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
+      expect(
+        screen.getByText(/Your certificate track enrollment is confirmed/i),
+      ).toBeInTheDocument()
+      expect(receiptRequestCount(orderId)).toBe(1)
     })
 
     test("shows the payment error alert if the order is declined", async () => {
