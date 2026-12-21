@@ -5,7 +5,7 @@ import React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert } from "@mitodl/smoot-design"
 import { Link, Skeleton, styled } from "ol-components"
-import { orderQueries } from "api/mitxonline-hooks/orders"
+import { orderKeys, orderQueries } from "api/mitxonline-hooks/orders"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
 import type { Order } from "@mitodl/mitxonline-api-axios/v0"
@@ -401,9 +401,10 @@ const PaymentProcessingAlert: React.FC<{
 
   React.useEffect(() => {
     if (!fulfilled) return
-    // The dashboard may have loaded its enrollments before the order was
-    // fulfilled.
+    // The dashboard may have loaded its enrollments, and the order history its
+    // cards' receipt links come from, while the order was pending.
     queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })
+    queryClient.invalidateQueries({ queryKey: orderKeys.history() })
   }, [fulfilled, queryClient])
 
   // The receipt page this alert links to reads the same cached receipt without

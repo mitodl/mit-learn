@@ -14,6 +14,7 @@ import { useFeatureFlag } from "@/common/useFeatureFlag"
 import * as mitxonline from "api/mitxonline-test-utils"
 import { makeRequest } from "api/test-utils"
 import { orderQueries } from "api/mitxonline-hooks/orders"
+import { useOrderIdForRun } from "@/common/mitxonline/useOrderIdForResource"
 import type { StateEnum } from "@mitodl/mitxonline-api-axios/v0"
 import { trackCheckoutCompleted } from "@/common/analytics/gtm"
 import { capturePostHog } from "@/common/analytics/posthog"
@@ -442,6 +443,47 @@ describe("EnrollmentRedirectAlert", () => {
         readableId: receipt.lines[0].readable_id,
         contentType: receipt.lines[0].content_type,
       })
+    })
+
+    test("refreshes order history once the order is fulfilled, for the course card's receipt link", async () => {
+      const { orderId } = setupProcessingOrder(["pending", "fulfilled"])
+      const runLine = mitxonline.factories.orders.line()
+      const runId = runLine.product.purchasable_object!.id
+      // History lists only fulfilled and refunded orders.
+      let historyCalls = 0
+      setMockResponse.get(
+        mitxonline.urls.orders.historyList({ limit: 100 }),
+        () =>
+          mitxonline.factories.orders.orderHistoryList(
+            historyCalls++ === 0
+              ? []
+              : [
+                  mitxonline.factories.orders.orderHistory({
+                    id: orderId,
+                    lines: [runLine],
+                  }),
+                ],
+          ),
+      )
+      /** Resolves the receipt link the way a dashboard course card does. */
+      const CardReceiptLink = () => {
+        const { orderId: linked } = useOrderIdForRun(runId)
+        return <p>{linked === null ? "No receipt" : `Receipt ${linked}`}</p>
+      }
+
+      renderWithProviders(
+        <>
+          <EnrollmentRedirectAlert />
+          <CardReceiptLink />
+        </>,
+        { url: `/dashboard?order_status=pending&order_id=${orderId}` },
+      )
+      await screen.findByText(/We're confirming your payment/)
+      await screen.findByText("No receipt")
+
+      await act(() => jest.advanceTimersByTimeAsync(2_000))
+
+      await screen.findByText(`Receipt ${orderId}`)
     })
 
     const receiptRequestCount = (orderId: number) =>

@@ -11,9 +11,9 @@ const orderKeys = {
   root: ["mitxonline", "orders"],
   receipt: (orderId: number) => [...orderKeys.root, "receipt", orderId],
   status: (orderId: number) => [...orderKeys.root, "status", orderId],
+  history: () => [...orderKeys.root, "history"],
   historyList: (opts: OrdersApiOrdersHistoryListRequest) => [
-    ...orderKeys.root,
-    "history",
+    ...orderKeys.history(),
     opts,
   ],
 }
