@@ -2066,7 +2066,7 @@ class UserListRelationshipSerializer(serializers.ModelSerializer):
         return item
 
     def update(self, instance, validated_data):
-        position = validated_data["position"]
+        position = validated_data.get("position", instance.position)
         with transaction.atomic():
             list_items = models.UserListRelationship.objects.filter(
                 parent=instance.parent

@@ -359,6 +359,27 @@ def test_user_list_item_move_past_end_moves_to_end(client):
     ] == [2, 0, 1]
 
 
+def test_user_list_items_endpoint_update_item_without_position(client, user):
+    """A PATCH with no position leaves the item where it is"""
+    userlist = factories.UserListFactory.create(author=user)
+    items = [
+        factories.UserListRelationshipFactory.create(parent=userlist, position=i)
+        for i in range(2)
+    ]
+    client.force_login(user)
+
+    resp = client.patch(
+        reverse("lr:v1:userlistitems_api-detail", args=[userlist.id, items[0].id]),
+        data={},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    assert resp.json()["position"] == 0
+    assert [
+        UserListRelationship.objects.get(pk=item.pk).position for item in items
+    ] == [0, 1]
+
+
 def test_user_list_items_endpoint_update_items_wrong_list(client, user):
     """Verify that trying an update via userlistitems api in wrong list fails"""
     userlist = factories.UserListFactory.create(author=user)
