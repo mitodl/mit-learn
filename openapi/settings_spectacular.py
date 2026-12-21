@@ -21,6 +21,12 @@ open_spectacular_settings = {
         "UnitContentFileRelationEnum": (
             "learning_resources.models.UnitContentFile.Relation"
         ),
+        "CourseProfileStatusEnum": (
+            "learning_resources.serializers.COURSE_PROFILE_STATUSES"
+        ),
+        "ProfileStatedPrerequisiteKindEnum": (
+            "learning_resources.profiles.schemas.PREREQ_STATEMENT_KINDS"
+        ),
     },
     "AUTHENTICATION_WHITELIST": [],
     "SCHEMA_PATH_PREFIX": "/api/v[0-9]",

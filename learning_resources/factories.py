@@ -791,6 +791,31 @@ class ClaimExtractionFactory(DjangoModelFactory):
         model = models.ClaimExtraction
 
 
+class RunProfileFactory(DjangoModelFactory):
+    """Factory for RunProfiles"""
+
+    run = factory.SubFactory(LearningResourceRunFactory)
+    status = models.RunProfile.Status.READY
+
+    class Meta:
+        model = models.RunProfile
+
+
+class ProfileClaimFactory(DjangoModelFactory):
+    """Factory for ProfileClaims: run-level summaries unless told otherwise"""
+
+    profile = factory.SubFactory(RunProfileFactory)
+    uid = factory.Sequence(lambda n: f"r:{n:012x}:summary:0")
+    display_id = factory.Sequence(lambda n: f"run:summary:{n}")
+    level = models.ProfileClaim.Level.RUN
+    kind = models.ProfileClaim.Kind.SUMMARY
+    label = factory.Faker("sentence")
+    description = factory.Faker("paragraph")
+
+    class Meta:
+        model = models.ProfileClaim
+
+
 class UnitContentFileFactory(DjangoModelFactory):
     """Factory for UnitContentFiles"""
 

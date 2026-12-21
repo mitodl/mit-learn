@@ -32,6 +32,7 @@ from learning_resources.constants import (
     LevelType,
     Pace,
 )
+from learning_resources.profiles.schemas import PREREQ_STATEMENT_KINDS
 from learning_resources.utils import (
     BLANK_SLUG_PATH_SEGMENT,
     build_resource_summary_dict,
@@ -2312,3 +2313,252 @@ class FeaturedListSerializer(BaseSerializer):
     class Meta:
         model = models.FeaturedList
         fields = ["slug", "resource_list_id", "title", "description", "resource_ids"]
+
+
+# --------------------------------------------------------------------------- profiles
+# Each claim keeps the id the profile cites it by (run:concept:0, ctx:prereq:0),
+# so answers and traces can refer to it. Units are referred to by their outline
+# ids (U03), which the profile's units map to unit ids.
+
+# the statuses of the profiles the course profiles API lists: those with
+# complete claims
+COURSE_PROFILE_STATUSES = [
+    models.RunProfile.Status.READY.value,
+    models.RunProfile.Status.STALE.value,
+]
+
+
+class ProfileStatementSerializer(serializers.Serializer):
+    """
+    A profile claim that is one statement: the course's summary, an audience,
+    a learning outcome, a coverage limitation or a stated objective
+    """
+
+    id = serializers.CharField(source="display_id", read_only=True)
+    text = serializers.CharField(source="description", read_only=True)
+
+
+class ProfileMainTopicSerializer(serializers.Serializer):
+    """One of the main topics of a course, with the units that cover it"""
+
+    id = serializers.CharField(source="display_id", read_only=True)
+    label = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True)
+    units = serializers.ListField(
+        child=serializers.CharField(),
+        source="data.unit_ids",
+        default=list,
+        read_only=True,
+        help_text="Outline ids of the units that cover it, e.g. U03",
+    )
+
+
+class ProfilePreparationSerializer(serializers.Serializer):
+    """
+    Knowledge or a skill the course assumes without teaching it first,
+    inferred from how its material uses it
+    """
+
+    id = serializers.CharField(source="display_id", read_only=True)
+    label = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True)
+    rationale = serializers.CharField(
+        source="data.rationale", default="", read_only=True
+    )
+    first_needed_unit = serializers.CharField(
+        source="data.first_needed_unit_id",
+        allow_null=True,
+        read_only=True,
+        help_text="Outline id of the first unit that needs it, e.g. U03;"
+        " null when only unordered material does",
+    )
+    only_needed_for_optional_material = serializers.BooleanField(
+        source="data.only_needed_for_optional_material",
+        default=False,
+        read_only=True,
+    )
+
+
+class ProfileStatedPrerequisiteSerializer(serializers.Serializer):
+    """A prerequisite the course's own materials state"""
+
+    id = serializers.CharField(source="display_id", read_only=True)
+    label = serializers.CharField(read_only=True)
+    statement = serializers.CharField(
+        source="description",
+        read_only=True,
+        help_text="What the course says, closely paraphrased",
+    )
+    kind = serializers.ChoiceField(
+        source="data.kind",
+        choices=PREREQ_STATEMENT_KINDS,
+        read_only=True,
+        help_text="explicitly_none: the course says it has no prerequisites",
+    )
+    course_ref = serializers.CharField(
+        source="data.course_ref",
+        allow_null=True,
+        read_only=True,
+        help_text="The course number it names, e.g. 18.01SC",
+    )
+
+
+class ProfileUnitSerializer(serializers.Serializer):
+    """A unit of a course's outline"""
+
+    id = serializers.CharField(read_only=True, help_text="Outline id, e.g. U03")
+    unit_id = serializers.IntegerField(read_only=True)
+    title = serializers.CharField(read_only=True)
+    url = serializers.CharField(read_only=True)
+    summary = serializers.CharField(allow_null=True, read_only=True)
+
+
+class CourseProfileSerializer(serializers.ModelSerializer):
+    """
+    The profile of a course's best run: its course-level claims, the
+    objectives and prerequisites its materials state, and its outline
+    """
+
+    # Expects the profile's claims prefetched in id order, with their units:
+    # the order the profile was stored in, which reads as a profile and lists
+    # units in course order.
+
+    readable_id = serializers.CharField(
+        source="run.learning_resource.readable_id", read_only=True
+    )
+    platform = serializers.CharField(
+        source="run.learning_resource.platform_id", allow_null=True, read_only=True
+    )
+    run_readable_id = serializers.CharField(source="run.run_id", read_only=True)
+    status = serializers.ChoiceField(
+        choices=COURSE_PROFILE_STATUSES,
+        read_only=True,
+        help_text="stale: a rebuild failed, so the profile keeps its last claims",
+    )
+    summary = serializers.SerializerMethodField()
+    audience = serializers.SerializerMethodField()
+    main_topics = serializers.SerializerMethodField()
+    learning_outcomes = serializers.SerializerMethodField()
+    inferred_preparation = serializers.SerializerMethodField()
+    limitations = serializers.SerializerMethodField()
+    stated_objectives = serializers.SerializerMethodField()
+    stated_prerequisites = serializers.SerializerMethodField()
+    units = serializers.SerializerMethodField()
+
+    @staticmethod
+    def _claims(instance, level, kind) -> list[models.ProfileClaim]:
+        """Return the profile's claims of a level and kind, in profile order"""
+        return [
+            claim
+            for claim in instance.claims.all()
+            if claim.level == level and claim.kind == kind
+        ]
+
+    def _run_claims(self, instance, kind) -> list[models.ProfileClaim]:
+        return self._claims(instance, models.ProfileClaim.Level.RUN, kind)
+
+    @extend_schema_field(ProfileStatementSerializer(allow_null=True))
+    def get_summary(self, instance):
+        summaries = self._run_claims(instance, models.ProfileClaim.Kind.SUMMARY)
+        return ProfileStatementSerializer(summaries[0]).data if summaries else None
+
+    @extend_schema_field(ProfileStatementSerializer(many=True))
+    def get_audience(self, instance):
+        return ProfileStatementSerializer(
+            self._run_claims(instance, models.ProfileClaim.Kind.AUDIENCE), many=True
+        ).data
+
+    @extend_schema_field(ProfileMainTopicSerializer(many=True))
+    def get_main_topics(self, instance):
+        return ProfileMainTopicSerializer(
+            self._run_claims(instance, models.ProfileClaim.Kind.CONCEPT), many=True
+        ).data
+
+    @extend_schema_field(ProfileStatementSerializer(many=True))
+    def get_learning_outcomes(self, instance):
+        return ProfileStatementSerializer(
+            self._run_claims(instance, models.ProfileClaim.Kind.SKILL), many=True
+        ).data
+
+    @extend_schema_field(ProfilePreparationSerializer(many=True))
+    def get_inferred_preparation(self, instance):
+        return ProfilePreparationSerializer(
+            self._run_claims(instance, models.ProfileClaim.Kind.PREREQUISITE),
+            many=True,
+        ).data
+
+    @extend_schema_field(ProfileStatementSerializer(many=True))
+    def get_limitations(self, instance):
+        return ProfileStatementSerializer(
+            self._run_claims(instance, models.ProfileClaim.Kind.LIMITATION), many=True
+        ).data
+
+    @extend_schema_field(ProfileStatementSerializer(many=True))
+    def get_stated_objectives(self, instance):
+        # a stated objective is a skill at the context level
+        return ProfileStatementSerializer(
+            self._claims(
+                instance,
+                models.ProfileClaim.Level.CONTEXT,
+                models.ProfileClaim.Kind.SKILL,
+            ),
+            many=True,
+        ).data
+
+    @extend_schema_field(ProfileStatedPrerequisiteSerializer(many=True))
+    def get_stated_prerequisites(self, instance):
+        return ProfileStatedPrerequisiteSerializer(
+            self._claims(
+                instance,
+                models.ProfileClaim.Level.CONTEXT,
+                models.ProfileClaim.Kind.PREREQUISITE,
+            ),
+            many=True,
+        ).data
+
+    @extend_schema_field(ProfileUnitSerializer(many=True))
+    def get_units(self, instance):
+        """
+        Return the units with claims, in course order, each with its summary.
+
+        A unit's claims have ids starting with its outline id (U03:c2), and
+        units skipped by the profile build, which have no claims, aren't
+        listed. Nor is a unit deleted since the build.
+        """
+        units = {}
+        for claim in instance.claims.all():
+            if claim.level != models.ProfileClaim.Level.UNIT or claim.unit is None:
+                continue
+            unit = units.setdefault(
+                claim.unit_id,
+                {
+                    "id": claim.display_id.partition(":")[0],
+                    "unit_id": claim.unit_id,
+                    "title": claim.unit.title,
+                    "url": claim.unit.url,
+                    "summary": None,
+                },
+            )
+            if claim.kind == models.ProfileClaim.Kind.SUMMARY:
+                unit["summary"] = claim.description
+        return ProfileUnitSerializer(units.values(), many=True).data
+
+    class Meta:
+        model = models.RunProfile
+        fields = [
+            "readable_id",
+            "platform",
+            "run_readable_id",
+            "status",
+            "updated_on",
+            "summary",
+            "audience",
+            "main_topics",
+            "learning_outcomes",
+            "inferred_preparation",
+            "limitations",
+            "stated_objectives",
+            "stated_prerequisites",
+            "units",
+        ]
+        read_only_fields = fields
