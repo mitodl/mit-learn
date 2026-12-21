@@ -11,8 +11,9 @@ import type {
  * client reference, not the value.
  *
  * There is one query per resource type, and each section takes its own slice
- * of the results, so nothing appears twice on the page. These are direct API
- * calls for now; editors will choose the items with learning paths later.
+ * of the results, so nothing appears twice on the page. Watch always uses
+ * these; Featured, Listen and Read fall back to them where their featured
+ * list slot has nothing to show (see featuredLists and useExploreResources).
  */
 
 /** The featured row's video, then Watch's four. */

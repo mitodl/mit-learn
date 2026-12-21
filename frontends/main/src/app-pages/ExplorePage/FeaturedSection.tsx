@@ -40,8 +40,7 @@ const Side = styled.div({
  * just below the banner.
  */
 const FeaturedSection: React.FC = () => {
-  const { featured, videosLoading, documentsLoading, episodesLoading } =
-    useExploreResources()
+  const { featured } = useExploreResources()
   return (
     <Section aria-labelledby="explore-featured-title">
       <Container>
@@ -51,7 +50,7 @@ const FeaturedSection: React.FC = () => {
         <Columns>
           <ResourceSummaryCard
             resource={featured.video}
-            isLoading={videosLoading}
+            isLoading={featured.videoLoading}
             layout="large"
             headingLevel={3}
             hide={["price"]}
@@ -59,14 +58,14 @@ const FeaturedSection: React.FC = () => {
           <Side>
             <ResourceSummaryCard
               resource={featured.reading}
-              isLoading={documentsLoading}
+              isLoading={featured.readingLoading}
               layout="medium"
               headingLevel={3}
               hide={["price"]}
             />
             <EpisodeList
               episodes={featured.episodes}
-              isLoading={episodesLoading}
+              isLoading={featured.episodesLoading}
               count={3}
               variant="box"
             />

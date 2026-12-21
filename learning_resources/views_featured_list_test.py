@@ -16,7 +16,15 @@ from learning_resources.utils import (
 
 pytestmark = pytest.mark.django_db
 
-SEEDED_SLUGS = {"explore", "learn", "earn", "explore-read", "learn-recommended-path"}
+SEEDED_SLUGS = {
+    "explore",
+    "learn",
+    "earn",
+    "explore-featured",
+    "explore-listen",
+    "explore-read",
+    "learn-recommended-path",
+}
 
 
 def path_with_items(*, published_items=3, unpublished_items=0, **kwargs):
@@ -50,6 +58,12 @@ def test_migration_seeds_the_slots():
     assert {slot.slug for slot in slots} == SEEDED_SLUGS
     assert all(slot.learning_path is None for slot in slots)
     assert all(slot.description for slot in slots)
+
+
+def test_explore_slot_no_longer_claims_the_explore_page():
+    """The Explore page's Featured row has its own slot now"""
+    explore = models.FeaturedList.objects.get(slug="explore")
+    assert explore.description == "The home page's Explore card."
 
 
 def test_list_by_slug(client):

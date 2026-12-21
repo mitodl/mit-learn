@@ -17,6 +17,7 @@ import {
   PODCAST_EPISODES_PARAMS,
   VIDEOS_PARAMS,
 } from "@/app-pages/ExplorePage/queryParams"
+import { prefetchExploreLists } from "@/app-pages/ExplorePage/featuredLists"
 import { prefetchDrawerResource } from "@/page-components/LearningResourceDrawer/prefetchDrawerResource"
 import ExploreFlagGate from "./ExploreFlagGate"
 
@@ -53,6 +54,9 @@ const Page: React.FC<AppPageProps<"/explore">> = async ({ searchParams }) => {
   if (enabled) {
     await Promise.all([
       prefetchDrawerResource(queryClient, searchParams),
+      // The curated sections; the three lists below are their fallbacks, and
+      // Watch.
+      prefetchExploreLists(queryClient),
       queryClient.prefetchQuery(videoQueries.list(VIDEOS_PARAMS)),
       queryClient.prefetchQuery(
         podcastEpisodeQueries.list(PODCAST_EPISODES_PARAMS),

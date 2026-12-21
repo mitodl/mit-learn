@@ -68,9 +68,9 @@ const BOTTOM_COUNT =
  * white cards on a dark section.
  */
 const ReadSection: React.FC = () => {
-  const { read, documentsLoading } = useExploreResources()
+  const { read, readLoading } = useExploreResources()
   const [first, second, third] = read.top
-  if (!documentsLoading && !first) return null
+  if (!readLoading && !first) return null
   return (
     <Section aria-labelledby="explore-read-title">
       <Container>
@@ -84,18 +84,18 @@ const ReadSection: React.FC = () => {
         <Top>
           <ResourceSummaryCard
             resource={first}
-            isLoading={documentsLoading}
+            isLoading={readLoading}
             layout="large"
             headingLevel={3}
             hide={["price"]}
           />
           <Side>
             {[second, third].map((resource, i) =>
-              documentsLoading || resource ? (
+              readLoading || resource ? (
                 <ResourceSummaryCard
                   key={resource?.id ?? i}
                   resource={resource}
-                  isLoading={documentsLoading}
+                  isLoading={readLoading}
                   layout="medium"
                   headingLevel={3}
                   hide={["price", "details"]}
@@ -104,22 +104,21 @@ const ReadSection: React.FC = () => {
             )}
           </Side>
         </Top>
-        {(documentsLoading || read.bottom.length > 0) && (
+        {(readLoading || read.bottom.length > 0) && (
           <Bottom>
-            {(documentsLoading
-              ? Array(BOTTOM_COUNT).fill(null)
-              : read.bottom
-            ).map((resource, i) => (
-              <li key={resource?.id ?? i}>
-                <ResourceSummaryCard
-                  resource={resource}
-                  isLoading={documentsLoading}
-                  layout="row-compact"
-                  headingLevel={3}
-                  hide={["visual", "price", "details"]}
-                />
-              </li>
-            ))}
+            {(readLoading ? Array(BOTTOM_COUNT).fill(null) : read.bottom).map(
+              (resource, i) => (
+                <li key={resource?.id ?? i}>
+                  <ResourceSummaryCard
+                    resource={resource}
+                    isLoading={readLoading}
+                    layout="row-compact"
+                    headingLevel={3}
+                    hide={["visual", "price", "details"]}
+                  />
+                </li>
+              ),
+            )}
           </Bottom>
         )}
       </Container>

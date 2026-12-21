@@ -275,8 +275,8 @@ const MORE_COUNT = EPISODE_SLICES.more[1] - EPISODE_SLICES.more[0]
 
 /** "Listen": a featured podcast episode, and five more beside it. */
 const ListenSection: React.FC = () => {
-  const { listen, episodesLoading } = useExploreResources()
-  if (!episodesLoading && !listen.feature) return null
+  const { listen, listenLoading } = useExploreResources()
+  if (!listenLoading && !listen.feature) return null
   return (
     <Section aria-labelledby="explore-listen-title">
       <Container>
@@ -287,17 +287,17 @@ const ListenSection: React.FC = () => {
           cta={{ label: "Browse podcasts", href: SEARCH_PODCASTS }}
         />
         <Columns>
-          {episodesLoading || !listen.feature ? (
+          {listenLoading || !listen.feature ? (
             <Skeleton variant="rectangular" height={540} />
           ) : (
             <FeaturedEpisode resource={listen.feature} />
           )}
-          {(episodesLoading || listen.more.length > 0) && (
+          {(listenLoading || listen.more.length > 0) && (
             <More>
               <MoreTitle>More episodes</MoreTitle>
               <EpisodeList
                 episodes={listen.more}
-                isLoading={episodesLoading}
+                isLoading={listenLoading}
                 count={MORE_COUNT}
                 variant="rules"
               />

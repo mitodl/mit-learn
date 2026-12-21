@@ -38,8 +38,8 @@ const WATCH_COUNT = VIDEO_SLICES.watch[1] - VIDEO_SLICES.watch[0]
 
 /** "Watch": four videos after the featured one. */
 const WatchSection: React.FC = () => {
-  const { watch, videosLoading } = useExploreResources()
-  if (!videosLoading && watch.length === 0) return null
+  const { watch, watchLoading } = useExploreResources()
+  if (!watchLoading && watch.length === 0) return null
   return (
     <Section aria-labelledby="explore-watch-title">
       <Container>
@@ -50,12 +50,12 @@ const WatchSection: React.FC = () => {
           cta={{ label: "Browse videos", href: SEARCH_VIDEOS }}
         />
         <Cards>
-          {(videosLoading ? Array(WATCH_COUNT).fill(null) : watch).map(
+          {(watchLoading ? Array(WATCH_COUNT).fill(null) : watch).map(
             (resource, i) => (
               <li key={resource?.id ?? i}>
                 <ResourceSummaryCard
                   resource={resource}
-                  isLoading={videosLoading}
+                  isLoading={watchLoading}
                   layout="medium"
                   headingLevel={3}
                   hide={["price", "details"]}
