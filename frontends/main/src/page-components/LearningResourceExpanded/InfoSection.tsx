@@ -37,8 +37,6 @@ import {
 } from "ol-utilities"
 import { theme, Link } from "ol-components"
 import { ocwLearnPageView } from "@/common/urls"
-import { FeatureFlags } from "@/common/feature_flags"
-import { useFeatureFlag } from "@/common/useFeatureFlag"
 import DifferingRunsTable from "./DifferingRunsTable"
 
 const SeparatorContainer = styled.span({
@@ -148,10 +146,7 @@ const Certificate = styled.div({
   },
 })
 
-type InfoSelector = (
-  resource: LearningResource,
-  ocwProductPages?: boolean,
-) => React.ReactNode
+type InfoSelector = (resource: LearningResource) => React.ReactNode
 
 type InfoItemConfig = {
   label: string | ((resource: LearningResource) => string)
@@ -534,7 +529,7 @@ const INFO_ITEMS: InfoItemConfig = [
   {
     label: "Parent Course:",
     Icon: RiBookLine,
-    selector: (resource: LearningResource, ocwProductPages?: boolean) => {
+    selector: (resource: LearningResource) => {
       const name = formattedParentCourseName(resource)
       if (!name) return null
 
@@ -544,7 +539,7 @@ const INFO_ITEMS: InfoItemConfig = [
           : resource.url
       if (!url) return name
 
-      const href = ocwProductPages ? ocwLearnPageView(url) : url
+      const href = ocwLearnPageView(url)
 
       return (
         <Link href={href} color="red" hovercolor="red" size="small">
@@ -594,8 +589,6 @@ const InfoItem = ({ label, Icon, value }: InfoItemProps) => {
 }
 
 const InfoSection = ({ resource }: { resource?: LearningResource }) => {
-  const ocwProductPages = useFeatureFlag(FeatureFlags.OcwProductPages)
-
   if (!resource) {
     return null
   }
@@ -603,7 +596,7 @@ const InfoSection = ({ resource }: { resource?: LearningResource }) => {
   const infoItems = INFO_ITEMS.map(({ label, Icon, selector }) => ({
     label: typeof label === "function" ? label(resource) : label,
     Icon,
-    value: selector(resource, ocwProductPages),
+    value: selector(resource),
   })).filter(({ value }) => value !== null && value !== "")
 
   if (infoItems.length === 0) {

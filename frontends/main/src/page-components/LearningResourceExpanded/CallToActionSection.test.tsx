@@ -7,22 +7,17 @@ import type { LearningResource } from "api"
 import { DEFAULT_RESOURCE_IMG } from "ol-utilities"
 import { getByImageSrc, queryByImageSrc } from "ol-test-utilities"
 import { PlatformEnum, ResourceTypeEnum } from "api"
-import { useFeatureFlag } from "@/common/useFeatureFlag"
 import { capturePostHog } from "@/common/analytics/posthog"
-import { FeatureFlags } from "@/common/feature_flags"
 import CallToActionSection from "./CallToActionSection"
 import type { ImageConfig } from "ol-components"
 import { kebabCase } from "lodash"
 
-jest.mock("@/common/useFeatureFlag")
 jest.mock("@/common/analytics/posthog", () => ({
   capturePostHog: jest.fn(),
   initPostHog: jest.fn(),
 }))
 
 const mockCapturePostHog = jest.mocked(capturePostHog)
-const mockUseFeatureFlag = jest.mocked(useFeatureFlag)
-mockUseFeatureFlag.mockReturnValue(false)
 
 const IMG_CONFIG: ImageConfig = {
   width: 385,
@@ -397,10 +392,7 @@ describe("CallToActionSection", () => {
       })
     }
 
-    it("links to internal OCW page when flag is ON for OCW course", () => {
-      mockUseFeatureFlag.mockImplementation(
-        (flag) => flag === FeatureFlags.OcwProductPages,
-      )
+    it("links an OCW course to its Learn page", () => {
       const resource = ocwResource({ resource_type: ResourceTypeEnum.Course })
 
       renderWithProviders(
@@ -416,29 +408,7 @@ describe("CallToActionSection", () => {
       expect(link.getAttribute("href")).not.toContain("utm_")
     })
 
-    it("uses external URL with UTM params when flag is OFF for OCW course", () => {
-      mockUseFeatureFlag.mockReturnValue(false)
-      const resource = ocwResource({ resource_type: ResourceTypeEnum.Course })
-
-      renderWithProviders(
-        <CallToActionSection
-          imgConfig={IMG_CONFIG}
-          resource={resource}
-          shareUrl="https://learn.mit.edu/test"
-        />,
-      )
-
-      const link = screen.getByRole("link", { name: "Access Course Materials" })
-      const href = link.getAttribute("href")
-      expect(href).toContain("ocw.mit.edu")
-      expect(href).toContain("utm_source=mit-learn")
-      expect(href).toContain("utm_medium=referral")
-    })
-
-    it("does not transform non-OCW course URL when only OcwProductPages flag is ON", () => {
-      mockUseFeatureFlag.mockImplementation(
-        (flag) => flag === FeatureFlags.OcwProductPages,
-      )
+    it("does not rewrite a non-OCW course URL", () => {
       const resource = factories.learningResources.resource({
         platform: { code: PlatformEnum.Xpro },
         resource_type: ResourceTypeEnum.Course,
@@ -459,10 +429,7 @@ describe("CallToActionSection", () => {
       expect(href).not.toContain("/courses/o/")
     })
 
-    it("transforms OCW non-course URL when flag is ON", () => {
-      mockUseFeatureFlag.mockImplementation(
-        (flag) => flag === FeatureFlags.OcwProductPages,
-      )
+    it("links an OCW non-course resource to its Learn page", () => {
       const resource = ocwResource({
         resource_type: ResourceTypeEnum.Video,
         resource_category: "Lecture Video",
