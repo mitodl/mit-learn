@@ -20,9 +20,9 @@ const PaymentNote = styled.p(({ theme }) => ({
 /**
  * "Continue to payment", or "Complete enrollment" when nothing is due. With the
  * address form open on a profile to complete, it submits that form, which
- * saves, checks and then starts checkout. With Edit's form open it closes the
- * form and checks out with the saved address, unless the form has changes to
- * save first. It waits while checkout or the form's save is in flight, or while
+ * saves and then starts checkout. With Edit's form open it closes the form and
+ * checks out with the saved address, unless the form has changes to save
+ * first. It waits while checkout or the form's save is in flight, or while
  * `disabled` (e.g. a discount code is being applied).
  */
 const CartPayment: React.FC<{

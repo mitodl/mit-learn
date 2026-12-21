@@ -32,7 +32,22 @@ import {
 import type { ComplianceField, ComplianceFormValues } from "./complianceFields"
 import type { ComplianceCheckResult } from "./complianceCheck"
 
-type UseComplianceFormOptions = {
+/** Only `retry` can report a decline, so `onDeclined` comes with it. */
+type RetryOptions =
+  | {
+      /**
+       * Retries the rejected action once the profile is saved. `fields`
+       * highlights the fields still rejected and keeps the form open,
+       * `declined` calls `onDeclined`, and `eligible` calls `onSaved`. Must not
+       * reject: report a failed attempt as one of those.
+       */
+      retry?: () => Promise<ComplianceCheckResult>
+      /** Called when `retry` reports a decline that editing can't fix (CS_700). */
+      onDeclined: () => void
+    }
+  | { retry?: undefined; onDeclined?: undefined }
+
+type UseComplianceFormOptions = RetryOptions & {
   /**
    * Fields a compliance check rejected. They stay highlighted until a save
    * whose `retry` reports something else, or until a new array is passed.
@@ -40,17 +55,8 @@ type UseComplianceFormOptions = {
    * if equal, replaces the highlighting.
    */
   rejectedFields?: ComplianceField[]
-  /**
-   * Retries the rejected action once the profile is saved. `fields` highlights
-   * the fields still rejected and keeps the form open, `declined` calls
-   * `onDeclined`, and `eligible` calls `onSaved`. Must not reject: report a
-   * failed attempt as one of those.
-   */
-  retry?: () => Promise<ComplianceCheckResult>
   /** Called after a save that leaves nothing rejected. */
   onSaved: () => void
-  /** Called when `retry` reports a decline that editing can't fix (CS_700). */
-  onDeclined: () => void
   /** Which page the form is on, sent to Sentry as the `source` tag. */
   sentrySource: "jit_dialog" | "cart"
 }

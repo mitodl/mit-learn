@@ -13,21 +13,13 @@ import {
 import CartAddress, { useCartAddress } from "./CartAddress"
 import { UK_COUNTRIES, ukProfile } from "./test-utils"
 
-const target = { type: "course_run" as const, id: 5 }
-const eligibilityUrl = mitxUrls.enrollmentEligibility.courseRun(target.id)
-
 const Harness: React.FC<{ onContinue?: () => void }> = ({
   onContinue = jest.fn(),
 }) => {
   const address = useCartAddress()
   return (
     <>
-      <CartAddress
-        address={address}
-        target={target}
-        busy={false}
-        onContinue={onContinue}
-      />
+      <CartAddress address={address} busy={false} onContinue={onContinue} />
       {/* Stands in for the payment section's Continue. */}
       <button type="submit" form={address.formId}>
         Submit
@@ -36,12 +28,12 @@ const Harness: React.FC<{ onContinue?: () => void }> = ({
   )
 }
 
+/** Checkout runs the export compliance check; the cart never calls it. */
 const eligibilityCalls = () =>
   jest
     .mocked(makeRequest)
-    .mock.calls.filter(
-      ([request]) =>
-        request.method === "post" && request.url === eligibilityUrl,
+    .mock.calls.filter(([request]) =>
+      request.url.includes("/enrollment-eligible/"),
     )
 
 const patchCalls = () =>
@@ -70,16 +62,6 @@ const setupUser = (overrides: Partial<User> = {}) => {
   })
   return profile
 }
-
-const setEligibility = (response: {
-  reason_code?: string
-  missing_fields?: string[]
-}) =>
-  setMockResponse.post(eligibilityUrl, {
-    enrollable: !response.reason_code,
-    reason_code: response.reason_code ?? null,
-    missing_fields: response.missing_fields ?? [],
-  })
 
 const getSection = () =>
   screen.getByRole("region", { name: "Name and address" })
@@ -172,47 +154,18 @@ describe("CartAddress", () => {
     expect(within(form!).queryByRole("button")).not.toBeInTheDocument()
   })
 
-  test("submitting the incomplete form saves, checks and continues", async () => {
+  test("submitting the incomplete form saves and continues, keeping the form open for checkout", async () => {
     setupUser({ compliance_missing_fields: ["city"] })
-    setEligibility({})
     const onContinue = jest.fn()
     renderWithProviders(<Harness onContinue={onContinue} />)
+    const city = await screen.findByRole("textbox", { name: "City" })
 
-    await user.click(await screen.findByRole("button", { name: "Submit" }))
+    await user.click(screen.getByRole("button", { name: "Submit" }))
 
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1))
     expect(patchCalls()).toHaveLength(1)
-    expect(eligibilityCalls()).toHaveLength(1)
-  })
-
-  test("the incomplete form stays open when its check rejects the saved profile", async () => {
-    setupUser({ compliance_missing_fields: ["city"] })
-    setEligibility({ reason_code: "CS_701", missing_fields: ["last_name"] })
-    const onContinue = jest.fn()
-    renderWithProviders(<Harness onContinue={onContinue} />)
-
-    await user.click(await screen.findByRole("button", { name: "Submit" }))
-
-    await waitFor(() => expect(textbox("Last Name")).toHaveFocus())
-    screen.getByText(
-      "We couldn't verify some of your details. Please check the highlighted fields and try again.",
-    )
-    expect(onContinue).not.toHaveBeenCalled()
-  })
-
-  test("explains a rejection of a field the country doesn't show", async () => {
-    setupUser()
-    setEligibility({ reason_code: "CS_701", missing_fields: ["state"] })
-    renderWithProviders(<Harness />)
-    await editCity("Leeds")
-
-    await user.click(screen.getByRole("button", { name: "Save" }))
-
-    const notice = await screen.findByText(
-      "We couldn't verify your address. Please review it and try again.",
-    )
-    await waitFor(() => expect(document.activeElement).toContainElement(notice))
-    expect(document.activeElement).not.toBe(document.body)
+    expect(city).toBeInTheDocument()
+    expect(eligibilityCalls()).toHaveLength(0)
   })
 
   test("Edit opens the form with focus on the first field", async () => {
@@ -224,9 +177,8 @@ describe("CartAddress", () => {
     await waitFor(() => expect(textbox("First Name")).toHaveFocus())
   })
 
-  test("Save writes the profile, checks it and shows the new address with focus on Edit", async () => {
+  test("Save writes the profile and shows the new address with focus on Edit", async () => {
     setupUser()
-    setEligibility({})
     renderWithProviders(<Harness />)
     await editCity("Leeds")
 
@@ -235,65 +187,41 @@ describe("CartAddress", () => {
     const edit = await screen.findByRole("button", { name: "Edit" })
     expect(getSection()).toHaveTextContent("Leeds")
     expect(edit).toHaveFocus()
-    expect(eligibilityCalls()).toHaveLength(1)
+    expect(eligibilityCalls()).toHaveLength(0)
   })
 
-  test("a rejected Save keeps the form open with focus on the first rejected field", async () => {
+  test("a failed Save keeps the form open with the entered address and says so", async () => {
     setupUser()
-    setEligibility({ reason_code: "CS_701", missing_fields: ["last_name"] })
+    setMockResponse.patch(mitxUrls.userMe.get(), null, { code: 400 })
     renderWithProviders(<Harness />)
     await editCity("Leeds")
 
     await user.click(screen.getByRole("button", { name: "Save" }))
 
-    await waitFor(() => expect(textbox("Last Name")).toHaveFocus())
-    expect(textbox("Last Name")).toHaveAttribute("aria-invalid", "true")
+    await screen.findByText(
+      "There was a problem saving your details. Please try again later.",
+    )
+    expect(textbox("City")).toHaveValue("Leeds")
+    expect(
+      screen.queryByRole("button", { name: "Edit" }),
+    ).not.toBeInTheDocument()
   })
 
-  test("Cancel after a rejected Save shows the saved address, and Edit starts over", async () => {
+  test("Cancel shows the saved address with focus on Edit", async () => {
     setupUser()
-    setEligibility({})
     renderWithProviders(<Harness />)
     await editCity("Leeds")
-    await user.click(screen.getByRole("button", { name: "Save" }))
-    await screen.findByRole("button", { name: "Edit" })
-    setEligibility({ reason_code: "CS_701", missing_fields: ["last_name"] })
-    await editCity("York")
-    await user.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(textbox("Last Name")).toHaveFocus())
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))
 
     const edit = await screen.findByRole("button", { name: "Edit" })
-    expect(getSection()).toHaveTextContent("York")
+    expect(getSection()).toHaveTextContent("London")
     expect(edit).toHaveFocus()
-
-    await user.click(edit)
-    expect(textbox("Last Name")).toHaveAttribute("aria-invalid", "false")
-  })
-
-  test("a declined check (CS_700) shows the final message instead of the form", async () => {
-    setupUser()
-    setEligibility({ reason_code: "CS_700" })
-    renderWithProviders(<Harness />)
-    await editCity("Leeds")
-
-    await user.click(screen.getByRole("button", { name: "Save" }))
-
-    const message = await within(getSection()).findByText(
-      "We can't complete your enrollment. Error code: CS_700.",
-    )
-    expect(document.activeElement).not.toBe(document.body)
-    expect(document.activeElement).toContainElement(message)
-    expect(within(getSection()).queryByRole("textbox")).not.toBeInTheDocument()
-    expect(
-      within(getSection()).queryByRole("button", { name: "Why?" }),
-    ).not.toBeInTheDocument()
+    expect(patchCalls()).toHaveLength(0)
   })
 
   test("double-clicking Save saves once", async () => {
     setupUser()
-    setEligibility({})
     renderWithProviders(<Harness />)
     await editCity("Leeds")
 

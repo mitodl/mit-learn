@@ -98,8 +98,8 @@ const parseCanceled = (searchParams: RegisteredSearchParams) =>
 /**
  * Checkout for the cart. Viewing the cart starts nothing: MITx Online creates
  * a pending order, and for Stripe a payment session, only when `start` runs.
- * Checkout refuses an incomplete or declined profile (see `handleRefusal`),
- * so `start` doesn't run the compliance check first.
+ * Checkout runs the export compliance check itself, refusing an incomplete or
+ * declined profile (see `handleRefusal`).
  */
 const useCartCheckout = ({
   basket,
@@ -144,7 +144,15 @@ const useCartCheckout = ({
     return () => window.removeEventListener("pageshow", onPageShow)
   }, [])
 
-  const stop = (next: CheckoutNotice | null) => {
+  /**
+   * Ends the attempt. Unless checkout sent the learner back to the address, an
+   * open `complete` form, saved before checkout started, closes to the summary.
+   */
+  const stop = (
+    next: CheckoutNotice | null,
+    { toAddress = false }: { toAddress?: boolean } = {},
+  ) => {
+    if (!toAddress) address.settle()
     setPending(false)
     setNotice(next)
     if (next) setFocusNotice((n) => n + 1)
@@ -159,11 +167,11 @@ const useCartCheckout = ({
         // and checkout refuses the same way on every retry.
         if (fields.length === 0) return stop("profileUnfixable")
         address.reopen(fields)
-        return stop(null)
+        return stop(null, { toAddress: true })
       }
       case ErrorEnum.EnrollComplianceDeclined:
         address.decline()
-        return stop(null)
+        return stop(null, { toAddress: true })
       case ErrorEnum.EnrollBlocked:
         return stop("blocked")
       case ErrorEnum.DiscountInvalid:
@@ -214,6 +222,9 @@ const useCartCheckout = ({
       return handleRefusal(error)
     }
     if (!active.current) return
+    // Checkout accepted the address, and the back/forward cache can bring this
+    // page back from the payment page as it is now.
+    address.settle()
     if (payload.no_checkout) {
       // The dashboard's cached enrollments predate this one.
       queryClient.invalidateQueries({ queryKey: enrollmentKeys.root })

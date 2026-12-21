@@ -2,7 +2,6 @@ import React, { useEffect, useId, useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { LoadingSpinner, Skeleton, styled } from "ol-components"
 import { Alert, Button } from "@mitodl/smoot-design"
-import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
 import { basketQueries } from "api/mitxonline-hooks/baskets"
 import type { Country, User } from "@mitodl/mitxonline-api-axios/v0"
@@ -15,7 +14,6 @@ import {
   needsComplianceInfo,
   subdivisionOptions,
 } from "@/page-components/ComplianceForm/complianceFields"
-import { checkEnrollmentCompliance } from "@/page-components/ComplianceForm/complianceCheck"
 import type { ComplianceField } from "@/page-components/ComplianceForm/complianceFields"
 import ErrorMessageWithSupport from "@/components/ErrorMessageWithSupport/ErrorMessageWithSupport"
 import { CartCard, CartCardHeading } from "./CartCard"
@@ -24,10 +22,12 @@ import { CartCard, CartCardHeading } from "./CartCard"
  * - `summary`: the saved name and address, with Edit.
  * - `edit`: the form, opened by Edit, with Cancel and Save.
  * - `complete`: the form with no buttons of its own. The payment section's
- *   button submits it, which saves, checks and starts checkout. For a profile
- *   that isn't complete, or one checkout sent back with fields to fix.
- * - `declined`: the compliance check declined the learner (CS_700); editing
- *   can't help.
+ *   button submits it, which saves and starts checkout. For a profile that
+ *   isn't complete, or one checkout sent back with fields to fix. It stays open
+ *   while checkout runs, so fields checkout sends back are highlighted in
+ *   place.
+ * - `declined`: checkout's export compliance check declined the learner
+ *   (CS_700); editing can't help.
  */
 type AddressView = "summary" | "edit" | "complete" | "declined"
 
@@ -44,7 +44,7 @@ type CartAddressState = {
   formId: string
   /** The open form has changes that aren't saved. */
   formDirty: boolean
-  /** The open form is saving, or running its check. */
+  /** The open form is saving. */
   formBusy: boolean
   /** The open form reports its status here. */
   reportForm: (status: FormStatus) => void
@@ -53,6 +53,11 @@ type CartAddressState = {
   /** Opens the form with no Cancel, highlighting `fields`. */
   reopen: (fields: ComplianceField[]) => void
   decline: () => void
+  /**
+   * Checkout answered without sending the learner back to the form: a `complete`
+   * form, which saved before checkout started, shows as the summary.
+   */
+  settle: () => void
 }
 
 /**
@@ -66,9 +71,10 @@ const useCartAddress = (): CartAddressState => {
   const [focusEdit, setFocusEdit] = useState(false)
   const formId = useId()
   const [formStatus, setFormStatus] = useState(CLOSED_FORM)
-  // The profile picks only the first view. A save refetches it, complete, while
-  // its compliance check is still running: following it then would swap the
-  // form for the summary before the check could reject it.
+  // The profile picks only the first view. A `complete` form's save refetches
+  // it, complete, while checkout can still send the learner back to the form:
+  // following it then would swap the form for the summary first. `settle`
+  // closes it once checkout has answered.
   if (view === null && user.data) {
     setView(needsComplianceInfo(user.data) ? "complete" : "summary")
   }
@@ -95,6 +101,10 @@ const useCartAddress = (): CartAddressState => {
       setView("complete")
     },
     decline: () => setView("declined"),
+    settle: () => {
+      setFocusEdit(false)
+      setView((current) => (current === "complete" ? "summary" : current))
+    },
   }
 }
 
@@ -178,7 +188,7 @@ const AddressSummary: React.FC<{
 }
 
 /**
- * Why the form is open when a check sent it back. It takes focus when nothing
+ * Why the form is open when checkout sent it back. It takes focus when nothing
  * is highlighted, since no field does then.
  */
 const RejectionNotice: React.FC<{ onlyHiddenField: boolean }> = ({
@@ -201,24 +211,21 @@ const RejectionNotice: React.FC<{ onlyHiddenField: boolean }> = ({
 
 const AddressForm: React.FC<{
   address: CartAddressState
-  target: EnrollmentTarget | null
   busy: boolean
   onContinue: () => void
-}> = ({ address, target, busy, onContinue }) => {
+}> = ({ address, busy, onContinue }) => {
   const editing = address.view === "edit"
   const queryClient = useQueryClient()
   const form = useComplianceForm({
     rejectedFields: address.rejectedFields,
-    retry: target ? () => checkEnrollmentCompliance(target) : undefined,
     onSaved: () => {
       // The basket's tax follows the learner's country.
       queryClient.invalidateQueries({
         queryKey: basketQueries.current().queryKey,
       })
-      address.showSummary({ focusEdit: editing })
-      if (!editing) onContinue()
+      if (editing) address.showSummary({ focusEdit: true })
+      else onContinue()
     },
-    onDeclined: address.decline,
     sentrySource: "cart",
   })
   const { focusFirstField } = form
@@ -332,20 +339,15 @@ const DeclinedMessage: React.FC = () => {
 
 /**
  * The learner's legal name and address: a summary with Edit once the profile
- * is complete, otherwise the compliance form. Saving runs the export
- * compliance check for `target`, if the item has one.
+ * is complete, otherwise the compliance form.
  */
 const CartAddress: React.FC<{
   address: CartAddressState
-  target: EnrollmentTarget | null
   /** Checkout, or a discount code, is in flight: Edit and Save wait for it. */
   busy: boolean
-  /**
-   * Called once the `complete` form has saved and its check, if any, came back
-   * eligible.
-   */
+  /** Called once the `complete` form has saved. */
   onContinue: () => void
-}> = ({ address, target, busy, onContinue }) => {
+}> = ({ address, busy, onContinue }) => {
   const headingId = useId()
   const user = useQuery(mitxUserQueries.me())
   const content = () => {
@@ -365,12 +367,7 @@ const CartAddress: React.FC<{
         return <AddressSummary address={address} busy={busy} />
       default:
         return (
-          <AddressForm
-            address={address}
-            target={target}
-            busy={busy}
-            onContinue={onContinue}
-          />
+          <AddressForm address={address} busy={busy} onContinue={onContinue} />
         )
     }
   }

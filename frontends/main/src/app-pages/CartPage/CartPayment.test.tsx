@@ -45,11 +45,6 @@ const setupCart = ({
   setMockResponse.get(mitxUrls.userMe.get(), ukProfile(profile))
   setMockResponse.get(mitxUrls.countries.list(), UK_COUNTRIES)
   setMockResponse.patch(mitxUrls.userMe.get(), null)
-  setMockResponse.post(eligibilityUrl(cart.run.id), {
-    enrollable: true,
-    reason_code: null,
-    missing_fields: [],
-  })
   return cart
 }
 
@@ -118,7 +113,7 @@ describe("CartPage payment", () => {
     expect(screen.queryByText(STRIPE_NOTE)).not.toBeInTheDocument()
   })
 
-  test("the incomplete profile's Continue to payment saves, checks once and goes to Stripe", async () => {
+  test("the incomplete profile's Continue to payment saves once and goes to Stripe", async () => {
     const { run } = setupCart({
       profile: { compliance_missing_fields: ["city"] },
     })
@@ -130,7 +125,10 @@ describe("CartPage payment", () => {
 
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
     expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(1)
-    expect(requests("post", eligibilityUrl(run.id))).toHaveLength(1)
+    expect(requests("post", eligibilityUrl(run.id))).toHaveLength(0)
+    // The page leaves for Stripe showing the summary, as the back/forward cache
+    // brings it back.
+    await screen.findByRole("button", { name: "Edit" })
   })
 
   test("saving the address shows the basket's new tax", async () => {
@@ -183,10 +181,13 @@ describe("CartPage payment", () => {
 
     await clickContinue()
 
-    await screen.findByText(
+    const notice = await screen.findByText(
       "The tax for your location changed. Please review your order summary, then continue to payment.",
     )
     expect(checkoutCalls()).toHaveLength(0)
+    // The saved address shows as the summary, with focus left on the notice.
+    await screen.findByRole("button", { name: "Edit" })
+    expect(document.activeElement).toContainElement(notice)
     await clickContinue()
     await waitFor(() => expect(assign()).toHaveBeenCalledWith(payload.url))
   })
@@ -325,6 +326,41 @@ describe("CartPage payment", () => {
     ).not.toBeInTheDocument()
   })
 
+  test("the incomplete profile's Continue keeps its form open when checkout sends back fields", async () => {
+    setupCart({ profile: { compliance_missing_fields: ["city"] } })
+    refuseCheckout({
+      error: ErrorEnum.ProfileIncomplete,
+      missing_fields: ["last_name"],
+    })
+    renderWithProviders(<CartPage />)
+    const city = await screen.findByRole("textbox", { name: "City" })
+
+    await clickContinue()
+
+    const lastName = screen.getByRole("textbox", { name: "Last Name" })
+    await waitFor(() => expect(lastName).toHaveFocus())
+    expect(lastName).toHaveAttribute("aria-invalid", "true")
+    // The same form, never swapped for the summary while checkout ran.
+    expect(city).toBeInTheDocument()
+    expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(1)
+  })
+
+  test("profile-incomplete on a field the country doesn't show explains it", async () => {
+    setupCart()
+    refuseCheckout({
+      error: ErrorEnum.ProfileIncomplete,
+      missing_fields: ["state"],
+    })
+    renderWithProviders(<CartPage />)
+
+    await clickContinue()
+
+    const notice = await screen.findByText(
+      "We couldn't verify your address. Please review it and try again.",
+    )
+    await waitFor(() => expect(document.activeElement).toContainElement(notice))
+  })
+
   test("profile-incomplete naming only fields the form doesn't collect sends the learner to support", async () => {
     setupCart()
     refuseCheckout({
@@ -355,9 +391,15 @@ describe("CartPage payment", () => {
 
     await clickContinue()
 
-    await screen.findByText(DECLINED)
+    const message = await screen.findByText(DECLINED)
+    await waitFor(() =>
+      expect(document.activeElement).toContainElement(message),
+    )
     expect(
       screen.queryByRole("button", { name: "Continue to payment" }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Why?" }),
     ).not.toBeInTheDocument()
   })
 

@@ -6,7 +6,6 @@ import { Container, Link, Skeleton, styled } from "ol-components"
 import { Alert } from "@mitodl/smoot-design"
 import type { BasketWithProduct } from "@mitodl/mitxonline-api-axios/v0"
 import { basketQueries, useAddDiscount } from "api/mitxonline-hooks/baskets"
-import type { EnrollmentTarget } from "api/mitxonline-hooks/enrollment"
 import { SILENCE_ERROR_TOAST } from "api/mutation-meta"
 import { SEARCH } from "@/common/urls"
 import CartProduct from "./CartProduct"
@@ -65,23 +64,7 @@ const EmptyMessage = styled.p(({ theme }) => ({
   margin: 0,
 }))
 
-/** What the export compliance check is run for. */
-const enrollmentTarget = (
-  basket: BasketWithProduct,
-): EnrollmentTarget | null => {
-  const purchasable = basket.basket_items[0]?.product.purchasable_object
-  switch (purchasable?.type) {
-    case "courserun":
-      return { type: "course_run", id: purchasable.id }
-    case "program":
-      return { type: "program", id: purchasable.id }
-    default:
-      return null
-  }
-}
-
 const CartContents: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
-  const target = enrollmentTarget(basket)
   const address = useCartAddress()
   const checkout = useCartCheckout({ basket, address })
   const addDiscount = useAddDiscount({ meta: SILENCE_ERROR_TOAST })
@@ -95,7 +78,6 @@ const CartContents: React.FC<{ basket: BasketWithProduct }> = ({ basket }) => {
           <CartProduct item={basket.basket_items[0]} />
           <CartAddress
             address={address}
-            target={target}
             busy={busy}
             onContinue={checkout.start}
           />
