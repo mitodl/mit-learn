@@ -308,6 +308,11 @@ def test_user_list_items_endpoint_update_item(client, user, is_author, position)
     list_item_3 = factories.UserListRelationshipFactory.create(
         parent=userlist, position=2
     )
+    other_list = factories.UserListFactory.create(author=user)
+    other_items = [
+        factories.UserListRelationshipFactory.create(parent=other_list, position=i)
+        for i in range(4)
+    ]
 
     client.force_login(author if is_author else user)
 
@@ -327,34 +332,6 @@ def test_user_list_items_endpoint_update_item(client, user, is_author, position)
         ):
             item.refresh_from_db()
             assert item.position == expected_pos
-
-
-def test_user_list_item_move_does_not_touch_other_lists(client):
-    """Moving an item only changes positions within its own list"""
-    other_list = factories.UserListFactory.create(author=UserFactory.create())
-    author = UserFactory.create()
-    userlist = factories.UserListFactory.create(author=author)
-    other_items = [
-        factories.UserListRelationshipFactory.create(parent=other_list, position=i)
-        for i in range(4)
-    ]
-    items = [
-        factories.UserListRelationshipFactory.create(parent=userlist, position=i)
-        for i in range(3)
-    ]
-    client.force_login(author)
-
-    for item_index, position in ((0, 2), (2, 0)):
-        resp = client.patch(
-            reverse(
-                "lr:v1:userlistitems_api-detail",
-                args=[userlist.id, items[item_index].id],
-            ),
-            data={"position": position},
-            content_type="application/json",
-        )
-        assert resp.status_code == 200
-
     assert [
         UserListRelationship.objects.get(pk=item.pk).position for item in other_items
     ] == [0, 1, 2, 3]
@@ -448,6 +425,9 @@ def test_set_userlist_relationships(client, user):
     """Test the userlists endpoint for setting multiple userlist relationships"""
     course = factories.CourseFactory.create()
     userlists = factories.UserListFactory.create_batch(3, author=user)
+    seeded_item = factories.UserListRelationshipFactory.create(
+        parent=userlists[0], position=0
+    )
     previous_list = factories.UserListFactory.create(author=user)
     factories.UserListRelationshipFactory.create(
         parent=previous_list, child=course.learning_resource
@@ -464,34 +444,14 @@ def test_set_userlist_relationships(client, user):
     for userlist in userlists:
         assert userlist.resources.filter(id=course.learning_resource.id).exists()
     assert not previous_list.resources.filter(id=course.learning_resource.id).exists()
-
-
-def test_set_userlist_relationships_positions(client, user):
-    """Setting relationships numbers each list's items from 0"""
-    empty_list, one_item_list = factories.UserListFactory.create_batch(2, author=user)
-    existing = factories.UserListRelationshipFactory.create(
-        parent=one_item_list, position=0
-    )
-    resource = factories.LearningResourceFactory.create()
-    url = reverse(
-        "lr:v1:learning_resource_relationships_api-userlists", args=[resource.id]
-    )
-    client.force_login(user)
-
-    resp = client.patch(
-        f"{url}?userlist_id={empty_list.id}&userlist_id={one_item_list.id}"
-    )
-    assert resp.status_code == 200
-    assert (
-        UserListRelationship.objects.get(parent=empty_list, child=resource).position
-        == 0
-    )
-    assert (
-        UserListRelationship.objects.get(parent=one_item_list, child=resource).position
-        == 1
-    )
-    existing.refresh_from_db()
-    assert existing.position == 0
+    assert [
+        UserListRelationship.objects.get(
+            parent=userlist, child=course.learning_resource
+        ).position
+        for userlist in userlists
+    ] == [1, 0, 0]
+    seeded_item.refresh_from_db()
+    assert seeded_item.position == 0
 
 
 def test_set_userlist_relationships_prefetches_topic_channels(client, user):
