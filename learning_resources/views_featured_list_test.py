@@ -176,7 +176,7 @@ def test_path_edit_clears_featured_list_caches(
         )
 
     assert resp.status_code == 200
-    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/", "/explore"])
 
 
 def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
@@ -198,7 +198,8 @@ def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
 
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
-        ["featured_resources", "featured_lists"], [channel.channel_url, "/", "/"]
+        ["featured_resources", "featured_lists"],
+        [channel.channel_url, "/", "/", "/explore"],
     )
 
 
@@ -219,7 +220,7 @@ def test_path_item_add_clears_featured_list_caches(
         )
 
     assert resp.status_code == 201
-    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/", "/explore"])
 
 
 def test_edit_of_unslotted_path_clears_nothing(

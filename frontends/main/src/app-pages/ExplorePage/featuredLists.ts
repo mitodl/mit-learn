@@ -22,12 +22,18 @@ export const EXPLORE_SLUGS = {
 
 export const EXPLORE_LISTS_PARAMS = { slug: Object.values(EXPLORE_SLUGS) }
 
+/** The most the list endpoint returns in one page. */
+const MAX_LIST_LIMIT = 100
+
 /**
- * How many of each slot's items the page fetches. More than any section
- * shows, since items of the wrong type are dropped; three slots of this fit
- * in one page of the list endpoint, whose `limit` is at most 100.
+ * How many of each slot's items the page fetches: the most that lets every
+ * slot fit in one request. Places drop items of the wrong type, so this is
+ * well past what any section shows; still, an item further down a path than
+ * this is never seen, so an editor keeps a slot's items near the top.
  */
-export const MAX_ITEMS_PER_SLOT = 20
+export const MAX_ITEMS_PER_SLOT = Math.floor(
+  MAX_LIST_LIMIT / Object.keys(EXPLORE_SLUGS).length,
+)
 
 /**
  * The ids behind every slot's items, for one request, sorted so the query
