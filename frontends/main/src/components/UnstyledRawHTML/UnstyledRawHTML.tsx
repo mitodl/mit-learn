@@ -23,7 +23,12 @@ const SANITIZE_CONFIG: Config = {
     "referrerpolicy",
   ],
   ADD_URI_SAFE_ATTR: ["src"],
-  ALLOWED_URI_REGEXP: /^(?:(?:https|mailto):)|^(?:data:image\/)/i,
+  /* Wagtail links to its own pages with root-relative paths. Learn serves
+   * mitxonline's /courses/ and /programs/ paths too, so those links work here.
+   * Other relative paths exist only on mitxonline and would 404, so their href
+   * is removed. */
+  ALLOWED_URI_REGEXP:
+    /^(?:(?:https|mailto):)|^(?:data:image\/)|^\/(?:courses|programs)\//i,
 }
 
 /**
