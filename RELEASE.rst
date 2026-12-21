@@ -1,6 +1,37 @@
 Release Notes
 =============
 
+Version 0.90.2
+--------------
+
+- Fail CI on frontend changes once the frontend moves to learn-frontend (merge at cutover) (#4452)
+- Keep user list item moves within their own list (#4525)
+- Pin @j178/prek in the root package.json for the frontend split (#4451)
+- Serve only the current user's profile and drop username from profiles (#4500)
+- Sort warehouse MITx Online child programs by requirement tree order (#4497)
+- Add a nav landmark and list markup to the shared Breadcrumbs component (#4499)
+- Restyle the Support page to the new design (#4471)
+- Use SummaryCard for the home page's Explore, Learn and Earn items (#4492)
+- Bump smoot-design to 6.46.0 so chats follow new replies and Contact Us can hide its support button (#4511)
+- Add a command to merge forked Learn accounts (#4506)
+- Update the MITx Online API client to 2026.1215.1 (#4505)
+- Declare tzdata as a runtime dependency (#4509)
+- Share the compliance form between the just-in-time dialog and other pages (#4488)
+- Update apache/apisix Docker tag to v3.21.0 (#4372)
+- Update dependency prek to v0.6.1 (#4442)
+- Lock file maintenance (#4375)
+- Show duration on video and podcast episode cards, drop format from learning materials (#4487)
+- feat: store OCW licenses for videos and video playlists (#4467)
+- remove learning resources children (#4489)
+- Pull the external news and events feeds from the warehouse (#4429)
+- Skip a feed's prune when any of its items fails to load (#4465)
+- Bump smoot-design to 6.45.0 (#4494)
+- Support local decision models (e.g. local Ollama) through ol-llm (#4483)
+- Hybrid Search: Store long-form content as a multivector (Rank resources by their content text in hybrid search) (#4479)
+- Fix MITPE events ETL crash on mixed-timezone time ranges (#4486)
+- Use MITx Online's purchasable_object type for receipt lookups (#4438)
+- Match the redesigned home page's mobile design (#4485)
+
 Version 0.89.8
 --------------
 
