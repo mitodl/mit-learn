@@ -345,7 +345,7 @@ describe("CartPage payment", () => {
     expect(requests("patch", mitxUrls.userMe.get())).toHaveLength(1)
   })
 
-  test("profile-incomplete on a field the country doesn't show explains it", async () => {
+  test("profile-incomplete on a field the country doesn't show explains it, each time", async () => {
     setupCart()
     refuseCheckout({
       error: ErrorEnum.ProfileIncomplete,
@@ -359,6 +359,37 @@ describe("CartPage payment", () => {
       "We couldn't verify your address. Please review it and try again.",
     )
     await waitFor(() => expect(document.activeElement).toContainElement(notice))
+    await clickContinue()
+    await waitFor(() => expect(checkoutCalls()).toHaveLength(2))
+    await waitFor(() => expect(document.activeElement).toContainElement(notice))
+  })
+
+  test("fields checkout sent back aren't highlighted once it moves on", async () => {
+    setupCart()
+    let calls = 0
+    refuseCheckout(() =>
+      calls++ === 0
+        ? { error: ErrorEnum.ProfileIncomplete, missing_fields: ["last_name"] }
+        : { error: ErrorEnum.EnrollBlocked },
+    )
+    renderWithProviders(<CartPage />)
+    await clickContinue()
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Last Name" })).toHaveFocus(),
+    )
+
+    await clickContinue()
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+
+    expect(screen.getByRole("textbox", { name: "Last Name" })).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    )
+    expect(
+      screen.queryByText(
+        "We couldn't verify some of your details. Please check the highlighted fields and try again.",
+      ),
+    ).not.toBeInTheDocument()
   })
 
   test("profile-incomplete naming only fields the form doesn't collect sends the learner to support", async () => {

@@ -37,6 +37,9 @@ const CLOSED_FORM: FormStatus = { dirty: false, busy: false }
 type CartAddressState = {
   /** Null until the profile has loaded. */
   view: AddressView | null
+  /**
+   * Fields checkout sent back: empty except in the `complete` form it reopened.
+   */
   rejectedFields: ComplianceField[]
   /** Edit should take focus when the summary mounts. */
   focusEdit: boolean
@@ -87,22 +90,22 @@ const useCartAddress = (): CartAddressState => {
     formDirty: formStatus.dirty,
     formBusy: formStatus.busy,
     reportForm: setFormStatus,
-    edit: () => {
-      setRejectedFields([])
-      setView("edit")
-    },
+    edit: () => setView("edit"),
     showSummary: (opts) => {
       setFocusEdit(opts.focusEdit)
-      setRejectedFields([])
       setView("summary")
     },
     reopen: (fields) => {
       setRejectedFields(fields)
       setView("complete")
     },
-    decline: () => setView("declined"),
+    decline: () => {
+      setRejectedFields([])
+      setView("declined")
+    },
     settle: () => {
       setFocusEdit(false)
+      setRejectedFields([])
       setView((current) => (current === "complete" ? "summary" : current))
     },
   }
@@ -188,16 +191,19 @@ const AddressSummary: React.FC<{
 }
 
 /**
- * Why the form is open when checkout sent it back. It takes focus when nothing
- * is highlighted, since no field does then.
+ * Why the form is open when checkout sent it back. When nothing is highlighted
+ * no field takes focus, so the notice does, on each refusal. A repeat refusal
+ * keeps the form mounted and may name the same fields, so the effect follows
+ * `rejected`'s identity: each refusal passes a new array.
  */
-const RejectionNotice: React.FC<{ onlyHiddenField: boolean }> = ({
-  onlyHiddenField,
-}) => {
+const RejectionNotice: React.FC<{
+  rejected: ComplianceField[]
+  onlyHiddenField: boolean
+}> = ({ rejected, onlyHiddenField }) => {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (onlyHiddenField) ref.current?.focus()
-  }, [onlyHiddenField])
+  }, [rejected, onlyHiddenField])
   return (
     <div ref={ref} tabIndex={-1}>
       <Alert severity="warning">
@@ -249,7 +255,10 @@ const AddressForm: React.FC<{
   return (
     <Form id={address.formId} noValidate onSubmit={form.handleSubmit}>
       {form.rejected.length > 0 ? (
-        <RejectionNotice onlyHiddenField={form.onlyHiddenFieldRejected} />
+        <RejectionNotice
+          rejected={form.rejected}
+          onlyHiddenField={form.onlyHiddenFieldRejected}
+        />
       ) : null}
       <ComplianceFormFields form={form} />
       {editing ? (
