@@ -1261,6 +1261,7 @@ class CourseProfileViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
                 Prefetch(
                     "claims",
                     queryset=ProfileClaim.objects.select_related("unit").order_by("id"),
+                    to_attr="ordered_claims",
                 )
             )
             .order_by("-updated_on", "-id")

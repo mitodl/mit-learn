@@ -2413,15 +2413,17 @@ class ProfileUnitSerializer(serializers.Serializer):
     summary = serializers.CharField(allow_null=True, read_only=True)
 
 
-class CourseProfileSerializer(serializers.ModelSerializer):
+class CourseProfileSerializer(BaseSerializer):
     """
     The profile of a course's best run: its course-level claims, the
     objectives and prerequisites its materials state, and its outline
     """
 
-    # Expects the profile's claims prefetched in id order, with their units:
-    # the order the profile was stored in, which reads as a profile and lists
-    # units in course order.
+    # Expects the run selected with its resource, and the claims prefetched
+    # into `ordered_claims` in id order, with their units: the order the
+    # profile was stored in, which reads as a profile and lists units in
+    # course order (see CourseProfileViewSet).
+    required_prefetches: list[str] = ["run", "ordered_claims"]
 
     readable_id = serializers.CharField(
         source="run.learning_resource.readable_id", read_only=True
@@ -2450,7 +2452,7 @@ class CourseProfileSerializer(serializers.ModelSerializer):
         """Return the profile's claims of a level and kind, in profile order"""
         return [
             claim
-            for claim in instance.claims.all()
+            for claim in instance.ordered_claims
             if claim.level == level and claim.kind == kind
         ]
 
@@ -2526,7 +2528,7 @@ class CourseProfileSerializer(serializers.ModelSerializer):
         listed. Nor is a unit deleted since the build.
         """
         units = {}
-        for claim in instance.claims.all():
+        for claim in instance.ordered_claims:
             if claim.level != models.ProfileClaim.Level.UNIT or claim.unit is None:
                 continue
             unit = units.setdefault(
