@@ -55,6 +55,9 @@ def test_regenerate_resource_topics(topics, mock_model_topics, mock_upserted):
         resource_type="document", etl_source="ocw", topics=[topics["History"]]
     )
     course = LearningResourceFactory.create(is_course=True, topics=[topics["History"]])
+    podcast = LearningResourceFactory.create(
+        is_podcast=True, topics=[topics["History"]]
+    )
 
     call_command("regenerate_resource_topics")
 
@@ -63,7 +66,8 @@ def test_regenerate_resource_topics(topics, mock_model_topics, mock_upserted):
         mock_upserted.assert_any_call(
             resource, percolate=False, generate_embeddings=True
         )
-    assert _names(course) == ["History"]
+    # podcasts keep the topics their podcast config gives them
+    assert _names(course) == _names(podcast) == ["History"]
 
 
 def test_regenerate_resource_topics_filters(topics, mock_model_topics, mock_upserted):

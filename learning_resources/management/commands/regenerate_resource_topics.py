@@ -14,11 +14,10 @@ from learning_resources.utils import (
 )
 
 PRACTICE_PROBLEM = "practice_problem"
+# Podcasts are left out: one with topics in its podcast config gets them back on
+# every podcast ETL run, which would undo a retag.
 RESOURCE_FILTERS = {
     LearningResourceType.video.name: Q(resource_type=LearningResourceType.video.name),
-    LearningResourceType.podcast.name: Q(
-        resource_type=LearningResourceType.podcast.name
-    ),
     LearningResourceType.podcast_episode.name: Q(
         resource_type=LearningResourceType.podcast_episode.name
     ),
@@ -40,7 +39,7 @@ class Command(BaseCommand):
 
     help = (
         "Ask the decision model (OL_LLM_DECISION_MODEL) for the topics of published "
-        "videos, podcasts, podcast episodes, practice problems and OCW documents, "
+        "videos, podcast episodes, practice problems and OCW documents, "
         "and replace their topics with its answer. A resource it picks no topics "
         "for keeps the ones it has."
     )
