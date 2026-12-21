@@ -410,11 +410,11 @@ const PaymentProcessingAlert: React.FC<{
   // The receipt page this alert links to reads the same cached receipt without
   // refetching, so a pending one would show no payment details or refund
   // action. This runs again when the receipt's state changes, since a receipt
-  // still loading when the order was fulfilled may have been built before it.
-  // The refetch keeps the cached receipt meanwhile, so the alert doesn't fall
-  // back to its placeholder. With no receipt to keep (its request failed),
-  // refetching would show the placeholder, and the receipt page refetches a
-  // failed receipt itself.
+  // still loading when the order was fulfilled may have been read while it was
+  // pending. The refetch keeps the cached receipt meanwhile, so the alert
+  // doesn't fall back to its placeholder. With no receipt to keep (its request
+  // failed), refetching would show the placeholder, and the receipt page
+  // refetches a failed receipt itself.
   const receiptState = receipt.data?.state
   React.useEffect(() => {
     if (!fulfilled || receiptState === undefined) return
