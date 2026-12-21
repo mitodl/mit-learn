@@ -5,6 +5,7 @@ import React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Alert } from "@mitodl/smoot-design"
 import { Link, Skeleton, styled } from "ol-components"
+import { RiReceiptLine } from "@remixicon/react"
 import { orderKeys, orderQueries } from "api/mitxonline-hooks/orders"
 import { enrollmentKeys } from "api/mitxonline-hooks/enrollment"
 import { mitxUserQueries } from "api/mitxonline-hooks/user"
@@ -111,6 +112,14 @@ const B2bSuccessCopy: React.FC<{ title: string; orgName: string }> = ({
   </>
 )
 
+const ReceiptLinkAnchor = styled(UnderlinedLink)({
+  whiteSpace: "nowrap",
+  svg: {
+    verticalAlign: "-3px",
+    marginRight: "4px",
+  },
+})
+
 /**
  * The order's receipt, from the success alerts. The processing alert has none:
  * the receipt page has no pending state and reads "Total Paid".
@@ -118,10 +127,11 @@ const B2bSuccessCopy: React.FC<{ title: string; orgName: string }> = ({
 const ReceiptLink: React.FC<{ orderId?: number }> = ({ orderId }) =>
   orderId === undefined ? null : (
     <>
-      {" "}
-      <UnderlinedLink color="red" href={receiptView(orderId)}>
-        View your receipt
-      </UnderlinedLink>
+      <br />
+      <ReceiptLinkAnchor color="red" href={receiptView(orderId)}>
+        <RiReceiptLine aria-hidden size={16} />
+        View receipt
+      </ReceiptLinkAnchor>
     </>
   )
 

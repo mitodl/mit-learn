@@ -335,9 +335,10 @@ describe("EnrollmentRedirectAlert", () => {
         /Your certificate track enrollment is confirmed/i,
       ),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", { name: "View your receipt" }),
-    ).toHaveAttribute("href", receiptView(18))
+    expect(screen.getByRole("link", { name: "View receipt" })).toHaveAttribute(
+      "href",
+      receiptView(18),
+    )
   })
 
   test("links the paid alert to the order's receipt", async () => {
@@ -351,7 +352,7 @@ describe("EnrollmentRedirectAlert", () => {
     })
 
     expect(
-      await screen.findByRole("link", { name: "View your receipt" }),
+      await screen.findByRole("link", { name: "View receipt" }),
     ).toHaveAttribute("href", receiptView(17))
   })
 
@@ -402,7 +403,7 @@ describe("EnrollmentRedirectAlert", () => {
           `Thank you!We're confirming your payment for "${receipt.lines[0].content_title}". This usually takes a few seconds.`,
         )
         expect(
-          screen.queryByRole("link", { name: "View your receipt" }),
+          screen.queryByRole("link", { name: "View receipt" }),
         ).not.toBeInTheDocument()
         await waitFor(() => {
           expect(location.current.search).toBe("")
@@ -430,7 +431,7 @@ describe("EnrollmentRedirectAlert", () => {
         `You've enrolled in the certificate track for "${receipt.lines[0].content_title}". It has been added to My Learning.`,
       )
       expect(
-        screen.getByRole("link", { name: "View your receipt" }),
+        screen.getByRole("link", { name: "View receipt" }),
       ).toHaveAttribute("href", receiptView(orderId))
       expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: ["mitxonline", "enrollments"],
@@ -515,7 +516,7 @@ describe("EnrollmentRedirectAlert", () => {
 
       await waitFor(() => expect(receiptRequestCount(orderId)).toBe(2))
       expect(
-        screen.getByRole("link", { name: "View your receipt" }),
+        screen.getByRole("link", { name: "View receipt" }),
       ).toBeInTheDocument()
       await act(async () => releaseRefetch())
       await waitFor(() =>
@@ -559,7 +560,7 @@ describe("EnrollmentRedirectAlert", () => {
         url: `/dashboard?order_status=pending&order_id=${orderId}`,
       })
 
-      await screen.findByRole("link", { name: "View your receipt" })
+      await screen.findByRole("link", { name: "View receipt" })
       await act(() => jest.advanceTimersByTimeAsync(2_000))
       expect(receiptRequestCount(orderId)).toBe(1)
     })
@@ -644,7 +645,7 @@ describe("EnrollmentRedirectAlert", () => {
       "Your payment is being processed. Your enrollment will be updated once it is complete.",
     )
     expect(
-      screen.queryByRole("link", { name: "View your receipt" }),
+      screen.queryByRole("link", { name: "View receipt" }),
     ).not.toBeInTheDocument()
     expect(queryClient.isFetching()).toBe(0)
   })
