@@ -2054,10 +2054,10 @@ class UserListRelationshipSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         user_list = validated_data["parent"]
-        items = models.UserListRelationship.objects.filter(parent=user_list)
-        position = (
-            items.aggregate(Max("position"))["position__max"] or items.count()
-        ) + 1
+        last_position = models.UserListRelationship.objects.filter(
+            parent=user_list
+        ).aggregate(Max("position"))["position__max"]
+        position = 0 if last_position is None else last_position + 1
         item, _ = models.UserListRelationship.objects.get_or_create(
             parent=validated_data["parent"],
             child=validated_data["child"],
@@ -2066,15 +2066,23 @@ class UserListRelationshipSerializer(serializers.ModelSerializer):
         return item
 
     def update(self, instance, validated_data):
-        position = validated_data["position"]
+        position = validated_data.get("position", instance.position)
         with transaction.atomic():
+            list_items = models.UserListRelationship.objects.filter(
+                parent=instance.parent
+            )
+            # moving past the last item moves the item to the end of the list
+            position = min(
+                position,
+                list_items.aggregate(Max("position"))["position__max"],
+            )
             if position > instance.position:
                 # move items between old & new positions up, inclusive of new position
-                models.UserListRelationship.objects.filter(
+                list_items.filter(
                     position__lte=position, position__gt=instance.position
                 ).update(position=F("position") - 1)
-            else:
-                models.UserListRelationship.objects.filter(
+            elif position < instance.position:
+                list_items.filter(
                     position__lt=instance.position, position__gte=position
                 ).update(position=F("position") + 1)
             instance.position = position

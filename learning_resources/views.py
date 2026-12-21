@@ -851,7 +851,7 @@ class LearningResourceListRelationshipViewSet(viewsets.GenericViewSet):
         current_parent_lists = current_relationships.values_list("parent_id", flat=True)
 
         for userlist_id in userlist_ids:
-            last_index = 0
+            last_index = -1
             # re-number the positions for surviving items
             for index, relationship in enumerate(
                 UserListRelationship.objects.filter(

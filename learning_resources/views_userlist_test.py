@@ -224,6 +224,23 @@ def test_user_list_items_endpoint_create_item(client, user, is_author):
         assert resp.json().get("child") == course.learning_resource.id
 
 
+def test_user_list_items_endpoint_create_item_positions(client, user):
+    """Items added to a list are numbered from 0"""
+    userlist = factories.UserListFactory.create(author=user)
+    resources = factories.LearningResourceFactory.create_batch(2)
+    client.force_login(user)
+
+    positions = [
+        client.post(
+            reverse("lr:v1:userlistitems_api-list", args=[userlist.id]),
+            data={"child": resource.id},
+            format="json",
+        ).json()["position"]
+        for resource in resources
+    ]
+    assert positions == [0, 1]
+
+
 def test_user_list_items_endpoint_create_item_prefetches_topic_channels(client, user):
     """User list item create should serialize resource topics without N+1 queries"""
     author = UserFactory.create()
@@ -291,6 +308,11 @@ def test_user_list_items_endpoint_update_item(client, user, is_author, position)
     list_item_3 = factories.UserListRelationshipFactory.create(
         parent=userlist, position=2
     )
+    other_list = factories.UserListFactory.create(author=user)
+    other_items = [
+        factories.UserListRelationshipFactory.create(parent=other_list, position=i)
+        for i in range(4)
+    ]
 
     client.force_login(author if is_author else user)
 
@@ -310,6 +332,52 @@ def test_user_list_items_endpoint_update_item(client, user, is_author, position)
         ):
             item.refresh_from_db()
             assert item.position == expected_pos
+    assert [
+        UserListRelationship.objects.get(pk=item.pk).position for item in other_items
+    ] == [0, 1, 2, 3]
+
+
+def test_user_list_item_move_past_end_moves_to_end(client):
+    """A position past the end of the list moves the item to the end"""
+    author = UserFactory.create()
+    userlist = factories.UserListFactory.create(author=author)
+    items = [
+        factories.UserListRelationshipFactory.create(parent=userlist, position=i)
+        for i in range(3)
+    ]
+    client.force_login(author)
+
+    resp = client.patch(
+        reverse("lr:v1:userlistitems_api-detail", args=[userlist.id, items[0].id]),
+        data={"position": 2147483647},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    assert resp.json()["position"] == 2
+    assert [
+        UserListRelationship.objects.get(pk=item.pk).position for item in items
+    ] == [2, 0, 1]
+
+
+def test_user_list_items_endpoint_update_item_without_position(client, user):
+    """A PATCH with no position leaves the item where it is"""
+    userlist = factories.UserListFactory.create(author=user)
+    items = [
+        factories.UserListRelationshipFactory.create(parent=userlist, position=i)
+        for i in range(2)
+    ]
+    client.force_login(user)
+
+    resp = client.patch(
+        reverse("lr:v1:userlistitems_api-detail", args=[userlist.id, items[0].id]),
+        data={},
+        content_type="application/json",
+    )
+    assert resp.status_code == 200
+    assert resp.json()["position"] == 0
+    assert [
+        UserListRelationship.objects.get(pk=item.pk).position for item in items
+    ] == [0, 1]
 
 
 def test_user_list_items_endpoint_update_items_wrong_list(client, user):
@@ -378,6 +446,9 @@ def test_set_userlist_relationships(client, user):
     """Test the userlists endpoint for setting multiple userlist relationships"""
     course = factories.CourseFactory.create()
     userlists = factories.UserListFactory.create_batch(3, author=user)
+    seeded_item = factories.UserListRelationshipFactory.create(
+        parent=userlists[0], position=0
+    )
     previous_list = factories.UserListFactory.create(author=user)
     factories.UserListRelationshipFactory.create(
         parent=previous_list, child=course.learning_resource
@@ -394,6 +465,14 @@ def test_set_userlist_relationships(client, user):
     for userlist in userlists:
         assert userlist.resources.filter(id=course.learning_resource.id).exists()
     assert not previous_list.resources.filter(id=course.learning_resource.id).exists()
+    assert [
+        UserListRelationship.objects.get(
+            parent=userlist, child=course.learning_resource
+        ).position
+        for userlist in userlists
+    ] == [1, 0, 0]
+    seeded_item.refresh_from_db()
+    assert seeded_item.position == 0
 
 
 def test_set_userlist_relationships_prefetches_topic_channels(client, user):
