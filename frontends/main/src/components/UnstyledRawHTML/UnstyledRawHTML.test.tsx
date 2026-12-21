@@ -4,10 +4,7 @@ import UnstyledRawHTML from "./UnstyledRawHTML"
 
 test("allows mailto: links to keep their href", () => {
   render(<UnstyledRawHTML html='<a href="mailto:learn@mit.edu">Email us</a>' />)
-  // mailto: links get target="_blank" too, so they also get the new-tab text.
-  const link = screen.getByRole("link", {
-    name: "Email us (opens in a new tab)",
-  })
+  const link = screen.getByRole("link", { name: "Email us" })
   expect(link).toHaveAttribute("href", "mailto:learn@mit.edu")
 })
 
@@ -68,6 +65,16 @@ test("adds no target or new-tab text to links on Learn's own origin", () => {
   const link = screen.getByRole("link", { name: "Search" })
   expect(link).not.toHaveAttribute("target")
 })
+
+test.each(["mailto:learn@mit.edu", "MAILTO:learn@mit.edu"])(
+  "adds no target or new-tab text to the email link %s",
+  (href) => {
+    // An email link opens the email app, not a page in a new tab.
+    render(<UnstyledRawHTML html={`<a href="${href}">Email us</a>`} />)
+    const link = screen.getByRole("link", { name: "Email us" })
+    expect(link).not.toHaveAttribute("target")
+  },
+)
 
 test("leaves anchors without an href alone", () => {
   render(<UnstyledRawHTML html='<a name="faq-top">Top</a>' />)
