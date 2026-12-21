@@ -1,11 +1,10 @@
 "use client"
 
 import React from "react"
-import Image from "next/image"
-import { Container, LinkAdapter, styled } from "ol-components"
-import { RECOMMENDER_QUERY_PARAM } from "@/common/urls"
-import { analytics } from "@/common/analytics"
+import { Container, styled } from "ol-components"
 import SearchBox from "@/page-components/SearchBox/SearchBox"
+import AskTimLink from "@/page-components/AiChat/AskTimLink"
+import { HeroLead, HeroTitle } from "@/page-components/HeroText/HeroText"
 
 /** Ends in a dark rule, which sets it apart from the featured row below. */
 const Top = styled.div(({ theme }) => ({
@@ -46,26 +45,6 @@ const Eyebrow = styled.p(({ theme }) => ({
   margin: 0,
 }))
 
-const Title = styled.h1(({ theme }) => ({
-  fontFamily: theme.typography.fontFamily,
-  fontWeight: theme.typography.fontWeightBold,
-  fontSize: theme.typography.pxToRem(88),
-  lineHeight: theme.typography.pxToRem(84),
-  letterSpacing: "-2.64px",
-  color: theme.custom.colors.black,
-  margin: 0,
-  [theme.breakpoints.down("lg")]: {
-    fontSize: theme.typography.pxToRem(72),
-    lineHeight: theme.typography.pxToRem(70),
-    letterSpacing: "-2px",
-  },
-  [theme.breakpoints.down("sm")]: {
-    fontSize: theme.typography.pxToRem(40),
-    lineHeight: theme.typography.pxToRem(40),
-    letterSpacing: "normal",
-  },
-}))
-
 /** The red line under "curiosity". */
 const Underlined = styled.span(({ theme }) => ({
   display: "inline-block",
@@ -80,38 +59,17 @@ const SearchBlock = styled.div({
   gap: "32px",
 })
 
-const Lead = styled.p(({ theme }) => ({
-  ...theme.typography.body1,
-  fontSize: theme.typography.pxToRem(18),
-  lineHeight: theme.typography.pxToRem(26),
-  color: theme.custom.colors.darkGray2,
-  margin: 0,
-}))
-
 const SearchGroup = styled.div({
   display: "flex",
   flexDirection: "column",
   gap: "24px",
 })
 
-const AskTimLink = styled(LinkAdapter)(({ theme }) => ({
+/** Indented from the search box, and no wider than its label. */
+const AskTim = styled(AskTimLink)({
   alignSelf: "flex-start",
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
   padding: "4px 12px",
-  color: theme.custom.colors.darkGray2,
-  textDecoration: "none",
-  fontFamily: theme.typography.fontFamily,
-  fontWeight: theme.typography.fontWeightRegular,
-  fontSize: theme.typography.pxToRem(16),
-  lineHeight: theme.typography.pxToRem(18),
-  strong: { fontWeight: theme.typography.fontWeightBold },
-  "&:hover": { color: theme.custom.colors.red },
-}))
-
-/** The param opens the recommendation bot's drawer, which the page renders. */
-const ASK_TIM_HREF = `?${RECOMMENDER_QUERY_PARAM}`
+})
 
 /** The top of the Explore page: its title, and search across MIT Learn. */
 const ExploreBanner: React.FC = () => (
@@ -119,34 +77,18 @@ const ExploreBanner: React.FC = () => (
     <Top>
       <TitleBlock>
         <Eyebrow>Explore</Eyebrow>
-        <Title>
+        <HeroTitle>
           Follow your <Underlined>curiosity</Underlined>
-        </Title>
+        </HeroTitle>
       </TitleBlock>
       <SearchBlock>
-        <Lead>
+        <HeroLead>
           Explore MIT teaching and research through videos, readings, podcasts,
           and more.
-        </Lead>
+        </HeroLead>
         <SearchGroup>
           <SearchBox placeholder="What are you curious about?" />
-          <AskTimLink
-            href={ASK_TIM_HREF}
-            pushUrl={ASK_TIM_HREF}
-            onClick={() =>
-              analytics.askTimClicked({ type: "recommendation_bot" })
-            }
-          >
-            <Image
-              src="/images/home-redesign/ask-tim.svg"
-              alt=""
-              width={24}
-              height={23}
-            />
-            <span>
-              Ask<strong>TIM</strong>
-            </span>
-          </AskTimLink>
+          <AskTim />
         </SearchGroup>
       </SearchBlock>
     </Top>

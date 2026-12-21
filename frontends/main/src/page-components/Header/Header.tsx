@@ -38,6 +38,11 @@ import { useExploreHref } from "@/common/useExploreHref"
  * The redesign's links, in place of "For Organizations": the same places as
  * the home page's Explore, Learn and Earn cards. Explore and Earn report the
  * drawer's events for the same searches.
+ *
+ * With explore-page-redesign on, Explore goes to the Explore page instead
+ * (useExploreHref), and still reports the Learning Materials event. The
+ * drawer's "Learning Materials" stays the learning materials search, beside
+ * its Courses and Programs searches.
  */
 const REDESIGN_NAV_LINKS = [
   {

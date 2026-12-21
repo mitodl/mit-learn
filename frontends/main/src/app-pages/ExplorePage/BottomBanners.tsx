@@ -4,7 +4,7 @@ import { Container, styled } from "ol-components"
 import { ButtonLink } from "@mitodl/smoot-design"
 import { RiArrowRightLine } from "@remixicon/react"
 import { ABOUT, SEARCH_FREE_COURSE, querifiedSearchUrl } from "@/common/urls"
-import { CtaLink } from "./SectionHeader"
+import CtaLink from "@/page-components/CtaLink/CtaLink"
 
 /** OCW's learning materials, the ones with licenses for reuse. */
 const SEARCH_TEACHING_RESOURCES = querifiedSearchUrl({
@@ -170,7 +170,6 @@ const BottomBanners: React.FC = () => (
           </ButtonLink>
           <CtaLink href={OCW_CITATION_URL}>
             How to cite MIT open educational resources
-            <RiArrowRightLine aria-hidden />
           </CtaLink>
         </EducatorsLinks>
       </Educators>

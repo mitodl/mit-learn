@@ -1,6 +1,6 @@
 import React from "react"
 import { Container, styled } from "ol-components"
-import CtaLink from "./CtaLink"
+import CtaLink from "@/page-components/CtaLink/CtaLink"
 import { OCW_UNIT_HREF } from "./links"
 
 const Strip = styled.aside(({ theme }) => ({

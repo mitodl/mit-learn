@@ -1,7 +1,6 @@
 import React from "react"
-import Link from "next/link"
 import { styled } from "ol-components"
-import { RiArrowRightLine } from "@remixicon/react"
+import CtaLink from "@/page-components/CtaLink/CtaLink"
 
 const Root = styled.div(({ theme }) => ({
   display: "flex",
@@ -52,18 +51,8 @@ const Subtitle = styled(
   margin: 0,
 }))
 
-/** "Browse videos →". */
-export const CtaLink = styled(Link)(({ theme }) => ({
-  ...theme.typography.subtitle2,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "8px",
-  flexShrink: 0,
-  color: theme.custom.colors.mitRed,
-  textDecoration: "none",
-  svg: { width: "18px", height: "18px" },
-  "&:hover": { textDecoration: "underline" },
-}))
+/** "Browse videos →", which keeps its width beside a long title. */
+const Cta = styled(CtaLink)({ flexShrink: 0 })
 
 type SectionHeaderProps = {
   /** The title's id, for the section's aria-labelledby. */
@@ -93,12 +82,7 @@ const SectionHeader: React.FC<SectionHeaderProps> = ({
       </Title>
       {subtitle && <Subtitle dark={dark}>{subtitle}</Subtitle>}
     </Text>
-    {cta && (
-      <CtaLink href={cta.href}>
-        {cta.label}
-        <RiArrowRightLine aria-hidden />
-      </CtaLink>
-    )}
+    {cta && <Cta href={cta.href}>{cta.label}</Cta>}
   </Root>
 )
 
