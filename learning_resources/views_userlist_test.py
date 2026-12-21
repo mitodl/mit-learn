@@ -224,6 +224,23 @@ def test_user_list_items_endpoint_create_item(client, user, is_author):
         assert resp.json().get("child") == course.learning_resource.id
 
 
+def test_user_list_items_endpoint_create_item_positions(client, user):
+    """Items added to a list are numbered from 0"""
+    userlist = factories.UserListFactory.create(author=user)
+    resources = factories.LearningResourceFactory.create_batch(2)
+    client.force_login(user)
+
+    positions = [
+        client.post(
+            reverse("lr:v1:userlistitems_api-list", args=[userlist.id]),
+            data={"child": resource.id},
+            format="json",
+        ).json()["position"]
+        for resource in resources
+    ]
+    assert positions == [0, 1]
+
+
 def test_user_list_items_endpoint_create_item_prefetches_topic_channels(client, user):
     """User list item create should serialize resource topics without N+1 queries"""
     author = UserFactory.create()
@@ -447,6 +464,34 @@ def test_set_userlist_relationships(client, user):
     for userlist in userlists:
         assert userlist.resources.filter(id=course.learning_resource.id).exists()
     assert not previous_list.resources.filter(id=course.learning_resource.id).exists()
+
+
+def test_set_userlist_relationships_positions(client, user):
+    """Setting relationships numbers each list's items from 0"""
+    empty_list, one_item_list = factories.UserListFactory.create_batch(2, author=user)
+    existing = factories.UserListRelationshipFactory.create(
+        parent=one_item_list, position=0
+    )
+    resource = factories.LearningResourceFactory.create()
+    url = reverse(
+        "lr:v1:learning_resource_relationships_api-userlists", args=[resource.id]
+    )
+    client.force_login(user)
+
+    resp = client.patch(
+        f"{url}?userlist_id={empty_list.id}&userlist_id={one_item_list.id}"
+    )
+    assert resp.status_code == 200
+    assert (
+        UserListRelationship.objects.get(parent=empty_list, child=resource).position
+        == 0
+    )
+    assert (
+        UserListRelationship.objects.get(parent=one_item_list, child=resource).position
+        == 1
+    )
+    existing.refresh_from_db()
+    assert existing.position == 0
 
 
 def test_set_userlist_relationships_prefetches_topic_channels(client, user):

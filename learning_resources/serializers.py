@@ -2054,10 +2054,10 @@ class UserListRelationshipSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         user_list = validated_data["parent"]
-        items = models.UserListRelationship.objects.filter(parent=user_list)
-        position = (
-            items.aggregate(Max("position"))["position__max"] or items.count()
-        ) + 1
+        last_position = models.UserListRelationship.objects.filter(
+            parent=user_list
+        ).aggregate(Max("position"))["position__max"]
+        position = 0 if last_position is None else last_position + 1
         item, _ = models.UserListRelationship.objects.get_or_create(
             parent=validated_data["parent"],
             child=validated_data["child"],
