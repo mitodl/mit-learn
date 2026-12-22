@@ -202,7 +202,12 @@ class Statement(Strict):
 PrereqStatementKind = Literal[
     "prerequisite", "corequisite", "recommended", "explicitly_none"
 ]
-PREREQ_STATEMENT_KINDS = list(get_args(PrereqStatementKind))
+# the kind of a statement that the course has no prerequisites
+NO_PREREQUISITES_STATEMENT = "explicitly_none"
+# the kinds of a statement of a prerequisite
+STATED_PREREQUISITE_KINDS = [
+    kind for kind in get_args(PrereqStatementKind) if kind != NO_PREREQUISITES_STATEMENT
+]
 
 
 class PrereqStatement(Strict):

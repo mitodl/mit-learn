@@ -32,7 +32,7 @@ from learning_resources.constants import (
     LevelType,
     Pace,
 )
-from learning_resources.profiles.schemas import PREREQ_STATEMENT_KINDS
+from learning_resources.profiles.schemas import STATED_PREREQUISITE_KINDS
 from learning_resources.utils import (
     BLANK_SLUG_PATH_SEGMENT,
     build_resource_summary_dict,
@@ -2331,7 +2331,8 @@ COURSE_PROFILE_STATUSES = [
 class ProfileStatementSerializer(serializers.Serializer):
     """
     A profile claim that is one statement: the course's summary, an audience,
-    a learning outcome, a coverage limitation or a stated objective
+    a learning outcome, a coverage limitation, a stated objective or a
+    statement that the course has no prerequisites
     """
 
     id = serializers.CharField(source="display_id", read_only=True)
@@ -2391,9 +2392,8 @@ class ProfileStatedPrerequisiteSerializer(serializers.Serializer):
     )
     kind = serializers.ChoiceField(
         source="data.kind",
-        choices=PREREQ_STATEMENT_KINDS,
+        choices=STATED_PREREQUISITE_KINDS,
         read_only=True,
-        help_text="explicitly_none: the course says it has no prerequisites",
     )
     course_ref = serializers.CharField(
         source="data.course_ref",
@@ -2445,6 +2445,7 @@ class CourseProfileSerializer(BaseSerializer):
     limitations = serializers.SerializerMethodField()
     stated_objectives = serializers.SerializerMethodField()
     stated_prerequisites = serializers.SerializerMethodField()
+    no_prerequisites = serializers.SerializerMethodField()
     units = serializers.SerializerMethodField()
 
     @staticmethod
@@ -2518,6 +2519,21 @@ class CourseProfileSerializer(BaseSerializer):
             many=True,
         ).data
 
+    @extend_schema_field(ProfileStatementSerializer(many=True))
+    def get_no_prerequisites(self, instance):
+        """
+        Return the course's statements that it has no prerequisites. When
+        there are none, and no stated prerequisites, its materials don't say.
+        """
+        return ProfileStatementSerializer(
+            self._claims(
+                instance,
+                models.ProfileClaim.Level.CONTEXT,
+                models.ProfileClaim.Kind.NO_PREREQUISITES,
+            ),
+            many=True,
+        ).data
+
     @extend_schema_field(ProfileUnitSerializer(many=True))
     def get_units(self, instance):
         """
@@ -2561,6 +2577,7 @@ class CourseProfileSerializer(BaseSerializer):
             "limitations",
             "stated_objectives",
             "stated_prerequisites",
+            "no_prerequisites",
             "units",
         ]
         read_only_fields = fields

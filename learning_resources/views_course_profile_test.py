@@ -178,6 +178,7 @@ def test_course_profile(staff_client):
             "course_ref": "18.01",
         }
     ]
+    assert data["no_prerequisites"] == []
     # in course order; a unit without a summary has none
     assert data["units"] == [
         {
@@ -209,9 +210,9 @@ def test_course_profile_sparse_claims(staff_client):
         profile,
         "ctx:prereq:0",
         Kind.PREREQUISITE,
-        "No prerequisites.",
-        label="None",
-        data={"kind": "explicitly_none"},
+        "Some programming helps.",
+        label="Programming",
+        data={"kind": "recommended"},
     )
 
     data = staff_client.get(URL).data["results"][0]
@@ -222,9 +223,32 @@ def test_course_profile_sparse_claims(staff_client):
     assert preparation["first_needed_unit"] is None
     assert preparation["rationale"] == ""
     assert preparation["only_needed_for_optional_material"] is False
-    assert data["stated_prerequisites"][0]["kind"] == "explicitly_none"
+    assert data["stated_prerequisites"][0]["kind"] == "recommended"
     assert data["stated_prerequisites"][0]["course_ref"] is None
     assert data["units"] == []
+
+
+def test_course_profile_no_prerequisites(staff_client):
+    """
+    A course's statement that it has no prerequisites is listed apart from
+    its stated prerequisites
+    """
+    profile = RunProfileFactory.create()
+    _claim(
+        profile,
+        "ctx:prereq:0",
+        Kind.NO_PREREQUISITES,
+        "There are no prerequisites for this course.",
+        label="None",
+        data={"kind": "explicitly_none"},
+    )
+
+    data = staff_client.get(URL).data["results"][0]
+
+    assert data["stated_prerequisites"] == []
+    assert data["no_prerequisites"] == [
+        {"id": "ctx:prereq:0", "text": "There are no prerequisites for this course."}
+    ]
 
 
 def test_course_profile_deleted_unit(staff_client):

@@ -11014,6 +11014,11 @@ components:
           items:
             $ref: '#/components/schemas/ProfileStatedPrerequisite'
           readOnly: true
+        no_prerequisites:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileStatement'
+          readOnly: true
         units:
           type: array
           items:
@@ -11025,6 +11030,7 @@ components:
       - learning_outcomes
       - limitations
       - main_topics
+      - no_prerequisites
       - platform
       - readable_id
       - run_readable_id
@@ -16834,13 +16840,6 @@ components:
           allOf:
           - $ref: '#/components/schemas/ProfileStatedPrerequisiteKindEnum'
           readOnly: true
-          description: |-
-            explicitly_none: the course says it has no prerequisites
-
-            * `prerequisite` - prerequisite
-            * `corequisite` - corequisite
-            * `recommended` - recommended
-            * `explicitly_none` - explicitly_none
         course_ref:
           type: string
           readOnly: true
@@ -16857,23 +16856,21 @@ components:
       - prerequisite
       - corequisite
       - recommended
-      - explicitly_none
       type: string
       description: |-
         * `prerequisite` - prerequisite
         * `corequisite` - corequisite
         * `recommended` - recommended
-        * `explicitly_none` - explicitly_none
       x-enum-descriptions:
       - prerequisite
       - corequisite
       - recommended
-      - explicitly_none
     ProfileStatement:
       type: object
       description: |-
         A profile claim that is one statement: the course's summary, an audience,
-        a learning outcome, a coverage limitation or a stated objective
+        a learning outcome, a coverage limitation, a stated objective or a
+        statement that the course has no prerequisites
       properties:
         id:
           type: string

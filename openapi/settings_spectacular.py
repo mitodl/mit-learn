@@ -25,7 +25,7 @@ open_spectacular_settings = {
             "learning_resources.serializers.COURSE_PROFILE_STATUSES"
         ),
         "ProfileStatedPrerequisiteKindEnum": (
-            "learning_resources.profiles.schemas.PREREQ_STATEMENT_KINDS"
+            "learning_resources.profiles.schemas.STATED_PREREQUISITE_KINDS"
         ),
     },
     "AUTHENTICATION_WHITELIST": [],
