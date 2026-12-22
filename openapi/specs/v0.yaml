@@ -1655,6 +1655,11 @@ components:
           nullable: true
           description: Get the cover image URL
           readOnly: true
+        resource:
+          allOf:
+          - $ref: '#/components/schemas/AttestationResource'
+          nullable: true
+          readOnly: true
         created_on:
           type: string
           format: date-time
@@ -1684,6 +1689,21 @@ components:
           format: date-time
           nullable: true
           description: The datetime to show the testimonial
+        location:
+          type: string
+          description: Where the attestant is from, shown after their name
+          maxLength: 255
+        summary:
+          type: string
+          description: A short summary of the attestant's story
+        story_url:
+          description: The attestant's full story. Leave blank to hide the link.
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 2048
+          - type: string
+            maxLength: 0
         channels:
           type: array
           items:
@@ -1703,8 +1723,60 @@ components:
       - created_on
       - id
       - quote
+      - resource
       - title
       - updated_on
+    AttestationResource:
+      type: object
+      description: A resource linked from a learner story.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 256
+        resource_type:
+          $ref: '#/components/schemas/AttestationResourceResourceTypeEnum'
+        page_url:
+          type: string
+          nullable: true
+          description: The resource's own page on Learn, or null if it has none
+          readOnly: true
+      required:
+      - id
+      - page_url
+      - resource_type
+      - title
+    AttestationResourceResourceTypeEnum:
+      enum:
+      - course
+      - program
+      - learning_path
+      - podcast
+      - podcast_episode
+      - video
+      - video_playlist
+      - document
+      type: string
+      description: |-
+        * `course` - Course
+        * `program` - Program
+        * `learning_path` - Learning Path
+        * `podcast` - Podcast
+        * `podcast_episode` - Podcast Episode
+        * `video` - Video
+        * `video_playlist` - Video Playlist
+        * `document` - Document
+      x-enum-descriptions:
+      - Course
+      - Program
+      - Learning Path
+      - Podcast
+      - Podcast Episode
+      - Video
+      - Video Playlist
+      - Document
     AvailabilityEnum:
       enum:
       - dated

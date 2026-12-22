@@ -11,6 +11,7 @@ class AttestationAdmin(admin.ModelAdmin):
     model = Attestation
     search_fields = ("attestant_name", "title")
     list_display = ("attestant_name", "title", "position")
+    autocomplete_fields = ("resource",)
 
 
 admin.site.register(Attestation, AttestationAdmin)

@@ -4,6 +4,7 @@ from django.db import models
 from imagekit.models import ImageSpecField, ProcessedImageField
 from imagekit.processors import ResizeToFit
 
+from learning_resources.constants import LearningResourceType
 from main.models import TimestampedModel
 from testimonials.utils import avatar_uri, cover_uri
 
@@ -72,4 +73,35 @@ class Attestation(TimestampedModel):
         max_length=2083,
         upload_to=cover_uri,
         help_text="Optional cover image, only used on certain views (homepage)",
+    )
+    location = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Where the attestant is from, shown after their name",
+    )
+    summary = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="A short summary of the attestant's story",
+    )
+    story_url = models.URLField(
+        max_length=2048,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="The attestant's full story. Leave blank to hide the link.",
+    )
+    resource = models.ForeignKey(
+        "learning_resources.LearningResource",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        limit_choices_to=~models.Q(
+            resource_type=LearningResourceType.learning_path.name
+        ),
+        help_text="A resource from the story. Leave blank to hide the link.",
     )
