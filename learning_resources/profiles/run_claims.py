@@ -7,8 +7,8 @@ only for runs without bins so far: every unit is treated as an ordered step.
 
 The model's output is checked in code before it is stored: cited ids that
 aren't in the input are dropped. The model says which concept claims teach
-each preparation item before it is first needed and which teach it later; code
-keeps only the ones that are taught or reviewed concepts and drops the items
+each prerequisite before it is first needed and which teach it later; code
+keeps only the ones that are concepts and drops the items
 taught before first use.
 
 A run's claims are stored in ClaimExtraction under a key built from its
@@ -35,8 +35,8 @@ from learning_resources.profiles.claims import (
 from learning_resources.profiles.schemas import RunExtraction
 from learning_resources.profiles.unit_claims import (
     CLAIM_PREFIXES,
-    TEACHING_STATUSES,
 )
+from learning_resources.profiles.verification import EXACT, FUZZY
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 _KINDS_BY_PREFIX = {
     "c": ("concept", "Concepts"),
     "s": ("skill", "Skills"),
-    "a": ("assumed", "Assumed knowledge"),
+    "p": ("prerequisite", "Prerequisites"),
     "t": ("assessment", "Assessment expectations"),
 }
 # claim lists in a unit output: their kind and heading. Built from the unit
@@ -54,6 +54,8 @@ CLAIM_KINDS = {
 }
 # a coverage limitation may cite this when no claim fits
 CONTEXT_NOTES_ID = "ctx:notes"
+# the kind of a context prerequisite statement that says there are none
+NO_PREREQUISITES_STATEMENT = "explicitly_none"
 
 
 @dataclass(frozen=True)
@@ -123,11 +125,6 @@ def _claims_by_id(records: list[UnitRecord]) -> dict[str, tuple[str, dict]]:
     }
 
 
-def _is_taught_concept(kind: str, claim: dict) -> bool:
-    """Return whether a claim is a concept the course teaches or reviews"""
-    return kind == "concept" and claim.get("teaching_status") in TEACHING_STATUSES
-
-
 class ContextClaim(NamedTuple):
     """A claim of the context extraction"""
 
@@ -168,12 +165,6 @@ def context_claims(output: dict | None) -> list[ContextClaim]:
         )
         for index, prerequisite in enumerate(output.get("prerequisites", []))
     ]
-    claims += [
-        ContextClaim(
-            f"ctx:req:{index}", "required_materials", statement, statement["text"]
-        )
-        for index, statement in enumerate(output.get("required_materials", []))
-    ]
     return claims
 
 
@@ -185,14 +176,10 @@ def context_claims_by_id(output: dict | None) -> dict[str, str]:
 def _context_block(output: dict | None) -> str:
     claims_by_id = context_claims_by_id(output)
     lines = [f"- [{claim_id}] {text}" for claim_id, text in claims_by_id.items()]
-    if output:
-        lines.insert(0, f"Prerequisites status: {output['prerequisites_status']}")
-        outline = "; ".join(
-            f"{entry['unit_label']} {entry['title']}"
-            for entry in output.get("instructional_outline", [])
-        )
-        if outline:
-            lines.append(f"Outline: {outline}")
+    # what ctx:notes cites
+    notes = (output or {}).get("extraction_notes")
+    if notes:
+        lines.append(f"- [{CONTEXT_NOTES_ID}] " + " | ".join(notes))
     return "\n".join(lines) or "No course context was extracted."
 
 
@@ -200,11 +187,11 @@ def _claim_line(claim_id: str, kind: str, claim: dict) -> str:
     status = claim.get("teaching_status")
     line = f"- [{claim_id}]{f' [{status}]' if status else ''} {claim['label']}:"
     line += f" {claim['description'][:200]}"
-    if kind == "assumed":
+    if kind == "prerequisite":
         evidence = claim.get("evidence") or [{}]
         line += (
             f" | used: {claim['how_used'][:120]}"
-            f" | flagged_as_prior={claim['flagged_as_prior']}"
+            f" | basis: {claim['basis']}"
             f" | quote: “{(evidence[0].get('passage') or '')[:140]}”"
         )
     if kind == "assessment":
@@ -259,11 +246,11 @@ def _run_key(
 
 
 # --------------------------------------------------------------------------- checks
-def split_inferred_preparation(
-    preparation: list[dict], records: list[UnitRecord]
+def split_prerequisites(
+    prerequisites: list[dict], records: list[UnitRecord]
 ) -> tuple[list[dict], list[dict]]:
     """
-    Split inferred preparation into what's kept and what the course teaches.
+    Split the run's prerequisites into what's kept and what the course teaches.
 
     The model names the concept claims that teach or review each item at or
     before its first use, and the ones that do later;
@@ -271,7 +258,7 @@ def split_inferred_preparation(
     or reviewed concepts. An item
     taught before first use is dropped; one taught only later is kept with a
     review note. The reported first-needed unit is the earliest of the unit
-    the model names and the units whose assumed claims it cites.
+    the model names and the units whose prerequisite claims it cites.
 
     Returns:
         tuple of (list, list): the kept items, and the dropped ones with their
@@ -279,13 +266,13 @@ def split_inferred_preparation(
     """
     order_of = {record.display_id: record.order for record in records}
     kept, excluded = [], []
-    for candidate in preparation:
+    for candidate in prerequisites:
         item = dict(candidate)
         # the model's unit can come after a cited first use. Context and
         # unknown ids have no order.
         orders = [
             order_of.get(claim_id.split(":")[0])
-            for claim_id in item["assumed_claim_ids"]
+            for claim_id in item["prerequisite_claim_ids"]
         ]
         orders.append(order_of.get(item.get("first_needed_unit_id")))
         first = min(filter(None, orders), default=None)
@@ -325,24 +312,60 @@ def split_inferred_preparation(
     return kept, excluded
 
 
-def _drop_ungrounded_outcomes(output: dict, claims_by_id: dict) -> list[str]:
-    """Drop learning outcomes that cite no skill and no taught or reviewed concept"""
+def _verified_objective_ids(context: dict | None) -> set[str]:
+    """
+    Return the ids of the context's stated objectives that quote the course's
+    pages: at least one of their evidence passages was found in its source
+    """
+    return {
+        claim.claim_id
+        for claim in context_claims(context)
+        if claim.field == "objectives"
+        and any(
+            evidence.get("verified") in (EXACT, FUZZY)
+            for evidence in claim.item.get("evidence", [])
+        )
+    }
+
+
+def _drop_ungrounded_skills(
+    output: dict, claims_by_id: dict, objective_ids: set[str]
+) -> list[str]:
+    """
+    Drop run skills that cite no unit skill, no concept and no stated objective
+    quoted from the course's pages
+    """
 
     def grounds(claim_id):
-        kind, claim = claims_by_id.get(claim_id, (None, {}))
-        return kind == "skill" or _is_taught_concept(kind, claim)
+        if claim_id in objective_ids:
+            return True
+        kind, _ = claims_by_id.get(claim_id, (None, {}))
+        return kind in ("skill", "concept")
 
     grounded, notes = [], []
-    for item in output["learning_outcomes"]:
+    for item in output["skills"]:
         if any(grounds(claim_id) for claim_id in item["claim_ids"]):
             grounded.append(item)
         else:
             notes.append(
-                f"Dropped learning outcome {item['text'][:80]!r}: it cites no skill"
-                " or taught concept"
+                f"Dropped skill {item['text'][:80]!r}: it cites no skill, concept"
+                " or verified stated objective"
             )
-    output["learning_outcomes"] = grounded
+    output["skills"] = grounded
     return notes
+
+
+def _stated_prerequisite_ids(context: dict | None) -> set[str]:
+    """
+    Return the ids of the context's stated prerequisites a run prerequisite
+    can cite: all but a statement that the course has none
+    """
+    return {
+        claim.claim_id
+        for claim in context_claims(context)
+        if claim.field == "prerequisites"
+        and claim.item.get("kind") != NO_PREREQUISITES_STATEMENT
+    }
 
 
 def drop_unsupported_citations(
@@ -354,9 +377,11 @@ def drop_unsupported_citations(
     """
     Remove cited ids that aren't in the input, and what is left unsupported.
 
-    Learning outcomes must also cite a skill, or a taught or reviewed concept:
-    one supported only by assessments or assumed knowledge is dropped. The
-    teaching a preparation item cites keeps only taught or reviewed concepts.
+    Skills must also cite a unit skill, a concept, or a stated objective with
+    a verified quote from the course's pages: one supported only by
+    assessments or unit prerequisites is dropped. A prerequisite must cite a
+    unit prerequisite or one the course context states, and the teaching it
+    cites keeps only concepts.
 
     Args:
         output (dict): the model's output, changed in place
@@ -369,7 +394,7 @@ def drop_unsupported_citations(
     """
     known_ids = set(claims_by_id) | set(context_claims_by_id(context))
     teaching_ids = {
-        claim_id for claim_id, pair in claims_by_id.items() if _is_taught_concept(*pair)
+        claim_id for claim_id, (kind, _) in claims_by_id.items() if kind == "concept"
     }
     # ids of the input; one cited where it isn't valid is dropped without
     # being reported as unknown
@@ -398,7 +423,7 @@ def drop_unsupported_citations(
     # the summary is kept, since the profile needs one, but nothing backs it
     if not output["summary_claim_ids"]:
         notes.append("Summary cites no known claim")
-    for field in ("audience", "learning_outcomes", "coverage_limitations"):
+    for field in ("audience", "skills", "coverage_limitations"):
         # ctx:notes is offered only for limitations no claim fits
         valid_ids = (
             known_ids | unit_ids | {CONTEXT_NOTES_ID}
@@ -408,23 +433,26 @@ def drop_unsupported_citations(
         output[field] = filter_items(
             output[field], field, "claim_ids", claim_ids=valid_ids
         )
-    notes += _drop_ungrounded_outcomes(output, claims_by_id)
-    output["main_topics"] = filter_items(
-        output["main_topics"],
-        "main topic",
+    notes += _drop_ungrounded_skills(
+        output, claims_by_id, _verified_objective_ids(context)
+    )
+    output["concepts"] = filter_items(
+        output["concepts"],
+        "concept",
         "concept_claim_ids",
         concept_claim_ids=teaching_ids,
         unit_ids=unit_ids,
     )
-    output["inferred_preparation"] = filter_items(
-        output["inferred_preparation"],
-        "inferred preparation",
-        "assumed_claim_ids",
-        assumed_claim_ids={
+    output["prerequisites"] = filter_items(
+        output["prerequisites"],
+        "prerequisite",
+        "prerequisite_claim_ids",
+        prerequisite_claim_ids={
             claim_id
             for claim_id, (kind, _) in claims_by_id.items()
-            if kind == "assumed"
-        },
+            if kind == "prerequisite"
+        }
+        | _stated_prerequisite_ids(context),
         taught_before_first_use_claim_ids=teaching_ids,
         taught_after_first_use_claim_ids=teaching_ids,
     )
@@ -447,9 +475,9 @@ def _check_and_complete_output(
     output["extraction_notes"] += drop_unsupported_citations(
         output, claims_by_id, unit_ids, context_output
     )
-    kept, excluded = split_inferred_preparation(output["inferred_preparation"], records)
-    output["inferred_preparation"] = kept
-    output["excluded_inferred_preparation"] = excluded
+    kept, excluded = split_prerequisites(output["prerequisites"], records)
+    output["prerequisites"] = kept
+    output["excluded_prerequisites"] = excluded
     truncated = sum(
         1
         for record in records
@@ -467,26 +495,6 @@ def _check_and_complete_output(
                 "from_code": True,
             }
         )
-    output["declared_prerequisites"] = {
-        "status": context_output["prerequisites_status"] if context_output else None,
-        "items": [
-            {"claim_id": f"ctx:prereq:{index}", **prerequisite}
-            for index, prerequisite in enumerate(
-                (context_output or {}).get("prerequisites", [])
-            )
-        ],
-    }
-    output["concepts"] = [
-        {
-            "claim_id": claim_id,
-            "unit_id": claim_id.split(":")[0],
-            "label": claim["label"],
-            "kind": claim.get("kind"),
-            "teaching_status": claim["teaching_status"],
-        }
-        for claim_id, (kind, claim) in claims_by_id.items()
-        if _is_taught_concept(kind, claim)
-    ]
     output.update(references)
     return output
 

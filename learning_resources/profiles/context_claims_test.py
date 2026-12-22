@@ -44,11 +44,9 @@ def _context_out(prompt):
     evidence = _evidence(prompt)[:1]
     return CourseContextOut.model_validate(
         {
-            "title": "Classical Mechanics",
             "stated_audience": [{"text": "First-year students", "evidence": evidence}],
             "description": {"text": "An intro to mechanics", "evidence": evidence},
             "objectives": [],
-            "prerequisites_status": "stated",
             "prerequisites": [
                 {
                     "label": "Calculus",
@@ -57,9 +55,6 @@ def _context_out(prompt):
                     "evidence": evidence,
                 }
             ],
-            "required_materials": [],
-            "instructional_outline": [{"unit_label": "Week 1", "title": "Kinematics"}],
-            "conflicts": [],
             "extraction_notes": [],
         }
     )
