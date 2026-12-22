@@ -19,6 +19,7 @@ class AttestationFactory(DjangoModelFactory):
     location = Faker("country")
     summary = Faker("paragraph")
     story_url = Faker("url")
+    resource = None
 
     @post_generation
     def channels(self, create, extracted, **kwargs):  # noqa: ARG002

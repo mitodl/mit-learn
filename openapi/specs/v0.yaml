@@ -1658,10 +1658,10 @@ components:
           nullable: true
           description: Get the cover image URL
           readOnly: true
-        course:
-          type: integer
+        resource:
+          allOf:
+          - $ref: '#/components/schemas/AttestationResource'
           nullable: true
-          description: Get the course's id, or null once the course is unpublished
           readOnly: true
         created_on:
           type: string
@@ -1722,13 +1722,64 @@ components:
       - avatar
       - avatar_medium
       - avatar_small
-      - course
       - cover
       - created_on
       - id
       - quote
+      - resource
       - title
       - updated_on
+    AttestationResource:
+      type: object
+      description: A resource linked from a learner story.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 256
+        resource_type:
+          $ref: '#/components/schemas/AttestationResourceResourceTypeEnum'
+        page_url:
+          type: string
+          nullable: true
+          description: The resource's own page on Learn, or null if it has none
+          readOnly: true
+      required:
+      - id
+      - page_url
+      - resource_type
+      - title
+    AttestationResourceResourceTypeEnum:
+      enum:
+      - course
+      - program
+      - learning_path
+      - podcast
+      - podcast_episode
+      - video
+      - video_playlist
+      - document
+      type: string
+      description: |-
+        * `course` - Course
+        * `program` - Program
+        * `learning_path` - Learning Path
+        * `podcast` - Podcast
+        * `podcast_episode` - Podcast Episode
+        * `video` - Video
+        * `video_playlist` - Video Playlist
+        * `document` - Document
+      x-enum-descriptions:
+      - Course
+      - Program
+      - Learning Path
+      - Podcast
+      - Podcast Episode
+      - Video
+      - Video Playlist
+      - Document
     AvailabilityEnum:
       enum:
       - dated

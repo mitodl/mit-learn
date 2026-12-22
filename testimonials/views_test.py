@@ -7,11 +7,18 @@ from django.urls import reverse
 from freezegun import freeze_time
 
 from channels.factories import ChannelFactory
+from learning_resources.constants import (
+    LearningResourceRelationTypes,
+    LearningResourceType,
+    PlatformType,
+)
 from learning_resources.factories import (
     LearningResourceFactory,
     LearningResourceOfferorFactory,
 )
-from main.utils import now_in_utc
+from learning_resources.models import LearningResourceRelationship
+from learning_resources.utils import path_slug
+from main.utils import frontend_absolute_url, now_in_utc
 from testimonials.factories import AttestationFactory
 from testimonials.models import Attestation
 from testimonials.serializers import AttestationSerializer
@@ -192,22 +199,65 @@ def test_attestation_order(client):
     assert response["results"][2]["updated_on"] > response["results"][3]["updated_on"]
 
 
-@pytest.mark.parametrize("retire", ["unpublish", "delete"])
-def test_attestation_course(client, retire):
-    """A story's course is its resource id, and None once the course is retired."""
-
-    Attestation.objects.all().delete()
-    course = LearningResourceFactory.create(is_course=True)
-    attestation = AttestationFactory.create(course=course)
-
+def _get_resource(client, attestation):
+    """Return the resource the detail API gives for an attestation."""
     detail_url = reverse(
         "testimonials:v0:testimonials_api-detail", kwargs={"pk": attestation.id}
     )
-    assert client.get(detail_url).json()["course"] == course.id
+    return client.get(detail_url).json()["resource"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "page_path"),
+    [
+        (PlatformType.mitxonline.name, "/courses/story-course"),
+        (PlatformType.ocw.name, None),
+    ],
+)
+def test_attestation_resource(client, platform, page_path):
+    """A story's resource has a page URL only where it has its own Learn page."""
+
+    course = LearningResourceFactory.create(
+        is_course=True, readable_id="story-course", platform__code=platform
+    )
+    attestation = AttestationFactory.create(resource=course)
+
+    assert _get_resource(client, attestation) == {
+        "id": course.id,
+        "title": course.title,
+        "resource_type": LearningResourceType.course.name,
+        "page_url": frontend_absolute_url(page_path) if page_path else None,
+    }
+
+
+def test_attestation_resource_video_page_url(client):
+    """A video's page URL names its playlist."""
+
+    video = LearningResourceFactory.create(is_video=True)
+    playlist = LearningResourceFactory.create(is_video_playlist=True)
+    LearningResourceRelationship.objects.create(
+        parent=playlist,
+        child=video,
+        relation_type=LearningResourceRelationTypes.PLAYLIST_VIDEOS.value,
+    )
+    attestation = AttestationFactory.create(resource=video)
+
+    assert _get_resource(client, attestation)["page_url"] == frontend_absolute_url(
+        f"/video/{video.id}/{path_slug(video.title)}?playlist={playlist.id}"
+    )
+
+
+@pytest.mark.parametrize("retire", ["unpublish", "delete"])
+def test_attestation_resource_retired(client, retire):
+    """A story's resource is None once the resource is retired."""
+
+    course = LearningResourceFactory.create(is_course=True)
+    attestation = AttestationFactory.create(resource=course)
+    assert _get_resource(client, attestation)["id"] == course.id
 
     if retire == "unpublish":
         course.published = False
         course.save()
     else:
         course.delete()
-    assert client.get(detail_url).json()["course"] is None
+    assert _get_resource(client, attestation) is None

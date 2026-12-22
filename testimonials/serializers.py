@@ -1,20 +1,47 @@
 """Serializers for testimonials."""
 
+from drf_spectacular.utils import extend_schema_field
+from mitol.common.serializers import BaseSerializer
 from rest_framework import serializers
 
+from learning_resources.models import LearningResource
+from learning_resources.utils import learn_page_url
 from testimonials.models import Attestation
 
 
-class AttestationSerializer(serializers.ModelSerializer):
+class AttestationResourceSerializer(serializers.ModelSerializer):
+    """A resource linked from a learner story."""
+
+    page_url = serializers.SerializerMethodField(
+        help_text="The resource's own page on Learn, or null if it has none"
+    )
+
+    def get_page_url(self, resource) -> str | None:
+        """
+        Get the resource's own page on Learn, or null if it has none.
+
+        Needs the `canonical_parent_ids` annotation from
+        `LearningResource.objects.with_canonical_parent_ids()`.
+        """
+        return learn_page_url(resource, resource.canonical_parent_ids)
+
+    class Meta:
+        """Meta options for the serializer"""
+
+        model = LearningResource
+        fields = ["id", "title", "resource_type", "page_url"]
+
+
+class AttestationSerializer(BaseSerializer):
     """Serializer for attestations."""
 
-    required_prefetches: list[str] = ["course"]
+    required_prefetches: list[str] = ["resource"]
 
     avatar = serializers.SerializerMethodField()
     avatar_small = serializers.SerializerMethodField()
     avatar_medium = serializers.SerializerMethodField()
     cover = serializers.SerializerMethodField()
-    course = serializers.SerializerMethodField()
+    resource = serializers.SerializerMethodField()
 
     def get_avatar(self, attestation) -> str | None:
         """Get the avatar image URL"""
@@ -32,10 +59,13 @@ class AttestationSerializer(serializers.ModelSerializer):
         """Get the cover image URL"""
         return attestation.cover.url if attestation.cover else None
 
-    def get_course(self, attestation) -> int | None:
-        """Get the course's id, or null once the course is unpublished"""
-        course = attestation.course
-        return course.id if course and course.published else None
+    @extend_schema_field(AttestationResourceSerializer(allow_null=True))
+    def get_resource(self, attestation):
+        """Get the linked resource, or null once the resource is unpublished"""
+        resource = attestation.resource
+        if resource is None or not resource.published:
+            return None
+        return AttestationResourceSerializer(resource).data
 
     class Meta:
         """Meta options for the serializer"""

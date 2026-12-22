@@ -94,12 +94,14 @@ class Attestation(TimestampedModel):
         db_default="",
         help_text="The attestant's full story. Leave blank to hide the link.",
     )
-    course = models.ForeignKey(
+    resource = models.ForeignKey(
         "learning_resources.LearningResource",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
         related_name="+",
-        limit_choices_to={"resource_type": LearningResourceType.course.name},
-        help_text="A course from the story. Leave blank to hide the link.",
+        limit_choices_to=~models.Q(
+            resource_type=LearningResourceType.learning_path.name
+        ),
+        help_text="A resource from the story. Leave blank to hide the link.",
     )

@@ -1217,9 +1217,9 @@ def learn_url(  # noqa: PLR0913
     return frontend_absolute_url(path)
 
 
-def learn_url_for_resource(resource: LearningResource, parent_ids: list[int]) -> str:
+def learn_page_url(resource: LearningResource, parent_ids: list[int]) -> str | None:
     """
-    Absolute Learn URL for a resource instance.
+    Absolute URL of a resource instance's own page on Learn, or None if it has none.
 
     Attribute access only — the caller supplies `parent_ids`, because the
     serializers reach them differently (the summary endpoint annotates
@@ -1232,9 +1232,9 @@ def learn_url_for_resource(resource: LearningResource, parent_ids: list[int]) ->
         parent_ids (list of int): the resource's URL-forming parent ids
 
     Returns:
-        str: the absolute URL
+        str or None: the absolute URL, or None when the resource has no page
     """
-    return learn_url(
+    path = _dedicated_page_path(
         resource_type=resource.resource_type,
         resource_id=resource.id,
         title=resource.title,
@@ -1243,4 +1243,22 @@ def learn_url_for_resource(resource: LearningResource, parent_ids: list[int]) ->
         # `code` is the platform's primary key, so this needs no join.
         platform_code=resource.platform_id,
         parent_id=parent_ids[0] if parent_ids else None,
+    )
+    return frontend_absolute_url(path) if path else None
+
+
+def learn_url_for_resource(resource: LearningResource, parent_ids: list[int]) -> str:
+    """
+    Absolute Learn URL for a resource instance: its own page, else its drawer.
+
+    Args:
+        resource (LearningResource): the resource
+        parent_ids (list of int): the resource's URL-forming parent ids, as
+            for `learn_page_url`
+
+    Returns:
+        str: the absolute URL
+    """
+    return learn_page_url(resource, parent_ids) or frontend_absolute_url(
+        resource_drawer_path(resource.id, resource.title)
     )

@@ -43,11 +43,13 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="attestation",
-            name="course",
+            name="resource",
             field=models.ForeignKey(
                 blank=True,
-                help_text="A course from the story. Leave blank to hide the link.",
-                limit_choices_to={"resource_type": "course"},
+                help_text="A resource from the story. Leave blank to hide the link.",
+                limit_choices_to=models.Q(
+                    ("resource_type", "learning_path"), _negated=True
+                ),
                 null=True,
                 on_delete=django.db.models.deletion.SET_NULL,
                 related_name="+",
