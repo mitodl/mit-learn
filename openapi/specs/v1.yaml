@@ -10999,11 +10999,6 @@ components:
           items:
             $ref: '#/components/schemas/ProfilePreparation'
           readOnly: true
-        limitations:
-          type: array
-          items:
-            $ref: '#/components/schemas/ProfileStatement'
-          readOnly: true
         stated_objectives:
           type: array
           items:
@@ -11028,7 +11023,6 @@ components:
       - audience
       - inferred_preparation
       - learning_outcomes
-      - limitations
       - main_topics
       - no_prerequisites
       - platform
@@ -16869,8 +16863,8 @@ components:
       type: object
       description: |-
         A profile claim that is one statement: the course's summary, an audience,
-        a learning outcome, a coverage limitation, a stated objective or a
-        statement that the course has no prerequisites
+        a learning outcome, a stated objective or a statement that the course has
+        no prerequisites
       properties:
         id:
           type: string

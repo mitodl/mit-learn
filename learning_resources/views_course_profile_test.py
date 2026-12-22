@@ -164,7 +164,8 @@ def test_course_profile(staff_client):
             "only_needed_for_optional_material": False,
         }
     ]
-    assert data["limitations"] == [{"id": "run:limitation:0", "text": "No optics."}]
+    # coverage limitations are left out
+    assert "limitations" not in data
     # the context's own audience and description are left to the run claims
     assert data["stated_objectives"] == [
         {"id": "ctx:obj:0", "text": "Solve mechanics problems."}

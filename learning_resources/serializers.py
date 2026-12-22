@@ -2331,8 +2331,8 @@ COURSE_PROFILE_STATUSES = [
 class ProfileStatementSerializer(serializers.Serializer):
     """
     A profile claim that is one statement: the course's summary, an audience,
-    a learning outcome, a coverage limitation, a stated objective or a
-    statement that the course has no prerequisites
+    a learning outcome, a stated objective or a statement that the course has
+    no prerequisites
     """
 
     id = serializers.CharField(source="display_id", read_only=True)
@@ -2442,7 +2442,6 @@ class CourseProfileSerializer(BaseSerializer):
     main_topics = serializers.SerializerMethodField()
     learning_outcomes = serializers.SerializerMethodField()
     inferred_preparation = serializers.SerializerMethodField()
-    limitations = serializers.SerializerMethodField()
     stated_objectives = serializers.SerializerMethodField()
     stated_prerequisites = serializers.SerializerMethodField()
     no_prerequisites = serializers.SerializerMethodField()
@@ -2488,12 +2487,6 @@ class CourseProfileSerializer(BaseSerializer):
         return ProfilePreparationSerializer(
             self._run_claims(instance, models.ProfileClaim.Kind.PREREQUISITE),
             many=True,
-        ).data
-
-    @extend_schema_field(ProfileStatementSerializer(many=True))
-    def get_limitations(self, instance):
-        return ProfileStatementSerializer(
-            self._run_claims(instance, models.ProfileClaim.Kind.LIMITATION), many=True
         ).data
 
     @extend_schema_field(ProfileStatementSerializer(many=True))
@@ -2574,7 +2567,6 @@ class CourseProfileSerializer(BaseSerializer):
             "main_topics",
             "learning_outcomes",
             "inferred_preparation",
-            "limitations",
             "stated_objectives",
             "stated_prerequisites",
             "no_prerequisites",
