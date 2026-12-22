@@ -13,6 +13,15 @@ def etl_settings(settings):
     return settings
 
 
+@pytest.fixture(autouse=True)
+def no_decision_model_topics(mocker):
+    """Loaders that ask the decision model for topics get none, unless a test says"""
+    return mocker.patch(
+        "learning_resources_search.plugins.get_similar_topics_decision",
+        return_value=[],
+    )
+
+
 @pytest.fixture
 def canvas_platform():
     """Create the platform a Canvas course is written with"""

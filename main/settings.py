@@ -1084,6 +1084,13 @@ OL_LLM_SYSTEMONE_API_KEY = get_string(name="OL_LLM_SYSTEMONE_API_KEY", default="
 OL_LLM_DECISION_MODEL = get_string(
     name="OL_LLM_DECISION_MODEL", default="azure-decision:Decision-1.1"
 )
+# Topics are tagged by asking OL_LLM_DECISION_MODEL which leaf topic a resource is
+# about, as one pick-one question, so the probabilities of all topics sum to one.
+# A topic is kept if at least this likely, up to the caller's limit (e.g.
+# OPEN_VIDEO_MAX_TOPICS), likeliest first.
+DECISION_TOPICS_MIN_PROBABILITY = get_float(
+    name="DECISION_TOPICS_MIN_PROBABILITY", default=0.15
+)
 
 # Hedged embedding requests: if the first request for a search query has not
 # come back within EMBEDDING_HEDGE_DELAY_SECONDS, send backup requests and use

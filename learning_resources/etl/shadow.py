@@ -386,12 +386,6 @@ def _note_youtube(
             resource.platform.code if resource.platform else None,
             data["content_file_platform"],
         )
-        _note(
-            changes,
-            "topics",
-            sorted(topic.name for topic in resource.topics.all()),
-            data["content_file_topics"],
-        )
 
 
 def _resource_changes(
@@ -426,7 +420,13 @@ def _resource_changes(
         skip=_IDENTITY | (_RUN_DERIVED if has_runs else set()),
     )
     topics = data.get("topics")
-    if topics is not None and (topics or resource_type != DOCUMENT):
+    # The decision model picks the topics of an item that has none (documents,
+    # podcasts) and of every podcast episode, so those can't be predicted here.
+    if (
+        topics is not None
+        and resource_type != PODCAST_EPISODE
+        and (topics or resource_type not in {DOCUMENT, PODCAST})
+    ):
         _note(
             changes,
             "topics",
@@ -819,7 +819,7 @@ def _matched_content_files(youtube_ids: set[str]) -> dict[str, ContentFile]:
             "run__learning_resource__platform__code",
             "run__learning_resource__offered_by__code",
         )
-        .prefetch_related("content_tags", "run__learning_resource__topics")
+        .prefetch_related("content_tags")
     }
 
 
@@ -842,8 +842,8 @@ def _content_file_video(
     That loader finds the video by readable_id and etl_source, not platform,
     and moves it to its course's platform. ``platform`` is the stored video's,
     so that the comparison finds the resource the loader updates, and
-    ``content_file_platform`` is the course's. The course's topics are copied
-    as they are, without their parents.
+    ``content_file_platform`` is the course's. Its topics are not compared:
+    the decision model picks them.
     """
     course = content_file.run.learning_resource
     course_platform = course.platform.code if course.platform else None
@@ -860,9 +860,6 @@ def _content_file_video(
         "platform": stored_platform or course_platform,
         "content_file_platform": course_platform,
         "offered_by": {"code": course.offered_by.code} if course.offered_by else None,
-        # not "topics": that comparison adds each topic's parents, as
-        # load_topics does, and this loader copies the course's as they are
-        "content_file_topics": sorted(topic.name for topic in course.topics.all()),
     }
 
 
