@@ -1,6 +1,12 @@
 Release Notes
 =============
 
+.. note::
+
+   This file is no longer updated. Releases after 0.89.8 use calendar versions
+   and are cut by the Concourse release workflow. Their release notes are in
+   `CHANGELOG.md <CHANGELOG.md>`_.
+
 Version 0.89.8
 --------------
 
