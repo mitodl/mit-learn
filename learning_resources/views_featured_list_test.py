@@ -16,7 +16,16 @@ from learning_resources.utils import (
 
 pytestmark = pytest.mark.django_db
 
-SEEDED_SLUGS = {"explore", "learn", "earn", "explore-read", "learn-recommended-path"}
+SEEDED_SLUGS = {
+    "explore",
+    "learn",
+    "earn",
+    "explore-featured",
+    "explore-watch",
+    "explore-listen",
+    "explore-read",
+    "learn-recommended-path",
+}
 
 
 def path_with_items(*, published_items=3, unpublished_items=0, **kwargs):
@@ -50,6 +59,12 @@ def test_migration_seeds_the_slots():
     assert {slot.slug for slot in slots} == SEEDED_SLUGS
     assert all(slot.learning_path is None for slot in slots)
     assert all(slot.description for slot in slots)
+
+
+def test_explore_slot_no_longer_claims_the_explore_page():
+    """The Explore page's Featured row has its own slot now"""
+    explore = models.FeaturedList.objects.get(slug="explore")
+    assert explore.description == "The home page's Explore card."
 
 
 def test_list_by_slug(client):
@@ -162,7 +177,7 @@ def test_path_edit_clears_featured_list_caches(
         )
 
     assert resp.status_code == 200
-    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/", "/explore"])
 
 
 def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
@@ -184,7 +199,8 @@ def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
 
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
-        ["featured_resources", "featured_lists"], [channel.channel_url, "/", "/"]
+        ["featured_resources", "featured_lists"],
+        [channel.channel_url, "/", "/", "/explore"],
     )
 
 
@@ -205,7 +221,7 @@ def test_path_item_add_clears_featured_list_caches(
         )
 
     assert resp.status_code == 201
-    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/", "/explore"])
 
 
 def test_edit_of_unslotted_path_clears_nothing(
