@@ -10975,24 +10975,23 @@ components:
           format: date-time
           readOnly: true
         summary:
-          allOf:
-          - $ref: '#/components/schemas/ProfileStatement'
+          type: string
           nullable: true
           readOnly: true
         audience:
           type: array
           items:
-            $ref: '#/components/schemas/ProfileStatement'
+            type: string
           readOnly: true
-        main_topics:
+        concepts:
           type: array
           items:
-            $ref: '#/components/schemas/ProfileMainTopic'
+            $ref: '#/components/schemas/ProfileConcept'
           readOnly: true
-        learning_outcomes:
+        skills:
           type: array
           items:
-            $ref: '#/components/schemas/ProfileStatement'
+            type: string
           readOnly: true
         inferred_preparation:
           type: array
@@ -11002,7 +11001,7 @@ components:
         stated_objectives:
           type: array
           items:
-            $ref: '#/components/schemas/ProfileStatement'
+            type: string
           readOnly: true
         stated_prerequisites:
           type: array
@@ -11012,8 +11011,10 @@ components:
         no_prerequisites:
           type: array
           items:
-            $ref: '#/components/schemas/ProfileStatement'
-          readOnly: true
+            type: string
+          description: The course's statements that it has no prerequisites; left
+            out when there are none. With no stated prerequisites either, its materials
+            don't say.
         units:
           type: array
           items:
@@ -11021,13 +11022,12 @@ components:
           readOnly: true
       required:
       - audience
+      - concepts
       - inferred_preparation
-      - learning_outcomes
-      - main_topics
-      - no_prerequisites
       - platform
       - readable_id
       - run_readable_id
+      - skills
       - stated_objectives
       - stated_prerequisites
       - status
@@ -16756,13 +16756,11 @@ components:
       x-enum-descriptions:
       - private
       - unlisted
-    ProfileMainTopic:
+    ProfileConcept:
       type: object
-      description: One of the main topics of a course, with the units that cover it
+      description: One of the main concepts of a course, with the units that cover
+        it
       properties:
-        id:
-          type: string
-          readOnly: true
         label:
           type: string
           readOnly: true
@@ -16777,7 +16775,6 @@ components:
           description: Outline ids of the units that cover it, e.g. U03
       required:
       - description
-      - id
       - label
       - units
     ProfilePreparation:
@@ -16786,43 +16783,22 @@ components:
         Knowledge or a skill the course assumes without teaching it first,
         inferred from how its material uses it
       properties:
-        id:
-          type: string
-          readOnly: true
         label:
           type: string
           readOnly: true
-        description:
-          type: string
-          readOnly: true
-        rationale:
-          type: string
-          readOnly: true
-          default: ''
         first_needed_unit:
           type: string
           readOnly: true
           nullable: true
           description: Outline id of the first unit that needs it, e.g. U03; null
             when only unordered material does
-        only_needed_for_optional_material:
-          type: boolean
-          readOnly: true
-          default: false
       required:
-      - description
       - first_needed_unit
-      - id
       - label
-      - only_needed_for_optional_material
-      - rationale
     ProfileStatedPrerequisite:
       type: object
       description: A prerequisite the course's own materials state
       properties:
-        id:
-          type: string
-          readOnly: true
         label:
           type: string
           readOnly: true
@@ -16841,7 +16817,6 @@ components:
           description: The course number it names, e.g. 18.01SC
       required:
       - course_ref
-      - id
       - kind
       - label
       - statement
@@ -16859,22 +16834,6 @@ components:
       - prerequisite
       - corequisite
       - recommended
-    ProfileStatement:
-      type: object
-      description: |-
-        A profile claim that is one statement: the course's summary, an audience,
-        a learning outcome, a stated objective or a statement that the course has
-        no prerequisites
-      properties:
-        id:
-          type: string
-          readOnly: true
-        text:
-          type: string
-          readOnly: true
-      required:
-      - id
-      - text
     ProfileUnit:
       type: object
       description: A unit of a course's outline
@@ -16883,9 +16842,6 @@ components:
           type: string
           readOnly: true
           description: Outline id, e.g. U03
-        unit_id:
-          type: integer
-          readOnly: true
         title:
           type: string
           readOnly: true
@@ -16896,11 +16852,17 @@ components:
           type: string
           readOnly: true
           nullable: true
+        concepts:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: The names of the concepts it teaches or reviews
       required:
+      - concepts
       - id
       - summary
       - title
-      - unit_id
       - url
     Program:
       type: object

@@ -71,8 +71,23 @@ def _profile():
         data={"kind": "prerequisite", "course_ref": "18.01"},
     )
     _claim(profile, "U01:summary", Kind.SUMMARY, "Motion in one dimension.", unit=first)
-    _claim(profile, "U01:c1", Kind.CONCEPT, "About velocity.", unit=first)
-    _claim(profile, "U02:c1", Kind.CONCEPT, "About force.", unit=second)
+    _claim(
+        profile, "U01:c1", Kind.CONCEPT, "About velocity.", label="Velocity", unit=first
+    )
+    _claim(
+        profile,
+        "U01:c2",
+        Kind.CONCEPT,
+        "About acceleration.",
+        label="Acceleration",
+        unit=first,
+    )
+    # a concept the unit names twice is listed once
+    _claim(
+        profile, "U01:c3", Kind.CONCEPT, "Velocity again.", label="Velocity", unit=first
+    )
+    _claim(profile, "U01:s1", Kind.SKILL, "Compute a velocity.", unit=first)
+    _claim(profile, "U02:c1", Kind.CONCEPT, "About force.", label="Force", unit=second)
     _claim(profile, "run:summary:0", Kind.SUMMARY, "About motion.")
     _claim(profile, "run:audience:0", Kind.AUDIENCE, "Engineers.")
     _claim(
@@ -141,60 +156,51 @@ def test_course_profile(staff_client):
     assert data["platform"] == resource.platform_id
     assert data["run_readable_id"] == profile.run.run_id
     assert data["status"] == RunProfile.Status.READY
-    assert data["summary"] == {"id": "run:summary:0", "text": "About motion."}
-    assert data["audience"] == [{"id": "run:audience:0", "text": "Engineers."}]
-    assert data["main_topics"] == [
+    assert data["summary"] == "About motion."
+    assert data["audience"] == ["Engineers."]
+    assert data["concepts"] == [
         {
-            "id": "run:concept:0",
             "label": "Newton's laws",
             "description": "The three laws of motion.",
             "units": ["U01", "U02"],
         }
     ]
-    assert data["learning_outcomes"] == [
-        {"id": "run:skill:0", "text": "Draw a free-body diagram."}
-    ]
+    assert data["skills"] == ["Draw a free-body diagram."]
     assert data["inferred_preparation"] == [
         {
-            "id": "run:prerequisite:0",
             "label": "Derivatives",
-            "description": "Differentiating polynomials.",
-            "rationale": "U01 differentiates position.",
             "first_needed_unit": "U01",
-            "only_needed_for_optional_material": False,
         }
     ]
     # coverage limitations are left out
     assert "limitations" not in data
     # the context's own audience and description are left to the run claims
-    assert data["stated_objectives"] == [
-        {"id": "ctx:obj:0", "text": "Solve mechanics problems."}
-    ]
+    assert data["stated_objectives"] == ["Solve mechanics problems."]
+    # left out, as the course doesn't say it has no prerequisites
+    assert "no_prerequisites" not in data
     assert data["stated_prerequisites"] == [
         {
-            "id": "ctx:prereq:0",
             "label": "Calculus",
             "statement": "Students should have taken single-variable calculus.",
             "kind": "prerequisite",
             "course_ref": "18.01",
         }
     ]
-    assert data["no_prerequisites"] == []
     # in course order; a unit without a summary has none
     assert data["units"] == [
         {
             "id": "U01",
-            "unit_id": first.id,
             "title": "Kinematics",
             "url": first.url,
             "summary": "Motion in one dimension.",
+            "concepts": ["Velocity", "Acceleration"],
         },
         {
             "id": "U02",
-            "unit_id": second.id,
             "title": "Forces",
             "url": second.url,
             "summary": None,
+            "concepts": ["Force"],
         },
     ]
 
@@ -219,11 +225,10 @@ def test_course_profile_sparse_claims(staff_client):
     data = staff_client.get(URL).data["results"][0]
 
     assert data["summary"] is None
-    assert data["main_topics"][0]["units"] == []
-    preparation = data["inferred_preparation"][0]
-    assert preparation["first_needed_unit"] is None
-    assert preparation["rationale"] == ""
-    assert preparation["only_needed_for_optional_material"] is False
+    assert data["concepts"][0]["units"] == []
+    assert data["inferred_preparation"] == [
+        {"label": "Algebra", "first_needed_unit": None}
+    ]
     assert data["stated_prerequisites"][0]["kind"] == "recommended"
     assert data["stated_prerequisites"][0]["course_ref"] is None
     assert data["units"] == []
@@ -247,9 +252,7 @@ def test_course_profile_no_prerequisites(staff_client):
     data = staff_client.get(URL).data["results"][0]
 
     assert data["stated_prerequisites"] == []
-    assert data["no_prerequisites"] == [
-        {"id": "ctx:prereq:0", "text": "There are no prerequisites for this course."}
-    ]
+    assert data["no_prerequisites"] == ["There are no prerequisites for this course."]
 
 
 def test_course_profile_deleted_unit(staff_client):
@@ -259,7 +262,7 @@ def test_course_profile_deleted_unit(staff_client):
 
     data = staff_client.get(URL).data["results"][0]
 
-    assert [unit["unit_id"] for unit in data["units"]] == [second.id]
+    assert [unit["title"] for unit in data["units"]] == [second.title]
 
 
 @pytest.mark.parametrize(
