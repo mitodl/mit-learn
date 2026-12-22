@@ -48,6 +48,7 @@ from learning_resources.etl.practice_problems import (
     ParsedDocument,
     ParsedProblem,
     parse_structured_problems,
+    without_repeats,
 )
 from learning_resources.etl.problem_assessment import (
     assess_problem,
@@ -1346,6 +1347,44 @@ def load_course_units(
 PRACTICE_PROBLEM_DESCRIPTION_CHARS = 1000
 
 
+# OCW's tags for files of solutions
+SOLUTION_TAGS = frozenset(
+    {"Exam Solutions", "Exams Solutions", "Problem Set Solutions"}
+)
+
+
+def _question_file_problems(
+    course_run: LearningResourceRun, problem_tags: frozenset[str]
+) -> list[ParsedProblem]:
+    """
+    Return the problems of a run's problem sets and exams, leaving out files that
+    also hold solutions
+
+    Args:
+        course_run (LearningResourceRun): the run
+        problem_tags (frozenset of str): the tags of files with problems
+    """
+    contents = (
+        course_run.content_files.visible()
+        .filter(
+            file_extension__iexact=".pdf",
+            content_tags__name__in=problem_tags,
+        )
+        .exclude(content_type=CONTENT_TYPE_PAGE)
+        .exclude(
+            id__in=course_run.content_files.filter(
+                content_tags__name__in=SOLUTION_TAGS
+            ).values("id")
+        )
+        .distinct()
+        .values_list("content", flat=True)
+    )
+    documents = [parse_structured_problems(content) for content in contents]
+    return [
+        problem for document in documents if document for problem in document.problems
+    ]
+
+
 def load_learning_materials(
     course_run: LearningResourceRun,
     content_file_ids: list[int],
@@ -1359,9 +1398,9 @@ def load_learning_materials(
     becomes none.
     """
     # solutions files restate the problems of their problem set or exam, which
-    # are read from that file instead. A file also tagged as the problem set
-    # holds both, and its problems are read from it.
-    solution_tags = frozenset({"Exams Solutions", "Problem Set Solutions"})
+    # solutions files restate the problems of their problem set or exam, which
+    # are read from that file instead. A file also tagged as the problem set may
+    # hold both, so the problems that no other file has are read from it.
     material_ids = []
     if settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS:
         promoted_ocw_file_types = set(OCW_COURSE_CONTENT_CATEGORY_MAPPING.keys())
@@ -1379,20 +1418,22 @@ def load_learning_materials(
         .select_related("direct_learning_resource")
         .prefetch_related("content_tags")
     )
+    question_problems = _question_file_problems(course_run, practice_problem_tags)
 
     for content_file in content_files:
-        learning_material_tags = {
-            tag.name for tag in content_file.content_tags.all()
-        } & promoted_ocw_file_types
+        tag_names = {tag.name for tag in content_file.content_tags.all()}
+        learning_material_tags = tag_names & promoted_ocw_file_types
         problem_tags = learning_material_tags & practice_problem_tags
         whole_file_tags = learning_material_tags - practice_problem_tags
         problems = (
             parse_structured_problems(content_file.content)
-            if problem_tags - solution_tags
+            if problem_tags - SOLUTION_TAGS
             and content_file.content_type != CONTENT_TYPE_PAGE
             and (content_file.file_extension or "").lower() == ".pdf"
             else None
         )
+        if problems and tag_names & SOLUTION_TAGS:
+            problems.problems = without_repeats(problems.problems, question_problems)
         if problems and problems.problems:
             material_ids.extend(
                 load_practice_problems(course_run, content_file, problem_tags, problems)
