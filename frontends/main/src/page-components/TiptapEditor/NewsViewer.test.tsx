@@ -357,12 +357,8 @@ describe("NewsViewer", () => {
     expect(firstOrdered.closest("li")).toBeTruthy()
     expect(secondOrdered.closest("li")).toBeTruthy()
 
-    const lists = screen.getAllByRole("list")
-    const unorderedList = lists.find((list) => list.tagName === "UL")
-    const orderedList = lists.find((list) => list.tagName === "OL")
-
-    expect(unorderedList).toBeDefined()
-    expect(orderedList).toBeDefined()
+    expect(firstUnordered.closest("ul")).toBeTruthy()
+    expect(firstOrdered.closest("ol")).toBeTruthy()
   })
 
   test("renders inline marks including bold, italic, code and underline", async () => {

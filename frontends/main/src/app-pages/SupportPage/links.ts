@@ -7,14 +7,13 @@
 export const OPEN_LEARNING_GIVE_URL =
   "https://giving.mit.edu/give/to?fundId=3894990"
 
+/** One per giving opportunity: MIT Learn, OCW, and Universal AI. */
 export const ONE_PAGER_URLS = {
-  oneBillionLearners:
-    "https://openlearning.mit.edu/sites/default/files/2026-05/one-pager%20MIT%20Open%20Learning_0.pdf",
-  barriersToAccess:
-    "https://openlearning.mit.edu/sites/default/files/2026-05/ocw%20one-pager%20MIT%20Open%20Learning.pdf",
-  aiAndClimate:
+  personalizedLearning:
     "https://openlearning.mit.edu/sites/default/files/2026-05/one-pager%20MIT%20Learn.pdf",
-  equityAndCollaborations:
+  openEducation:
+    "https://openlearning.mit.edu/sites/default/files/2026-05/ocw%20one-pager%20MIT%20Open%20Learning.pdf",
+  globalChallenges:
     "https://openlearning.mit.edu/sites/default/files/2026-05/universal%20ai%20one-pager%20MIT%20Open%20Learning.pdf",
 }
 

@@ -3,7 +3,7 @@
 import React from "react"
 import { styled } from "ol-components"
 import HeroSection from "./HeroSection"
-import InitiativesSection from "./InitiativesSection"
+import GivingOpportunitiesSection from "./GivingOpportunitiesSection"
 import LetterSection from "./LetterSection"
 import TestimonialSection from "./TestimonialSection"
 import ImpactMetricsSection from "./ImpactMetricsSection"
@@ -34,7 +34,7 @@ const SupportPage: React.FC = () => (
     <HeroSection />
     <Body>
       <LetterSection />
-      <InitiativesSection />
+      <GivingOpportunitiesSection />
       <ImpactMetricsSection />
       <TestimonialSection />
       <ImpactReportsSection />

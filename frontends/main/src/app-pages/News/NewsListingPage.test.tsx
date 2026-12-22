@@ -132,11 +132,6 @@ describe("NewsListingPage", () => {
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
     })
 
-    // Verify that LocalDate component renders dates for articles
-    // Check that there are multiple date elements rendered (one per news)
-    const listItems = screen.getAllByRole("listitem")
-    expect(listItems.length).toBeGreaterThan(0)
-
     // Verify that dates are present in the document
     // The first news should have a publish date
     const firstNews = news.results[0] as NewsFeedItem
@@ -252,7 +247,9 @@ describe("NewsListingPage", () => {
     })
 
     // With 100 items and PAGE_SIZE of 20, we should have 5 pages
-    const pagination = screen.getByRole("navigation")
+    const pagination = screen.getByRole("navigation", {
+      name: "pagination navigation",
+    })
     expect(within(pagination).getByText("5")).toBeInTheDocument()
   })
 
@@ -268,7 +265,9 @@ describe("NewsListingPage", () => {
       expect(screen.queryByRole("progressbar")).not.toBeInTheDocument()
     })
 
-    const pagination = screen.getByRole("navigation")
+    const pagination = screen.getByRole("navigation", {
+      name: "pagination navigation",
+    })
     // Should cap at MAX_PAGE (50), not 75
     expect(within(pagination).getByText("50")).toBeInTheDocument()
   })
@@ -333,7 +332,9 @@ describe("NewsListingPage", () => {
 
     await screen.findByText("No News Available")
 
-    expect(screen.queryByRole("navigation")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("navigation", { name: "pagination navigation" }),
+    ).not.toBeInTheDocument()
   })
 
   test("displays loading spinner when fetching subsequent pages", async () => {

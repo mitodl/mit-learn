@@ -345,6 +345,7 @@ def children_rows(api_programs: list[dict], api_courses: list[dict]) -> list[dic
                 "child_readable_id": courses_by_id[course_id]["readable_id"],
                 "child_display_mode": None,
                 "child_position": positions[(COURSE, course_id)],
+                "child_program_order": None,
             }
             for course_id in mitxonline.get_course_ids_from_req_tree(
                 tree, programs_by_id
@@ -358,9 +359,13 @@ def children_rows(api_programs: list[dict], api_courses: list[dict]) -> list[dic
                 "child_readable_id": programs_by_id[program_id]["readable_id"],
                 "child_display_mode": programs_by_id[program_id].get("display_mode"),
                 "child_position": positions.get((PROGRAM, program_id)),
+                "child_program_order": order,
             }
-            for program_id in mitxonline.get_program_ids_from_req_tree(tree)
-            if program_id in programs_by_id
+            for order, program_id in enumerate(
+                program_id
+                for program_id in mitxonline.get_program_ids_from_req_tree(tree)
+                if program_id in programs_by_id
+            )
         )
     return rows
 
@@ -461,7 +466,7 @@ def test_transform_program_matches_the_api_etl(
 def test_transform_program_orders_children_by_position():
     """
     Children with a position keep it, and child programs without one follow in
-    readable id order, which the loader numbers them by
+    requirement tree order, which the loader numbers them by
     """
     row = program_row(
         json.loads(Path("./test_json/mitxonline_programs.json").read_text())["results"][
@@ -475,13 +480,14 @@ def test_transform_program_orders_children_by_position():
             "child_readable_id": readable_id,
             "child_display_mode": display_mode,
             "child_position": position,
+            "child_program_order": program_order,
         }
-        for resource_type, readable_id, display_mode, position in [
-            (PROGRAM, "program-b", "program", None),
-            (COURSE, "course-2", None, 2),
-            (PROGRAM, "program-c", "course", 1),
-            (PROGRAM, "program-a", None, None),
-            (COURSE, "course-0", None, 0),
+        for resource_type, readable_id, display_mode, position, program_order in [
+            (PROGRAM, "program-a", None, None, 2),
+            (COURSE, "course-2", None, 2, None),
+            (PROGRAM, "program-c", "course", 1, 1),
+            (PROGRAM, "program-b", "program", None, 0),
+            (COURSE, "course-0", None, 0, None),
         ]
     ]
     course_paces = {"course-0": ["self_paced"], "course-2": ["instructor_paced"]}
@@ -496,7 +502,7 @@ def test_transform_program_orders_children_by_position():
     ]
     assert [
         (child["readable_id"], child["position"]) for child in result["child_programs"]
-    ] == [("program-c", 1), ("program-a", None), ("program-b", None)]
+    ] == [("program-c", 1), ("program-b", None), ("program-a", None)]
     assert result["pace"] == ["instructor_paced", "self_paced"]
     assert result["runs"][0]["pace"] == result["pace"]
 

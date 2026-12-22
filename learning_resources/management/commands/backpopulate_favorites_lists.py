@@ -3,7 +3,7 @@
 from django.contrib.auth import get_user_model
 from django.core.management import BaseCommand
 
-from learning_resources.constants import FAVORITES_TITLE
+from learning_resources.constants import FAVORITES_DESCRIPTION, FAVORITES_TITLE
 from learning_resources.models import UserList
 from main.utils import now_in_utc
 
@@ -39,7 +39,7 @@ class Command(BaseCommand):
                 UserList.objects.get_or_create(
                     author=user,
                     title=FAVORITES_TITLE,
-                    defaults={"description": "My Favorites"},
+                    defaults={"description": FAVORITES_DESCRIPTION},
                 )
             total_seconds = (now_in_utc() - start).total_seconds()
             self.stdout.write(

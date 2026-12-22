@@ -24,7 +24,7 @@ from profiles.serializers import (
     ProgramCertificateSerializer,
     ProgramLetterSerializer,
 )
-from profiles.utils import DEFAULT_PROFILE_IMAGE, IMAGE_MEDIUM, IMAGE_SMALL, image_uri
+from profiles.utils import IMAGE_MEDIUM, IMAGE_SMALL, image_uri
 
 pytestmark = [pytest.mark.django_db]
 
@@ -125,16 +125,11 @@ def test_get_user(staff_client, user):
     }
 
 
-@pytest.mark.parametrize("logged_in", [True, False])
-def test_get_profile(logged_in, user, user_client):
-    """Anonymous users should be able to view a person's profile"""
+def test_get_profile(user, user_client):
+    """A user gets their own profile at profiles/me/, without their username"""
     profile = user.profile
-    url = reverse(
-        "profile:v0:profile_api-detail", kwargs={"user__username": user.username}
-    )
+    url = reverse("profile:v0:profile_api-detail", kwargs={"user__username": "me"})
     resp = user_client.get(url)
-    if not logged_in:
-        user_client.logout()
     assert resp.status_code == 200
     assert resp.json() == {
         "name": profile.name,
@@ -148,7 +143,6 @@ def test_get_profile(logged_in, user, user_client):
         "profile_image_medium": image_uri(profile, IMAGE_MEDIUM),
         "bio": profile.bio,
         "headline": profile.headline,
-        "username": profile.user.username,
         "placename": profile.location.get("value", ""),
         "topic_interests": LearningResourceTopicSerializer(
             profile.topic_interests, many=True
@@ -166,6 +160,30 @@ def test_get_profile(logged_in, user, user_client):
         },
         "email_optin": profile.email_optin,
     }
+
+
+def test_get_profile_me_anonymous(client):
+    """Anonymous users have no profile to get"""
+    url = reverse("profile:v0:profile_api-detail", kwargs={"user__username": "me"})
+    assert client.get(url).status_code == 403
+
+
+@pytest.mark.parametrize("requester", ["anonymous", "owner", "other", "staff"])
+@pytest.mark.parametrize("exists", [True, False])
+def test_profile_by_username_404s(client, user, requester, exists):
+    """
+    Only "me" is routed: any username 404s, whoever asks and whether or not the
+    user exists, so the endpoint can't confirm an account. ULID usernames have
+    no dot, so DRF's default lookup regex alone would not 404 them.
+    """
+    if requester == "owner":
+        client.force_login(user)
+    elif requester != "anonymous":
+        client.force_login(UserFactory.create(is_staff=requester == "staff"))
+    url = f"/api/v0/profiles/{user.username if exists else 'nosuchuser'}/"
+    assert client.get(url).status_code == 404
+    assert client.patch(url).status_code == 404
+    assert client.put(url).status_code == 404
 
 
 def test_get_profile_automatically_creates_profile(user, user_client):
@@ -234,10 +252,7 @@ def test_patch_profile_by_user(client, logged_in_profile):
     """
     Test that users can update their profiles, including profile images
     """
-    url = reverse(
-        "profile:v0:profile_api-detail",
-        kwargs={"user__username": logged_in_profile.user.username},
-    )
+    url = reverse("profile:v0:profile_api-detail", kwargs={"user__username": "me"})
     # create a dummy image file in memory for upload
     location_json = {"value": "Boston"}
     resp = client.patch(
@@ -261,10 +276,7 @@ def test_patch_topic_interests(client, logged_in_profile):
     topics = LearningResourceTopicFactory.create_batch(3)
     topic_ids = {topic.id for topic in topics}
 
-    url = reverse(
-        "profile:v0:profile_api-detail",
-        kwargs={"user__username": logged_in_profile.user.username},
-    )
+    url = reverse("profile:v0:profile_api-detail", kwargs={"user__username": "me"})
 
     assert logged_in_profile.topic_interests.count() == 0
 
@@ -332,10 +344,7 @@ def test_patch_onboarding_fields(  # noqa: PLR0913
     client, logged_in_profile, field, before, value, after
 ):
     """Test that patching Profile onboarding fields works correctly"""
-    url = reverse(
-        "profile:v0:profile_api-detail",
-        kwargs={"user__username": logged_in_profile.user.username},
-    )
+    url = reverse("profile:v0:profile_api-detail", kwargs={"user__username": "me"})
 
     setattr(logged_in_profile, field, before)
     logged_in_profile.save()
@@ -365,10 +374,7 @@ def test_patch_profile_round_trip_with_null_email_optin(client, logged_in_profil
     logged_in_profile.email_optin = None
     logged_in_profile.save()
 
-    url = reverse(
-        "profile:v0:profile_api-detail",
-        kwargs={"user__username": logged_in_profile.user.username},
-    )
+    url = reverse("profile:v0:profile_api-detail", kwargs={"user__username": "me"})
 
     fetched = client.get(url).json()
     assert fetched["email_optin"] is None
@@ -378,45 +384,6 @@ def test_patch_profile_round_trip_with_null_email_optin(client, logged_in_profil
     assert resp.status_code == status.HTTP_200_OK, resp.json()
     logged_in_profile.refresh_from_db()
     assert logged_in_profile.email_optin is None
-
-
-def test_initialized_avatar(client, user):
-    """
-    Test that a PNG avatar image is returned for a user
-    """
-    url = reverse(
-        "profile:name-initials-avatar",
-        kwargs={
-            "username": user.username,
-            "color": "afafaf",
-            "bgcolor": "dedede",
-            "size": 92,
-        },
-    )
-    resp = client.get(url)
-    assert resp.status_code == 200
-    assert (
-        resp.__getitem__("Content-Type")  # pylint:disable=unnecessary-dunder-call
-        == "image/png"
-    )
-
-
-def test_initials_avatar_fake_user(client):
-    """
-    Test that a default avatar image is returned for a fake user
-    """
-    url = reverse(
-        "profile:name-initials-avatar",
-        kwargs={
-            "username": "fakeuser",
-            "color": "afafaf",
-            "bgcolor": "dedede",
-            "size": 92,
-        },
-    )
-    response = client.get(url, follow=True)
-    last_url, _ = response.redirect_chain[-1]
-    assert last_url.endswith(DEFAULT_PROFILE_IMAGE)
 
 
 @pytest.mark.parametrize("is_anonymous", [True, False])

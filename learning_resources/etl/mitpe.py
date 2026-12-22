@@ -132,7 +132,7 @@ def parse_date(date_str: str) -> datetime or None:
     if date_str:
         return (
             datetime.strptime(date_str, "%Y-%m-%d")
-            .replace(tzinfo=ZoneInfo("US/Eastern"))
+            .replace(tzinfo=ZoneInfo("America/New_York"))
             .astimezone(UTC)
         )
     return None

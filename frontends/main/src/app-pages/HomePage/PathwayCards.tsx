@@ -1,21 +1,9 @@
 import React from "react"
-import Image from "next/image"
-import { LinkAdapter, Skeleton, styled } from "ol-components"
-import { RiAwardLine, RiPlayFill } from "@remixicon/react"
-import { ResourceTypeEnum, type LearningResource } from "api"
-import {
-  useLearningResourceDetailSetCache,
-  useLearningResourcesBulkList,
-} from "api/hooks/learningResources"
+import { styled } from "ol-components"
+import type { LearningResource } from "api"
+import { useLearningResourcesBulkList } from "api/hooks/learningResources"
 import { useFeaturedLists } from "api/hooks/featuredLists"
-import {
-  DEFAULT_RESOURCE_IMG,
-  formatDurationHuman,
-  useImageWithFallback,
-} from "ol-utilities"
-import { resourceDrawerPushUrl } from "@/page-components/LearningResourceDrawer/resourceDrawerPushUrl"
-import { learningResourceCardContent } from "@/page-components/ResourceCard/learningResourceCardContent"
-import type { ResourceCardContent } from "@/page-components/ResourceCardView/ResourceCardView"
+import { ResourceSummaryCard } from "@/page-components/SummaryCard/ResourceSummaryCard"
 import { EARN, EXPLORE, LEARN } from "@/common/urls"
 import CtaLink from "./CtaLink"
 import {
@@ -63,33 +51,6 @@ const EARN_CARD: Pathway = {
   dark: true,
 }
 
-/**
- * The line under the title: a video's length, a document's author, or a
- * course's or program's start, length and format. The start and format are
- * as on resource cards.
- */
-const getDetail = (
-  resource: LearningResource,
-  metadata: ResourceCardContent["metadata"],
-): React.ReactNode[] => {
-  if (resource.resource_type === ResourceTypeEnum.Video) {
-    return [formatDurationHuman(resource.video?.duration ?? "")].filter(Boolean)
-  }
-  if (resource.resource_type === ResourceTypeEnum.Document) {
-    return [
-      resource.content_files?.find((file) => file.content_author)
-        ?.content_author ?? resource.offered_by?.name,
-    ].filter(Boolean)
-  }
-  const starts = metadata.find((item) => item.label === "Starts")
-  const format = metadata.find((item) => item.label === "Format")
-  return [
-    starts && <>Starts: {starts.value}</>,
-    resource.duration,
-    format?.value,
-  ].filter(Boolean)
-}
-
 const Cards = styled.div(({ theme }) => ({
   display: "grid",
   gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
@@ -112,8 +73,6 @@ const Card = styled.div<{ $dark?: boolean }>(({ theme, $dark }) => {
     "--card-text": $dark ? colors.white : colors.darkGray2,
     "--card-muted": $dark ? colors.silverGrayLight : colors.silverGrayDark,
     "--card-rule": $dark ? colors.darkGray1 : colors.lightGray2,
-    /** An item title's on hover: red on white, as it was on dark. */
-    "--card-link-hover": $dark ? colors.white : colors.red,
     display: "flex",
     flexDirection: "column",
     gap: "24px",
@@ -180,123 +139,10 @@ const Items = styled.ul({
   padding: 0,
 })
 
-/** The whole row is clickable, through the title's link. */
+/** Items are divided by rules; the card pads itself above and below. */
 const Item = styled.li({
-  position: "relative",
-  display: "flex",
-  gap: "16px",
-  alignItems: "flex-start",
-  padding: "16px 0",
   borderBottom: "1px solid var(--card-rule)",
 })
-
-const Thumbnail = styled.span({
-  position: "relative",
-  flexShrink: 0,
-  width: "60px",
-  height: "60px",
-  overflow: "hidden",
-  borderRadius: "4px",
-})
-
-const PlayIcon = styled.span({
-  position: "absolute",
-  top: "50%",
-  left: "50%",
-  transform: "translate(-50%, -50%)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: "24px",
-  height: "24px",
-  borderRadius: "50%",
-  backgroundColor: "rgba(255, 255, 255, 0.25)",
-  color: "#fff",
-  svg: { width: "16px", height: "16px" },
-})
-
-const ItemText = styled.div({
-  flex: "1 0 0",
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: "8px",
-})
-
-const ItemHeading = styled.div({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-})
-
-const ItemType = styled.p(({ theme }) => ({
-  ...theme.typography.subtitle3,
-  color: "var(--card-muted)",
-  margin: 0,
-}))
-
-const ItemTitle = styled.h3(({ theme }) => ({
-  ...theme.typography.subtitle1,
-  lineHeight: 1.5,
-  color: "var(--card-text)",
-  margin: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-}))
-
-/** Stretched over the row, so the thumbnail and details click through too. */
-const ItemLink = styled(LinkAdapter)({
-  color: "inherit",
-  textDecoration: "none",
-  "&::after": {
-    content: '""',
-    position: "absolute",
-    inset: 0,
-  },
-  "&:hover": {
-    color: "var(--card-link-hover)",
-    textDecoration: "underline",
-  },
-})
-
-const ItemDetail = styled.p(({ theme }) => ({
-  ...theme.typography.body3,
-  color: "var(--card-muted)",
-  margin: 0,
-}))
-
-const PriceRow = styled.div({
-  display: "flex",
-  alignItems: "center",
-  flexWrap: "wrap",
-  gap: "8px",
-})
-
-const Price = styled.span(({ theme }) => ({
-  ...theme.typography.subtitle2,
-  color: "var(--card-text)",
-}))
-
-/**
- * White on both card colors. A paid item's certificate is dark, with an icon,
- * as on resource cards.
- */
-const Badge = styled.span<{ $strong?: boolean }>(({ theme, $strong }) => ({
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  padding: $strong ? "4px 8px 4px 6px" : "4px 8px",
-  ...theme.typography.subtitle3,
-  color: $strong
-    ? theme.custom.colors.darkGray2
-    : theme.custom.colors.silverGrayDark,
-  backgroundColor: theme.custom.colors.white,
-  border: `1px solid ${theme.custom.colors.lightGray2}`,
-  borderRadius: "4px",
-  whiteSpace: "nowrap",
-  svg: { width: "12px", height: "12px", flexShrink: 0 },
-}))
 
 /** At the bottom, so the three cards' links line up whatever their items. */
 const LinkRow = styled.div({
@@ -304,91 +150,17 @@ const LinkRow = styled.div({
   paddingTop: "24px",
 })
 
-const FeaturedItem: React.FC<{ resource: LearningResource }> = ({
-  resource,
-}) => {
-  // Image, price, certificate and start as on resource cards.
-  const { imageSrc, metadata, price } = learningResourceCardContent(resource)
-  const image = useImageWithFallback(imageSrc, DEFAULT_RESOURCE_IMG)
-  const onClick = useLearningResourceDetailSetCache(resource)
-  const detail = getDetail(resource, metadata)
-  const paid = price.tone === "dark"
-  return (
-    <Item>
-      <Thumbnail>
-        <Image
-          src={image.src}
-          unoptimized={image.unoptimized}
-          onError={image.onError}
-          alt=""
-          fill
-          sizes="60px"
-          style={{ objectFit: "cover" }}
-        />
-        {resource.resource_type === ResourceTypeEnum.Video && (
-          <PlayIcon aria-hidden>
-            <RiPlayFill />
-          </PlayIcon>
-        )}
-      </Thumbnail>
-      <ItemText>
-        <ItemHeading>
-          <ItemType>{resource.resource_category}</ItemType>
-          <ItemTitle title={resource.title}>
-            {/* As resource cards: the resource's page for crawlers, its
-                drawer on click. */}
-            <ItemLink
-              href={resource.learn_url}
-              pushUrl={() => resourceDrawerPushUrl(resource)}
-              onClick={onClick}
-            >
-              {resource.title}
-            </ItemLink>
-          </ItemTitle>
-          {detail.length > 0 && (
-            <ItemDetail>
-              {detail.map((part, i) => (
-                <React.Fragment key={i}>
-                  {i > 0 && " · "}
-                  {part}
-                </React.Fragment>
-              ))}
-            </ItemDetail>
-          )}
-        </ItemHeading>
-        <PriceRow>
-          {price.primary && <Price>{price.primary}</Price>}
-          {price.certificate && (
-            <Badge $strong={paid}>
-              {paid && <RiAwardLine aria-hidden />}
-              {price.certificatePrice
-                ? `${price.certificate}: ${price.certificatePrice}`
-                : price.certificate}
-            </Badge>
-          )}
-          {price.license && <Badge>{price.license}</Badge>}
-        </PriceRow>
-      </ItemText>
-    </Item>
-  )
-}
-
-const ItemSkeleton: React.FC = () => (
-  <Item aria-hidden>
-    <Skeleton variant="rectangular" width={60} height={60} />
-    <ItemText>
-      <Skeleton variant="text" width="30%" />
-      <Skeleton variant="text" width="80%" />
-      <Skeleton variant="text" width="50%" />
-    </ItemText>
-  </Item>
-)
-
 const PathwayCard: React.FC<{
   pathway: Pathway
   resources: LearningResource[]
   isLoading: boolean
 }> = ({ pathway, resources, isLoading }) => {
+  const itemLayout = {
+    layout: "row-compact",
+    frame: "none",
+    surface: pathway.dark ? "dark" : "light",
+    headingLevel: 3,
+  } as const
   return (
     <Card
       $dark={pathway.dark}
@@ -404,10 +176,14 @@ const PathwayCard: React.FC<{
         <Items aria-busy={isLoading}>
           {isLoading
             ? Array.from({ length: ITEM_COUNT }, (_, i) => (
-                <ItemSkeleton key={i} />
+                <Item key={i} aria-hidden>
+                  <ResourceSummaryCard {...itemLayout} isLoading />
+                </Item>
               ))
             : resources.map((resource) => (
-                <FeaturedItem key={resource.id} resource={resource} />
+                <Item key={resource.id}>
+                  <ResourceSummaryCard {...itemLayout} resource={resource} />
+                </Item>
               ))}
         </Items>
         <LinkRow>

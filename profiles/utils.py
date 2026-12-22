@@ -2,12 +2,10 @@
 
 import hashlib
 import logging
-import re
 import uuid
 from contextlib import contextmanager
 from io import BytesIO
-from urllib.parse import quote, urljoin
-from xml.sax.saxutils import escape as xml_escape
+from urllib.parse import urljoin
 
 import requests
 from anymail.message import AnymailMessage
@@ -44,33 +42,7 @@ IMAGE_FIELDS = {
 IMAGE_PATH_MAX_LENGTH = 100
 GRAVATAR_IMAGE_URL = "https://www.gravatar.com/avatar/{}.jpg"
 
-DEFAULT_FONTS = [
-    "HelveticaNeue-Light",
-    "Helvetica Neue Light",
-    "Helvetica Neue",
-    "Helvetica",
-    "Arial",
-    "Lucida Grande",
-    "sans-serif",
-]
 
-SVG_TEMPLATE = """
-<svg xmlns="http://www.w3.org/2000/svg" pointer-events="none"
-     width="{size}" height="{size}">
-  <circle cx="{cx}" cy="{cy}" r="{radius}" style="{style}"></circle>
-  <text text-anchor="middle" y="50%" x="50%" dy="0.35em"
-        pointer-events="auto" font-family="{font-family}"
-        font-weight="400" fill="#{color}" style="{text-style}">{text}</text>
-</svg>
-""".strip()
-SVG_TEMPLATE = re.sub(r"(\s+|\n)", " ", SVG_TEMPLATE)
-
-DEFAULT_PROFILE_IMAGE = urljoin(settings.STATIC_URL, "images/avatar_default.png")
-
-
-# NOTE: this is probably a bit broken at the moment
-#       because of the API/frontend separation which
-#       means APP_BASE_URL has changed
 def generate_gravatar_image(user, image_field=None):
     """
     Query gravatar for an image and return those image properties
@@ -88,28 +60,20 @@ def generate_gravatar_image(user, image_field=None):
     gravatar_image_url = GRAVATAR_IMAGE_URL.format(gravatar_hash)
     max_dimension = IMAGE_FIELDS[image_field]
     size_param = f"&s={max_dimension}" if max_dimension else ""
-    if user.profile.name:
-        d_param = urljoin(
-            settings.APP_BASE_URL,
-            f"/profile/{user.username}/{max_dimension}/fff/579cf9.png",
-        )
-    else:
-        d_param = urljoin(settings.APP_BASE_URL, DEFAULT_PROFILE_IMAGE)
-
-    return f"{gravatar_image_url}?d={quote(d_param)}{size_param}"
+    # Gravatar's built-in placeholder: there is no avatar_default.png in this
+    # repo to fall back to.
+    return f"{gravatar_image_url}?d=mp{size_param}"
 
 
 def image_uri(profile, image_field=IMAGE_SMALL):
     """Return the correctly formatted profile image URI for a user"""
-    if profile:
-        image_file = getattr(profile, f"{image_field}_file")
-        if not image_file.name:
-            image_file = getattr(profile, image_field)
-            if not image_file:
-                return generate_gravatar_image(profile.user, image_field)
-            return image_file
-        return image_file.url
-    return DEFAULT_PROFILE_IMAGE
+    image_file = getattr(profile, f"{image_field}_file")
+    if not image_file.name:
+        image_file = getattr(profile, image_field)
+        if not image_file:
+            return generate_gravatar_image(profile.user, image_field)
+        return image_file
+    return image_file.url
 
 
 # These functions are referenced in migrations so be careful refactoring
@@ -284,86 +248,6 @@ def update_full_name(user, name):
     if len(name_parts) > 1:
         user.last_name = " ".join(name_parts[1:])[:30]
     user.save()
-
-
-def dict_to_style(style_dict):
-    """
-    Transform a dict into a string formatted as an HTML style
-
-    Args:
-        style_dict(dict): A dictionary of style attributes/values
-
-    Returns:
-        str: An HTML style string
-    """
-
-    return "; ".join([f"{k}: {v}" for k, v in style_dict.items()])
-
-
-def generate_initials(text):
-    """
-    Extract initials from a string
-
-    Args:
-        text(str): The string to extract initials from
-
-    Returns:
-        str: The initials extracted from the string
-    """
-    if not text:
-        return None
-    text = text.strip()
-    if text:
-        split_text = text.split(" ")
-        if len(split_text) > 1:
-            return (split_text[0][0] + split_text[-1][0]).upper()
-        else:
-            return split_text[0][0].upper()
-    return None
-
-
-def generate_svg_avatar(name, size, color, bgcolor):
-    """
-    Generate an SVG avatar based on input text.  Adopted from https://github.com/CraveFood/avinit
-
-    Args:
-        name(str): The text to extract two initials from.
-        size(int): The width (and height) of the output SVG image
-        color(str): The font color code (minus the # prefix).
-        bgcolor(str): The image background color (minus the # prefix)
-
-    Returns:
-        str: an SVG image.
-    """
-
-    initials = generate_initials(name) or "A"
-
-    style = {
-        "fill": f"#{bgcolor}",
-        "border-radius": f"{size - 1}px",
-        "-moz-border-radius": f"{size - 1}px",
-    }
-
-    text_style = {
-        "font-weight": "400px",
-        "font-size": f"{int(size / 2)}px",
-        "color": f"#{color}",
-    }
-
-    return SVG_TEMPLATE.format(
-        **{
-            "height": size,
-            "size": size,
-            "cx": int(size / 2),
-            "cy": int(size / 2),
-            "radius": int((size - 1) / 2),
-            "style": dict_to_style(style),
-            "color": color,
-            "font-family": ",".join(DEFAULT_FONTS),
-            "text-style": dict_to_style(text_style),
-            "text": xml_escape(initials.upper()),
-        }
-    ).replace("\n", "")
 
 
 def validate_uuid(val):

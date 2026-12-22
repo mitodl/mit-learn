@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("learning_resources", "0147_featured_list"),
+        ("learning_resources", "0149_renumber_user_list_positions"),
     ]
 
     operations = [

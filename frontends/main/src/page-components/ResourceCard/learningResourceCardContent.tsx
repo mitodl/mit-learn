@@ -1,8 +1,10 @@
 import React from "react"
 import { RiFileCopy2Line } from "@remixicon/react"
+import { VisuallyHidden } from "@mitodl/smoot-design"
 import { CourseResourceCertificationTypeCodeEnum, ResourceTypeEnum } from "api"
 import type { LearningResource } from "api"
 import {
+  formatDuration,
   formattedParentCourseName,
   getBestResourceStartDate,
   getLearningResourcePrices,
@@ -18,27 +20,71 @@ import type {
   ResourceCardContent,
 } from "../ResourceCardView/ResourceCardView"
 
+/** "Starts: Anytime", the start date, or nothing. */
+const starts = (resource: LearningResource): MetadataItem[] =>
+  startsMetadata(showStartAnytime(resource), getBestResourceStartDate(resource))
+
+/** "Online", "In person", ... from the first delivery method. */
+const format = (resource: LearningResource): MetadataItem[] => {
+  const name = resource.delivery?.[0]?.name
+  return name ? [{ label: "Format", value: name }] : []
+}
+
+/** "12 min" to see, "12 minutes" to hear, from an ISO-8601 duration. */
+const duration = (value: string | null | undefined): MetadataItem[] => {
+  const short = formatDuration(value ?? "")
+  if (!short) return []
+  return [
+    {
+      label: "Duration",
+      value: (
+        <>
+          <span aria-hidden="true">{short}</span>
+          <VisuallyHidden>{formatDuration(value ?? "", "long")}</VisuallyHidden>
+        </>
+      ),
+    },
+  ]
+}
+
+/** "Parts: 3"; nothing for 0. */
+const count = (label: string, n: number): MetadataItem[] =>
+  n ? [{ label, value: n }] : []
+
+/**
+ * The API can send a resource type newer than this client's enum; its card
+ * shows no metadata. Typed `never` so a type the enum gains fails to compile
+ * until `getMetadata` handles it.
+ */
+const unknownType = (_resource: never): MetadataItem[] => []
+
+/**
+ * Each type lists its own metadata, in order. Learning materials have no
+ * format: every one is online, so it tells none apart.
+ */
 const getMetadata = (resource: LearningResource): MetadataItem[] => {
-  const items: MetadataItem[] = []
-  // a problem has no start or format; its size is its parts
-  if (isPracticeProblem(resource)) {
-    const parts = resource.practice_problem.parts.length
-    return parts ? [{ label: "Parts", value: parts }] : []
+  switch (resource.resource_type) {
+    case ResourceTypeEnum.Course:
+    case ResourceTypeEnum.Program:
+      return [...starts(resource), ...format(resource)]
+    case ResourceTypeEnum.LearningPath:
+      // shows 0, unlike `count`: an empty list is worth knowing about
+      return [{ label: "Items", value: resource.learning_path.item_count }]
+    case ResourceTypeEnum.Video:
+      return duration(resource.video?.duration)
+    case ResourceTypeEnum.PodcastEpisode:
+      return duration(resource.podcast_episode.duration)
+    case ResourceTypeEnum.Document:
+      // only practice problems have metadata among documents
+      return isPracticeProblem(resource)
+        ? count("Parts", resource.practice_problem.parts.length)
+        : []
+    case ResourceTypeEnum.Podcast:
+    case ResourceTypeEnum.VideoPlaylist:
+      return []
+    default:
+      return unknownType(resource)
   }
-  if (resource.resource_type === ResourceTypeEnum.LearningPath) {
-    items.push({ label: "Items", value: resource.learning_path.item_count })
-  }
-  items.push(
-    ...startsMetadata(
-      showStartAnytime(resource),
-      getBestResourceStartDate(resource),
-    ),
-  )
-  const format = resource.delivery?.[0]?.name
-  if (format) {
-    items.push({ label: "Format", value: format })
-  }
-  return items
 }
 
 /**
