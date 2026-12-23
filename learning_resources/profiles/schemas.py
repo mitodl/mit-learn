@@ -2,7 +2,7 @@
 Output contracts for the resource profile LLM calls.
 """
 
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -199,10 +199,21 @@ class Statement(Strict):
     evidence: list[Evidence] = Field(min_length=1)
 
 
+PrereqStatementKind = Literal[
+    "prerequisite", "corequisite", "recommended", "explicitly_none"
+]
+# the kind of a statement that the course has no prerequisites
+NO_PREREQUISITES_STATEMENT = "explicitly_none"
+# the kinds of a statement of a prerequisite
+STATED_PREREQUISITE_KINDS = [
+    kind for kind in get_args(PrereqStatementKind) if kind != NO_PREREQUISITES_STATEMENT
+]
+
+
 class PrereqStatement(Strict):
     label: str
     statement: str = Field(description="What the source says, closely paraphrased")
-    kind: Literal["prerequisite", "corequisite", "recommended", "explicitly_none"]
+    kind: PrereqStatementKind
     course_ref: str | None = Field(
         None, description="Referenced course number, e.g. 18.01SC"
     )

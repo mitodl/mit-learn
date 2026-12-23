@@ -602,6 +602,97 @@ paths:
               schema:
                 $ref: '#/components/schemas/LearningResourceContentTag'
           description: ''
+  /api/v1/course_profiles/:
+    get:
+      operationId: course_profiles_list
+      description: Get the profiles of learning resources, filtered by readable id
+        and platform. Only ready profiles are listed.
+      summary: List
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: query
+        name: platform
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - bootcamps
+            - canvas
+            - climate
+            - csail
+            - ctl
+            - edx
+            - emeritus
+            - globalalumni
+            - mitpe
+            - mitxonline
+            - ocw
+            - oll
+            - ovs
+            - podcast
+            - scc
+            - see
+            - simplilearn
+            - susskind
+            - whu
+            - xpro
+            - youtube
+        description: |-
+          The platform of the learning resource the profile is of
+
+          * `edx` - edX
+          * `ocw` - MIT OpenCourseWare
+          * `oll` - Open Learning Library
+          * `mitxonline` - MITx Online
+          * `bootcamps` - Bootcamps
+          * `xpro` - MIT xPRO
+          * `csail` - CSAIL
+          * `mitpe` - MIT Professional Education
+          * `see` - MIT Sloan Executive Education
+          * `scc` - Schwarzman College of Computing
+          * `ctl` - Center for Transportation & Logistics
+          * `whu` - WHU
+          * `susskind` - Susskind
+          * `globalalumni` - Global Alumni
+          * `simplilearn` - Simplilearn
+          * `emeritus` - Emeritus
+          * `podcast` - Podcast
+          * `youtube` - YouTube
+          * `canvas` - Canvas
+          * `climate` - MIT Climate
+          * `ovs` - ODL Video Service
+        explode: true
+        style: form
+      - in: query
+        name: readable_id
+        schema:
+          type: array
+          items:
+            type: string
+        description: The readable id of the learning resource the profile is of
+        explode: true
+        style: form
+      tags:
+      - course_profiles
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCourseProfileList'
+          description: ''
   /api/v1/courses/:
     get:
       operationId: courses_list
@@ -10853,6 +10944,65 @@ components:
       - department
       - listing_type
       - value
+    CourseProfile:
+      type: object
+      description: |-
+        The profile of a course's best run: its course-level claims, what it
+        requires and assumes, and its outline
+      properties:
+        readable_id:
+          type: string
+          readOnly: true
+        platform:
+          type: string
+          readOnly: true
+          nullable: true
+        run_readable_id:
+          type: string
+          readOnly: true
+        updated_on:
+          type: string
+          format: date-time
+          readOnly: true
+        summary:
+          type: string
+          nullable: true
+          readOnly: true
+        audience:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        concepts:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        skills:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        prerequisites:
+          allOf:
+          - $ref: '#/components/schemas/ProfilePrerequisites'
+          readOnly: true
+        units:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileUnit'
+          readOnly: true
+      required:
+      - audience
+      - concepts
+      - platform
+      - prerequisites
+      - readable_id
+      - run_readable_id
+      - skills
+      - summary
+      - units
+      - updated_on
     CourseRequest:
       type: object
       description: Serializer for the Course model
@@ -14414,6 +14564,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ContentFile'
+    PaginatedCourseProfileList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CourseProfile'
     PaginatedCourseResourceList:
       type: object
       required:
@@ -16541,6 +16714,134 @@ components:
       x-enum-descriptions:
       - private
       - unlisted
+    ProfileAssumedPrerequisite:
+      type: object
+      description: |-
+        Knowledge or a skill the course's material uses without teaching it
+        first, whether or not the course states it as a prerequisite
+      properties:
+        label:
+          type: string
+          readOnly: true
+        first_needed_unit:
+          type: string
+          readOnly: true
+          nullable: true
+          description: Outline id of the first unit that needs it, e.g. U03; null
+            when only unordered material does
+      required:
+      - first_needed_unit
+      - label
+    ProfilePrerequisites:
+      type: object
+      description: |-
+        What a course says it requires, and what its material assumes without
+        teaching it, which is helpful background rather than a requirement
+      properties:
+        course_states:
+          allOf:
+          - $ref: '#/components/schemas/ProfilePrerequisitesCourseStatesEnum'
+          readOnly: true
+          description: |-
+            listed: the course lists prerequisites; none: it says it has none; not_stated: it doesn't say
+
+            * `listed` - listed
+            * `none` - none
+            * `not_stated` - not_stated
+        stated:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileStatedPrerequisite'
+          readOnly: true
+          description: What the course states it requires or recommends
+        assumed_by_material:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileAssumedPrerequisite'
+          readOnly: true
+          description: What the course's material uses without teaching it first
+      required:
+      - assumed_by_material
+      - course_states
+      - stated
+    ProfilePrerequisitesCourseStatesEnum:
+      enum:
+      - listed
+      - none
+      - not_stated
+      type: string
+      description: |-
+        * `listed` - listed
+        * `none` - none
+        * `not_stated` - not_stated
+      x-enum-descriptions:
+      - listed
+      - none
+      - not_stated
+    ProfileStatedPrerequisite:
+      type: object
+      description: A prerequisite the course's own materials state
+      properties:
+        label:
+          type: string
+          readOnly: true
+        statement:
+          type: string
+          readOnly: true
+          description: What the course says, closely paraphrased
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/ProfileStatedPrerequisiteKindEnum'
+          readOnly: true
+        course_ref:
+          type: string
+          readOnly: true
+          nullable: true
+          description: The course number it names, e.g. 18.01SC
+      required:
+      - course_ref
+      - kind
+      - label
+      - statement
+    ProfileStatedPrerequisiteKindEnum:
+      enum:
+      - prerequisite
+      - corequisite
+      - recommended
+      type: string
+      description: |-
+        * `prerequisite` - prerequisite
+        * `corequisite` - corequisite
+        * `recommended` - recommended
+      x-enum-descriptions:
+      - prerequisite
+      - corequisite
+      - recommended
+    ProfileUnit:
+      type: object
+      description: A unit of a course's outline
+      properties:
+        id:
+          type: string
+          readOnly: true
+          description: Outline id, e.g. U03
+        title:
+          type: string
+          readOnly: true
+        url:
+          type: string
+          readOnly: true
+        concepts:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          description: The names of the concepts it teaches or reviews
+      required:
+      - concepts
+      - id
+      - title
+      - url
     Program:
       type: object
       description: Serializer for the Program model
