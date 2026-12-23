@@ -48,6 +48,7 @@ from learning_resources.etl.loaders import (
     load_courses,
     load_image,
     load_instructors,
+    load_model_topics,
     load_offered_by,
     load_ovs_video_from_webhook,
     load_playlist,
@@ -160,9 +161,9 @@ def ovs_platform():
 
 
 @pytest.fixture
-def mock_get_similar_topics_qdrant(mocker):
+def mock_get_similar_topics_decision(mocker):
     mocker.patch(
-        "learning_resources_search.plugins.get_similar_topics_qdrant",
+        "learning_resources_search.plugins.get_similar_topics_decision",
         return_value=["topic1", "topic2"],
     )
 
@@ -2842,6 +2843,225 @@ def test_load_podcast_no_episodes(mock_upsert_tasks, podcast_platform):
     mock_upsert_tasks.batch_deindex_resources.assert_called_once()
 
 
+def _episode_data(learning_resource_offeror, topics):
+    """Build transformed data for a new podcast episode with these topic names"""
+    episode = LearningResourceFactory.build(is_podcast_episode=True)
+    data = model_to_dict(episode, exclude=non_transformable_attributes)
+    data["image"] = {"url": episode.image.url}
+    data["offered_by"] = {"name": learning_resource_offeror.name}
+    data["topics"] = [{"name": name} for name in topics]
+    return data
+
+
+@pytest.mark.parametrize(
+    ("model_topics", "expected_topics"),
+    [(["Biology"], {"Biology"}), ([], {"History"})],
+)
+def test_load_podcast_episode_topics_from_decision_model(  # noqa: PLR0913
+    mocker,
+    learning_resource_offeror,
+    podcast_platform,
+    no_decision_model_topics,
+    model_topics,
+    expected_topics,
+):
+    """A new episode gets the model's topics, or the podcast's if the model has none"""
+    for name in ("Biology", "History"):
+        LearningResourceTopicFactory.create(name=name, parent=None)
+    no_decision_model_topics.return_value = model_topics
+
+    episode = load_podcast_episode(
+        _episode_data(learning_resource_offeror, ["History"])
+    )
+
+    assert {topic.name for topic in episode.topics.all()} == expected_topics
+    no_decision_model_topics.assert_called_once()
+
+
+def test_load_podcast_episode_keeps_its_topics(
+    learning_resource_offeror, podcast_platform, no_decision_model_topics
+):
+    """An episode that already has topics is not asked about again"""
+    biology = LearningResourceTopicFactory.create(name="Biology", parent=None)
+    LearningResourceTopicFactory.create(name="History", parent=None)
+    data = _episode_data(learning_resource_offeror, ["History"])
+    existing = LearningResourceFactory.create(
+        is_podcast_episode=True,
+        readable_id=data["readable_id"],
+        platform=podcast_platform,
+        topics=[biology],
+    )
+
+    episode = load_podcast_episode(data)
+
+    assert episode.id == existing.id
+    assert [topic.name for topic in episode.topics.all()] == ["Biology"]
+    no_decision_model_topics.assert_not_called()
+
+
+def test_load_podcast_episode_model_outage(
+    learning_resource_offeror, podcast_platform, no_decision_model_topics
+):
+    """
+    A new episode loaded while the model is down gets no topics rather than the
+    podcast's, so the next load asks the model again
+    """
+    LearningResourceTopicFactory.create(name="History", parent=None)
+    no_decision_model_topics.return_value = None
+
+    episode = load_podcast_episode(
+        _episode_data(learning_resource_offeror, ["History"])
+    )
+
+    assert not episode.topics.exists()
+
+
+def test_load_podcast_episode_deleted_while_tagged(
+    mocker, learning_resource_offeror, podcast_platform
+):
+    """An episode deleted while the model was answering is not indexed or returned"""
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    def delete_then_answer(resource):
+        LearningResource.objects.filter(id=resource.id).delete()
+        return []
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=delete_then_answer,
+    )
+
+    assert load_podcast_episode(_episode_data(learning_resource_offeror, [])) is None
+    mock_update_index.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("created", "model_topics", "expected_topics", "asked"),
+    [
+        # a resource with topics keeps them and the model is not asked
+        (False, ["Biology"], ["History"], False),
+        # a new resource gets the model's topics
+        (True, ["Biology"], ["Biology"], True),
+        # no answer, or no topic likely enough: the topics are left alone
+        (True, None, ["History"], True),
+        (True, [], ["History"], True),
+    ],
+)
+def test_load_model_topics(
+    no_decision_model_topics, created, model_topics, expected_topics, asked
+):
+    """load_model_topics never clears a resource's topics"""
+    biology = LearningResourceTopicFactory.create(name="Biology", parent=None)
+    history = LearningResourceTopicFactory.create(name="History", parent=None)
+    assert biology
+    resource = LearningResourceFactory.create(topics=[history])
+    no_decision_model_topics.return_value = model_topics
+
+    load_model_topics(resource, created=created)
+
+    assert [topic.name for topic in resource.topics.all()] == expected_topics
+    assert no_decision_model_topics.called == asked
+
+
+def test_load_model_topics_asks_about_an_untagged_resource(no_decision_model_topics):
+    """An existing resource with no topics is asked about"""
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    resource = LearningResourceFactory.create(topics=[])
+    no_decision_model_topics.return_value = ["Biology"]
+
+    load_model_topics(resource, created=False)
+
+    assert [topic.name for topic in resource.topics.all()] == ["Biology"]
+
+
+@pytest.mark.parametrize("change", ["unpublished", "tagged", "deleted"])
+def test_load_model_topics_after_a_concurrent_change(no_decision_model_topics, change):
+    """
+    A resource unpublished, tagged or deleted while the model was answering is
+    left as it is: the topics are saved onto the row as it is after the call
+    """
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    history = LearningResourceTopicFactory.create(name="History", parent=None)
+    resource = LearningResourceFactory.create(topics=[], published=True)
+
+    def change_then_answer(*args, **kwargs):
+        if change == "unpublished":
+            LearningResource.objects.filter(id=resource.id).update(published=False)
+        elif change == "tagged":
+            LearningResource.objects.get(id=resource.id).topics.set([history])
+        else:
+            LearningResource.objects.filter(id=resource.id).delete()
+        return ["Biology"]
+
+    no_decision_model_topics.side_effect = change_then_answer
+
+    assert load_model_topics(resource, created=False) is (change != "deleted")
+
+    stored = LearningResource.objects.filter(id=resource.id).first()
+    if change == "deleted":
+        assert stored is None
+    else:
+        assert stored.published is (change != "unpublished")
+        assert [topic.name for topic in stored.topics.all()] == (
+            ["History"] if change == "tagged" else []
+        )
+
+
+def test_load_model_topics_deleted_during_a_failed_call(no_decision_model_topics):
+    """A resource deleted while the model call was failing is reported as gone"""
+    resource = LearningResourceFactory.create(topics=[])
+
+    def delete_then_fail(*args, **kwargs):
+        LearningResource.objects.filter(id=resource.id).delete()
+
+    no_decision_model_topics.side_effect = delete_then_fail
+
+    assert load_model_topics(resource, created=False) is False
+
+
+def test_load_model_topics_keeps_a_concurrent_update(no_decision_model_topics):
+    """The model's topics are saved without undoing a change made meanwhile"""
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    resource = LearningResourceFactory.create(topics=[], title="Old")
+
+    def retitle_then_answer(*args, **kwargs):
+        LearningResource.objects.filter(id=resource.id).update(title="New")
+        return ["Biology"]
+
+    no_decision_model_topics.side_effect = retitle_then_answer
+
+    load_model_topics(resource, created=False)
+
+    stored = LearningResource.objects.get(id=resource.id)
+    assert stored.title == "New"
+    assert resource.title == "New"
+    assert [topic.name for topic in stored.topics.all()] == ["Biology"]
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_load_podcast_topics(
+    learning_resource_offeror, podcast_platform, no_decision_model_topics, configured
+):
+    """A podcast keeps its configured topics, and gets the model's if it has none"""
+    for name in ("Biology", "History"):
+        LearningResourceTopicFactory.create(name=name, parent=None)
+    no_decision_model_topics.return_value = ["Biology"]
+    podcast = PodcastFactory.build(episodes=[]).learning_resource
+    podcast_data = model_to_dict(podcast, exclude=non_transformable_attributes)
+    podcast_data["image"] = {"url": podcast.image.url}
+    podcast_data["offered_by"] = {"name": learning_resource_offeror.name}
+    podcast_data["topics"] = [{"name": "History"}] if configured else []
+    podcast_data["episodes"] = [_episode_data(learning_resource_offeror, [])]
+
+    result = load_podcast(podcast_data)
+
+    assert [topic.name for topic in result.topics.all()] == (
+        ["History"] if configured else ["Biology"]
+    )
+    # the episode is always asked, the podcast only when it has no topics
+    assert no_decision_model_topics.call_count == (1 if configured else 2)
+
+
 @pytest.mark.parametrize("podcast_exists", [True, False])
 @pytest.mark.parametrize("is_published", [True, False])
 def test_load_podcast(  # noqa: PLR0913
@@ -2935,6 +3155,9 @@ def test_load_video(mocker, video_exists, is_published, pass_topics):
     video_resource = (
         VideoFactory.create() if video_exists else VideoFactory.build()
     ).learning_resource
+    if video_exists:
+        # an untagged video, so the model is asked about it
+        video_resource.topics.clear()
     offered_by = LearningResourceOfferorFactory.create()
 
     mock_similar_topics_action = mocker.patch(
@@ -2979,7 +3202,7 @@ def test_load_video(mocker, video_exists, is_published, pass_topics):
         assert getattr(result, key) == value, f"Property {key} should equal {value}"
 
 
-def test_load_videos(mocker, mock_get_similar_topics_qdrant):
+def test_load_videos(mocker, mock_get_similar_topics_decision):
     """Verify that load_videos loads a list of videos"""
     assert Video.objects.count() == 0
 
@@ -3001,7 +3224,7 @@ def test_load_videos(mocker, mock_get_similar_topics_qdrant):
 
 
 @pytest.mark.parametrize("playlist_exists", [True, False])
-def test_load_playlist(mocker, playlist_exists, mock_get_similar_topics_qdrant):
+def test_load_playlist(mocker, playlist_exists, mock_get_similar_topics_decision):
     """Test load_playlist"""
     expected_topics = [{"name": "Biology"}, {"name": "Physics"}]
     [
@@ -3079,7 +3302,7 @@ def test_load_playlist(mocker, playlist_exists, mock_get_similar_topics_qdrant):
 
 
 def test_load_playlist_removed_videos_unpublished(
-    mocker, mock_get_similar_topics_qdrant
+    mocker, mock_get_similar_topics_decision
 ):
     """Test that load_playlist unpublishes removed YouTube videos but not OCW videos"""
     expected_topics = [{"name": "Biology"}]
@@ -3164,7 +3387,7 @@ def test_load_playlist_removed_videos_unpublished(
 
 @pytest.mark.parametrize("all_videos_exist", [True, False])
 def test_load_playlist_create_videos_false(
-    mocker, all_videos_exist, mock_get_similar_topics_qdrant
+    mocker, all_videos_exist, mock_get_similar_topics_decision
 ):
     """Test load_playlist with create_videos=False uses load_videos_from_content_files"""
     expected_topics = [{"name": "Biology"}, {"name": "Physics"}]
@@ -3246,7 +3469,7 @@ def test_load_playlist_create_videos_false(
 
 
 def test_load_playlist_create_videos_false_most_restrictive_license(
-    mocker, mock_get_similar_topics_qdrant
+    mocker, mock_get_similar_topics_decision
 ):
     """
     A content-file playlist gets the most restrictive license of the videos it
@@ -3297,7 +3520,7 @@ def test_load_playlist_create_videos_false_most_restrictive_license(
 
 @pytest.mark.parametrize("playlist_exists", [True, False])
 def test_load_playlist_create_videos_false_empty_playlist(
-    mocker, playlist_exists, mock_get_similar_topics_qdrant
+    mocker, playlist_exists, mock_get_similar_topics_decision
 ):
     """A playlist with no videos should be unpublished, not published empty"""
     mock_update_index = mocker.patch(
@@ -3704,6 +3927,71 @@ def test_load_ovs_video_from_webhook_indexes_a_moved_video_after_the_move(
     assert seen_by_video_index == [(["new_collection"], baseline_depth)]
 
 
+def test_load_ovs_video_from_webhook_asks_the_model_outside_the_transaction(
+    ovs_media_settings, mocker
+):
+    """The webhook tags a new video after its transaction, not while holding it"""
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    baseline_depth = len(connection.savepoint_ids)
+    depths = []
+
+    def record_depth(resource):
+        depths.append(len(connection.savepoint_ids))
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=record_depth,
+    )
+
+    load_ovs_video_from_webhook(_ovs_video_payload("tagged"))
+
+    assert depths == [baseline_depth]
+
+
+def test_load_ovs_video_from_webhook_skips_a_playlist_unpublished_meanwhile(
+    ovs_media_settings, mocker
+):
+    """
+    A playlist another webhook unpublished while the model was answering is not
+    indexed again
+    """
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    def unpublish_playlist_then_answer(resource):
+        LearningResource.objects.filter(
+            resource_type=LearningResourceType.video_playlist.name
+        ).update(published=False)
+        return []
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=unpublish_playlist_then_answer,
+    )
+
+    video = load_ovs_video_from_webhook(_ovs_video_payload("new_video"))
+
+    mock_update_index.assert_called_once_with(video, newly_created=True)
+
+
+def test_load_ovs_video_from_webhook_deleted_while_tagged(ovs_media_settings, mocker):
+    """A video deleted while the model was answering is not indexed or returned"""
+    mock_update_index = mocker.patch("learning_resources.etl.loaders.update_index")
+
+    def delete_then_answer(resource):
+        LearningResource.objects.filter(id=resource.id).delete()
+        return []
+
+    mocker.patch(
+        "learning_resources.etl.loaders.similar_topics_action",
+        side_effect=delete_then_answer,
+    )
+
+    assert load_ovs_video_from_webhook(_ovs_video_payload("gone")) is None
+    assert [
+        call.args[0].resource_type for call in mock_update_index.call_args_list
+    ] == [LearningResourceType.video_playlist.name]
+
+
 class _IndexEnqueueError(Exception):
     """Stand in for a search task that couldn't be queued"""
 
@@ -3786,21 +4074,24 @@ def test_prune_ovs_playlists_waits_for_a_push_into_the_playlist(
     mock_unpublished = mocker.patch(
         "learning_resources.etl.loaders.bulk_resources_unpublished_actions"
     )
-    mock_topics = mocker.patch(
+    mocker.patch(
         "learning_resources.etl.loaders.similar_topics_action", return_value=[]
     )
     load_ovs_video_from_webhook(_ovs_video_payload("last_video")).delete()
     playlist = _ovs_playlist("ovs_collection")
     push_holds_playlist = threading.Event()
     push_may_commit = threading.Event()
+    real_load_offered_by = loaders.load_offered_by
 
-    def hold_push_open(_resource):
+    def hold_push_open(resource, offered_by_data):
         """Stay in the push's transaction, which has written the playlist"""
+        real_load_offered_by(resource, offered_by_data)
         push_holds_playlist.set()
         assert push_may_commit.wait(LOCK_WAIT_TIMEOUT_SECONDS)
-        return []
 
-    mock_topics.side_effect = hold_push_open
+    mocker.patch(
+        "learning_resources.etl.loaders.load_offered_by", side_effect=hold_push_open
+    )
     errors = []
 
     def start(function, *args):
@@ -4360,7 +4651,7 @@ def test_course_with_unpublished_force_ingest_is_test_mode():
 
 
 @pytest.mark.django_db
-def test_load_documents(mocker, climate_platform, mock_get_similar_topics_qdrant):
+def test_load_documents(mocker, climate_platform, mock_get_similar_topics_decision):
     documents_data = [
         {
             "title": "test",
@@ -4719,6 +5010,36 @@ def test_load_learning_materials_practice_problems_reloaded(mocker, settings):
 
 
 @pytest.mark.django_db
+def test_load_learning_materials_practice_problems_topics(
+    mocker, settings, no_decision_model_topics
+):
+    """A new problem gets its topics from the decision model, once"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    LearningResourceTopicFactory.create(name="Physics", parent=None)
+    no_decision_model_topics.return_value = ["Physics"]
+    run, content_file = _practice_problem_setup()
+    mocker.patch("learning_resources.etl.loaders.update_index")
+
+    loaders.load_learning_materials(run, [content_file.id])
+
+    problems = PracticeProblem.objects.filter(content_file=content_file)
+    assert problems.count() == no_decision_model_topics.call_count == 2
+    for problem in problems:
+        assert [topic.name for topic in problem.learning_resource.topics.all()] == [
+            "Physics"
+        ]
+    assert no_decision_model_topics.call_args.args[0] == {
+        "title": "Problem Set 1: Problem 2",
+        "description": problems.get(number="2").learning_resource.description,
+        "full_description": None,
+    }
+
+    # loading again keeps the problems' topics without asking the model
+    loaders.load_learning_materials(run, [content_file.id])
+    assert no_decision_model_topics.call_count == 2
+
+
+@pytest.mark.django_db
 def test_load_learning_materials_practice_problems_sections(mocker, settings):
     """Problems sharing a printed number are told apart by their section"""
     settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
@@ -4862,6 +5183,26 @@ def test_load_learning_material(mocker, learning_material_exists):
     assert learning_material.url == content_file.url
 
     assert content_file.direct_learning_resource_id == learning_material.id
+
+
+def test_load_learning_material_gets_model_topics(no_decision_model_topics):
+    """A new learning material such as an open textbook gets the model's topics"""
+    LearningResourceTopicFactory.create(name="Biology", parent=None)
+    no_decision_model_topics.return_value = ["Biology"]
+    ocw = LearningResourcePlatformFactory.create(code=PlatformType.ocw.name)
+    run = CourseFactory.create(
+        platform=ocw.code, learning_resource__is_course=True
+    ).learning_resource.runs.first()
+    content_file = ContentFileFactory.create(
+        run=run,
+        content_tags=[LearningResourceContentTagFactory.create(name="Open Textbooks")],
+    )
+
+    material = LearningResource.objects.get(
+        id=loaders.load_learning_material(run, content_file, {"Open Textbooks"})
+    )
+
+    assert [topic.name for topic in material.topics.all()] == ["Biology"]
 
 
 def _unit_data(external_id, kind, files):

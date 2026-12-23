@@ -118,7 +118,7 @@ dependencies = [
     "youtube-transcript-api>=1.2.4,<1.3",
     # The fonts extra (fonttools) lets pypdf fully parse the encoding of embedded CFF
     # Type1 fonts; without it pypdf logs a warning for each one.
-    "pypdf[fonts]>=6.15.0,<7",
+    "pypdf[fonts]>=7.2,<8",
     "pypdfium2>=5.0.0,<6",
     "pyarrow>=24,<25",
     "django-zeal>=2.0.4,<3",

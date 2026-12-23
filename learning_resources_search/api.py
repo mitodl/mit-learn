@@ -4,6 +4,8 @@ import logging
 import re
 from collections import Counter
 from datetime import UTC, datetime
+from functools import cache
+from typing import Literal
 
 from django.conf import settings
 from django.db.models import QuerySet
@@ -12,10 +14,7 @@ from opensearch_dsl.query import MoreLikeThis, Percolate
 from opensearchpy.exceptions import NotFoundError
 
 from learning_resources.constants import OCW_CONTENT_CATEGORY_OPEN_TEXTBOOKS
-from learning_resources.models import LearningResource
-from learning_resources.serializers import (
-    LearningResourceSerializer,
-)
+from learning_resources.models import LearningResource, LearningResourceTopic
 from learning_resources_search.connection import (
     get_default_alias_name,
     get_vector_model_id,
@@ -52,7 +51,6 @@ from learning_resources_search.utils import (
 from main.azure_openai import strip_azure_prefix
 from vector_search.constants import (
     RESOURCES_COLLECTION_NAME,
-    TOPICS_COLLECTION_NAME,
 )
 from vector_search.encoders.utils import dense_encoder
 
@@ -1033,51 +1031,102 @@ def user_subscribed_to_query(
     )
 
 
-def get_similar_topics_qdrant(
-    resource: LearningResource, value_doc: dict, num_topics: int
-) -> list[str]:
-    from vector_search.utils import qdrant_client, vector_point_id, vector_point_key
-
+@cache
+def _topic_decision_model():
     """
-    Get a list of similar topics based on vector similarity
+    Build the decision model that tags resources with topics, once per process.
+
+    ol_llm is imported here rather than at module level: importing it loads opik,
+    which main/boot_imports_test.py keeps off the boot path.
+    """
+    import ol_llm
+
+    from main.llm import configure_ol_llm, decision_use_case
+
+    configure_ol_llm()
+    return ol_llm.build_model(decision_use_case("resource-topics", profile="batch"))
+
+
+# How much of a resource's text the decision model judges
+DECISION_TOPICS_MAX_CHARS = 4000
+
+
+def _topic_probabilities(text: str, topic_names: list[str]) -> dict[str, float]:
+    """
+    Ask the decision model which of the topics the text is about.
+
+    One pick-one question with every topic as an option: the model reads the
+    text once and answers with a probability for each topic, summing to one.
+
+    Returns:
+        dict: the probability of each topic name
+    """
+    from pydantic import Field, create_model
+    from pydantic_ai import Agent
+
+    output_type = create_model(
+        "ResourceTopic",
+        topic=(
+            Literal[tuple(topic_names)],
+            Field(description="The main subject topic of this resource"),
+        ),
+    )
+    agent = Agent(
+        _topic_decision_model(),
+        output_type=output_type,
+        instructions="Which subject topic is this MIT learning resource about?",
+    )
+    result = agent.run_sync(text)
+    return result.response.provider_details["probabilities"]["topic"]
+
+
+def get_similar_topics_decision(value_doc: dict, num_topics: int) -> list[str] | None:
+    """
+    Get the topics a resource is about, as judged by a decision model.
+
+    The model (OL_LLM_DECISION_MODEL) is asked which of the leaf topics, those
+    with no subtopics, the resource's text is about. load_topics adds each
+    topic's parents. The likeliest topics are returned, if at least
+    DECISION_TOPICS_MIN_PROBABILITY likely.
 
     Args:
         value_doc (dict):
-            a document representing the data fields we want to search with
+            the resource's text fields, e.g. title and description
         num_topics (int):
-            number of topics to return
+            the most topics to return
     Returns:
-        list of str:
-            list of topic values
+        list of str or None:
+            topic names, likeliest first; empty if no topic is likely enough.
+            None if the model could not be asked, so a caller can tell an
+            outage from an answer of no topics.
     """
-    encoder = dense_encoder()
-    # resources and topics are both on the main cluster
-    client = qdrant_client(RESOURCES_COLLECTION_NAME)
-    serialized_resource = LearningResourceSerializer(resource).data
-
-    response = client.retrieve(
-        collection_name=RESOURCES_COLLECTION_NAME,
-        ids=[vector_point_id(vector_point_key(serialized_resource))],
-        with_vectors=True,
+    text = "\n".join(
+        f"{key.replace('_', ' ').capitalize()}: {value}"
+        for key, value in value_doc.items()
+        if value
+    )[:DECISION_TOPICS_MAX_CHARS]
+    topic_names = list(
+        LearningResourceTopic.objects.filter(learningresourcetopic__isnull=True)
+        .values_list("name", flat=True)
+        .distinct()
+        .order_by("name")
     )
-
-    embedding_context = "\n".join(
-        [value_doc[key] for key in value_doc if value_doc[key] is not None]
-    )
-    if response and len(response) > 0:
-        embeddings = response[0].vector.get(encoder.model_short_name())
-    else:
-        embeddings = encoder.embed(embedding_context)
-
-    return [
-        hit["name"]
-        for hit in _qdrant_similar_results(
-            input_query=embeddings,
-            num_resources=num_topics,
-            collection_name=TOPICS_COLLECTION_NAME,
-            score_threshold=0.2,
-        )
+    # a pick-one needs at least two options
+    if not text or len(topic_names) < 2:  # noqa: PLR2004
+        return []
+    try:
+        probabilities = _topic_probabilities(text, topic_names)
+    except Exception:
+        # Topics are optional: a resource still loads without them
+        log.exception("Could not get topics from the decision model")
+        return None
+    likely = [
+        (name, probability)
+        for name, probability in probabilities.items()
+        if probability >= settings.DECISION_TOPICS_MIN_PROBABILITY
     ]
+    likely.sort(key=lambda item: item[1], reverse=True)
+    return [name for name, _ in likely[:num_topics]]
 
 
 def get_similar_topics(

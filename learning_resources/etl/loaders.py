@@ -140,6 +140,60 @@ def load_topics(resource, topics_data):
     return resource.topics.all()
 
 
+def load_model_topics(resource, *, created, fallback=None):
+    """
+    Tag a new or untagged resource with the decision model's topics.
+
+    Call it outside a transaction: it waits on a network call. A resource that
+    already has topics keeps them, so the model is asked about each resource
+    once rather than on every load (regenerate_resource_topics retags in bulk).
+    If the model picks no topics the resource gets the fallback topics, if
+    any. If the model can't be asked the resource is left as it is, so the
+    next load asks again rather than settling on the fallback.
+
+    Args:
+        resource (LearningResource): the resource to tag
+        created (bool): whether the resource was just created
+        fallback (iterable of dict): topics to use if the model picks none,
+            read only then: pass a QuerySet to skip the query otherwise
+
+    Returns:
+        bool: False if the resource was deleted while the model was answering,
+        so the caller neither indexes it nor links it to anything
+
+    The model call can take a while, and load_topics saves the whole row, so
+    the topics are saved onto the row as it is after the call, locked: the
+    resource is refreshed in place, a concurrent unpublish or metadata update
+    is kept, and a resource that was deleted, unpublished or tagged meanwhile
+    is left alone.
+    """
+    had_topics = resource.topics.exists()
+    if not created and had_topics:
+        return True
+    was_published = resource.published
+    topics_data = similar_topics_action(resource)
+    if topics_data is None:
+        # a failed call can take as long as an answer: the resource may be gone
+        if not LearningResource.objects.filter(id=resource.id).exists():
+            log.info("Resource %s was deleted while being tagged", resource.id)
+            return False
+        return True
+    with transaction.atomic():
+        if not (
+            LearningResource.objects.select_for_update().filter(id=resource.id).exists()
+        ):
+            log.info("Resource %s was deleted while being tagged", resource.id)
+            return False
+        resource.refresh_from_db()
+        if (was_published and not resource.published) or (
+            not had_topics and resource.topics.exists()
+        ):
+            return True
+        # None, not [], when there is nothing to load: [] would clear the topics
+        load_topics(resource, topics_data or fallback or None)
+    return True
+
+
 def load_departments(
     resource: LearningResource, department_data: list[str]
 ) -> list[LearningResourceDepartment]:
@@ -1504,6 +1558,8 @@ def load_practice_problems(
             # the problem's own figure, else none: cards show the problem's
             # details instead of a generic image
             load_image(learning_resource, problem.figure)
+        if not load_model_topics(learning_resource, created=created):
+            continue
 
         update_index(learning_resource, created)
         resource_ids.append(learning_resource.id)
@@ -1587,7 +1643,9 @@ def load_learning_material(
         content_file.direct_learning_resource = learning_resource
         content_file.save()
 
-    update_index(learning_resource, created)
+    # OCW gives learning materials such as open textbooks no topics
+    if load_model_topics(learning_resource, created=created):
+        update_index(learning_resource, created)
 
     return learning_resource.id
 
@@ -1655,7 +1713,7 @@ def load_problem_files(
     return problem_files_ids
 
 
-def load_podcast_episode(episode_data: dict) -> LearningResource:
+def load_podcast_episode(episode_data: dict) -> LearningResource | None:
     """
     Load a podcast_episode into the database
     Args:
@@ -1664,7 +1722,8 @@ def load_podcast_episode(episode_data: dict) -> LearningResource:
             configuration for this loader
 
     Returns:
-        LearningResource: Podcast episode resource object that was created/updated
+        LearningResource: Podcast episode resource object that was created/updated,
+        or None if it was deleted while it was being loaded
     """
     readable_id = episode_data.pop("readable_id")
     topics_data = episode_data.pop("topics", [])
@@ -1688,9 +1747,11 @@ def load_podcast_episode(episode_data: dict) -> LearningResource:
             learning_resource=learning_resource, defaults=episode_model_data
         )
     load_image(learning_resource, image_data)
-    load_topics(learning_resource, topics_data)
     load_offered_by(learning_resource, offered_bys_data)
     load_departments(learning_resource, departments_data)
+    # an episode gets its own topics, the podcast's if the model picks none
+    if not load_model_topics(learning_resource, created=created, fallback=topics_data):
+        return None
 
     update_index(learning_resource, created)
 
@@ -1709,7 +1770,8 @@ def load_podcast(podcast_data: dict) -> LearningResource | None:
     Returns:
         LearningResource | None:
             the updated or created podcast resource, or None if the feed
-            has no episodes (an existing podcast and its episodes get unpublished)
+            has no episodes (an existing podcast and its episodes get
+            unpublished) or the podcast was deleted while it was being tagged
     """
     readable_id = podcast_data.pop("readable_id")
     episodes_data = list(podcast_data.pop("episodes", []))
@@ -1752,15 +1814,20 @@ def load_podcast(podcast_data: dict) -> LearningResource | None:
             learning_resource=learning_resource, defaults=podcast_model_data
         )
         load_image(learning_resource, image_data)
-        load_topics(learning_resource, topics_data)
+        if topics_data:
+            load_topics(learning_resource, topics_data)
         load_offered_by(learning_resource, offered_by_data)
         load_departments(learning_resource, departments_data)
+    # a podcast without configured topics gets them from the decision model
+    if not topics_data and not load_model_topics(learning_resource, created=created):
+        return None
 
     episode_ids = []
     if learning_resource.published:
         for episode_data in episodes_data:
             episode = load_podcast_episode(episode_data)
-            episode_ids.append(episode.id)
+            if episode:
+                episode_ids.append(episode.id)
 
         unpublished_episode_ids = (
             learning_resource.children.filter(
@@ -1855,7 +1922,7 @@ def load_podcasts(
     return podcast_resources
 
 
-def load_video(video_data: dict) -> LearningResource:
+def load_video(video_data: dict) -> LearningResource | None:
     """
     Load a video into the database
 
@@ -1866,18 +1933,23 @@ def load_video(video_data: dict) -> LearningResource:
         LearningResource: the created or updated video resource
 
     """
-    learning_resource, created = _write_video(video_data)
+    learning_resource, created, has_topics = _write_video(video_data)
+    if not has_topics and not load_model_topics(learning_resource, created=created):
+        return None
     update_index(learning_resource, created)
     return learning_resource
 
 
-def _write_video(video_data: dict) -> tuple[LearningResource, bool]:
+def _write_video(video_data: dict) -> tuple[LearningResource, bool, bool]:
     """
     Write a video to the database without updating the search index, for a
     caller that has more to write before the video's index document is right.
+    A video without source topics is left for the caller to tag with
+    load_model_topics, once outside any transaction.
 
     Returns:
-        tuple: the video resource and whether it was created
+        tuple: the video resource, whether it was created, and whether it got
+        topics from the source
     """
     readable_id = video_data.pop("readable_id")
     platform = video_data.pop("platform")
@@ -1902,17 +1974,16 @@ def _write_video(video_data: dict) -> tuple[LearningResource, bool]:
             learning_resource=learning_resource, defaults=video_fields
         )
         load_image(learning_resource, image_data)
-        if not topics_data:
-            topics_data = similar_topics_action(learning_resource)
-        load_topics(learning_resource, topics_data)
+        if topics_data:
+            load_topics(learning_resource, topics_data)
         load_offered_by(learning_resource, offered_by_data)
 
-    return learning_resource, created
+    return learning_resource, created, bool(topics_data)
 
 
 def load_video_with_content_file(
     youtube_video_data: dict, content_file: ContentFile
-) -> LearningResource:
+) -> LearningResource | None:
     """
     Load a video into the database
 
@@ -1921,7 +1992,8 @@ def load_video_with_content_file(
         content_file (ContentFile): the content file that matches the youtube id
 
     Returns:
-        LearningResource: the created or updated video resource
+        LearningResource: the created or updated video resource, or None if
+        it was deleted while it was being loaded
     """
 
     video_data = youtube_video_data.copy()
@@ -1958,7 +2030,6 @@ def load_video_with_content_file(
         )
         load_image(learning_resource, image_data)
         parent_resource = content_file.run.learning_resource
-        learning_resource.topics.set(parent_resource.topics.all())
         learning_resource.offered_by = parent_resource.offered_by
         learning_resource.platform = parent_resource.platform
         learning_resource.save()
@@ -1974,6 +2045,14 @@ def load_video_with_content_file(
                 ),
             },
         )
+    # a lecture video gets its own topics, its course's if the model picks none
+    if not load_model_topics(
+        learning_resource,
+        created=created,
+        # a QuerySet, so the course's topics are read only if they are needed
+        fallback=parent_resource.topics.values("name"),
+    ):
+        return None
 
     update_index(learning_resource, created)
 
@@ -1992,10 +2071,11 @@ def load_videos(videos_data: iter) -> list[LearningResource]:
             the list of loaded videos
     """
 
-    return [load_video(video_data) for video_data in videos_data]
+    # a video deleted while it was being loaded is left out
+    return [video for video in (load_video(data) for data in videos_data) if video]
 
 
-def load_document(document_data: dict) -> LearningResource:
+def load_document(document_data: dict) -> LearningResource | None:
     """
     Load a single document into the database
 
@@ -2022,10 +2102,11 @@ def load_document(document_data: dict) -> LearningResource:
             defaults=document_data,
         )
         load_image(learning_resource, image_url)
-        if not topics_data:
-            topics_data = similar_topics_action(learning_resource)
-        load_topics(learning_resource, topics_data)
+        if topics_data:
+            load_topics(learning_resource, topics_data)
         load_offered_by(learning_resource, offered_by_data)
+    if not topics_data and not load_model_topics(learning_resource, created=created):
+        return None
     update_index(learning_resource, created)
     return learning_resource
 
@@ -2062,7 +2143,8 @@ def load_documents(
                 document_data.get("readable_id"),
             )
         else:
-            document_resources.append(document_resource)
+            if document_resource:
+                document_resources.append(document_resource)
     # unpublish documents that no longer exist
     unpublished_document_ids = list(
         LearningResource.objects.filter(
@@ -2218,7 +2300,8 @@ def load_ovs_video_from_webhook(video_payload: dict) -> LearningResource | None:
     are pruned, so its document has the new playlist, and an index failure
     leaves only the reindex for the sender's retry.
     `video_payload` is one result dict from the OVS public videos API. Returns the
-    video LearningResource, or None if the payload has no usable streaming source.
+    video LearningResource, or None if the payload has no usable streaming source
+    or the video was deleted while it was being tagged.
     """
     from learning_resources.etl.ovs import transform_video
 
@@ -2233,7 +2316,7 @@ def load_ovs_video_from_webhook(video_payload: dict) -> LearningResource | None:
             if collection.get("key")
             else None
         )
-        video, created = _write_video(video_data)
+        video, created, has_topics = _write_video(video_data)
         if playlist:
             LearningResourceRelationship.objects.update_or_create(
                 parent=playlist,
@@ -2247,8 +2330,18 @@ def load_ovs_video_from_webhook(video_payload: dict) -> LearningResource | None:
         old_playlist_ids = list(old_relationships.values_list("parent_id", flat=True))
         old_relationships.delete()
     prune_ovs_playlists(old_playlist_ids)
+    # after the transaction: the model call can take a while
+    video_exists = has_topics or load_model_topics(video, created=created)
+    if playlist:
+        # another webhook may have emptied and unpublished the playlist while
+        # the model was answering
+        playlist = LearningResource.objects.filter(
+            id=playlist.id, published=True
+        ).first()
     if playlist:
         update_index(playlist, newly_created=False)
+    if not video_exists:
+        return None
     update_index(video, newly_created=created)
     return video
 
@@ -2410,7 +2503,8 @@ def load_videos_from_content_files(
     videos = []
     for video_data, content_file in matched:
         video = load_video_with_content_file(video_data, content_file)
-        videos.append(video)
+        if video:
+            videos.append(video)
     return videos
 
 

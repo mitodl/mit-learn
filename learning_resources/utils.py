@@ -381,15 +381,19 @@ def resource_unpublished_actions(resource: LearningResource):
     hook.resource_unpublished(resource=resource)
 
 
-def similar_topics_action(resource: LearningResource) -> dict:
+def similar_topics_action(resource: LearningResource) -> list[dict] | None:
     """
     Trigger plugin to get similar topics for a resource
+
+    Returns:
+        list of dict or None: the topics, or None if no plugin could answer
+        (pluggy drops a plugin's None result, e.g. when the model is down)
     """
     pm = get_plugin_manager()
     hook = pm.hook
     topics = hook.resource_similar_topics(resource=resource)
-    # The plugin returns the list wrapped in another list for some reason
-    return topics[0] if topics else []
+    # pluggy returns each plugin's result in a list
+    return topics[0] if topics else None
 
 
 def resource_delete_actions(resource: LearningResource):
