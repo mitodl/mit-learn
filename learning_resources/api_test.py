@@ -298,4 +298,4 @@ def test_clear_featured_list_caches(mocker):
 
     clear_featured_list_caches()
 
-    mock_clear.assert_called_once_with(["featured_lists"], ["/", "/explore"])
+    mock_clear.assert_called_once_with(["featured_lists"], ["/", "/explore", "/learn"])

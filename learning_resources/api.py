@@ -34,8 +34,10 @@ FEATURED_LISTS_CACHE_PREFIX = "featured_lists"
 FEATURED_LIST_PAGE_PATHS = [
     # The Explore, Learn and Earn cards.
     "/",
-    # Featured, Listen and Read prefetch their slots into the page.
+    # Featured, Watch, Listen and Read prefetch their slots into the page.
     "/explore",
+    # Featured Courses and Recommended Path prefetch their slots into the page.
+    "/learn",
 ]
 
 
