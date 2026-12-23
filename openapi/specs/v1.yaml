@@ -606,8 +606,7 @@ paths:
     get:
       operationId: course_profiles_list
       description: Get the profiles of learning resources, filtered by readable id
-        and platform. Only profiles that are ready, or stale because a rebuild failed,
-        are listed.
+        and platform. Only ready profiles are listed.
       summary: List
       parameters:
       - name: limit
@@ -10948,8 +10947,8 @@ components:
     CourseProfile:
       type: object
       description: |-
-        The profile of a course's best run: its course-level claims, the
-        objectives and prerequisites its materials state, and its outline
+        The profile of a course's best run: its course-level claims, what it
+        requires and assumes, and its outline
       properties:
         readable_id:
           type: string
@@ -10961,15 +10960,6 @@ components:
         run_readable_id:
           type: string
           readOnly: true
-        status:
-          allOf:
-          - $ref: '#/components/schemas/CourseProfileStatusEnum'
-          readOnly: true
-          description: |-
-            stale: a rebuild failed, so the profile keeps its last claims
-
-            * `ready` - ready
-            * `stale` - stale
         updated_on:
           type: string
           format: date-time
@@ -10986,35 +10976,17 @@ components:
         concepts:
           type: array
           items:
-            $ref: '#/components/schemas/ProfileConcept'
+            type: string
           readOnly: true
         skills:
           type: array
           items:
             type: string
           readOnly: true
-        inferred_preparation:
-          type: array
-          items:
-            $ref: '#/components/schemas/ProfilePreparation'
+        prerequisites:
+          allOf:
+          - $ref: '#/components/schemas/ProfilePrerequisites'
           readOnly: true
-        stated_objectives:
-          type: array
-          items:
-            type: string
-          readOnly: true
-        stated_prerequisites:
-          type: array
-          items:
-            $ref: '#/components/schemas/ProfileStatedPrerequisite'
-          readOnly: true
-        no_prerequisites:
-          type: array
-          items:
-            type: string
-          description: The course's statements that it has no prerequisites; left
-            out when there are none. With no stated prerequisites either, its materials
-            don't say.
         units:
           type: array
           items:
@@ -11023,28 +10995,14 @@ components:
       required:
       - audience
       - concepts
-      - inferred_preparation
       - platform
+      - prerequisites
       - readable_id
       - run_readable_id
       - skills
-      - stated_objectives
-      - stated_prerequisites
-      - status
       - summary
       - units
       - updated_on
-    CourseProfileStatusEnum:
-      enum:
-      - ready
-      - stale
-      type: string
-      description: |-
-        * `ready` - ready
-        * `stale` - stale
-      x-enum-descriptions:
-      - ready
-      - stale
     CourseRequest:
       type: object
       description: Serializer for the Course model
@@ -16756,32 +16714,11 @@ components:
       x-enum-descriptions:
       - private
       - unlisted
-    ProfileConcept:
-      type: object
-      description: One of the main concepts of a course, with the units that cover
-        it
-      properties:
-        label:
-          type: string
-          readOnly: true
-        description:
-          type: string
-          readOnly: true
-        units:
-          type: array
-          items:
-            type: string
-          readOnly: true
-          description: Outline ids of the units that cover it, e.g. U03
-      required:
-      - description
-      - label
-      - units
-    ProfilePreparation:
+    ProfileAssumedPrerequisite:
       type: object
       description: |-
-        Knowledge or a skill the course assumes without teaching it first,
-        inferred from how its material uses it
+        Knowledge or a skill the course's material uses without teaching it
+        first, whether or not the course states it as a prerequisite
       properties:
         label:
           type: string
@@ -16795,6 +16732,52 @@ components:
       required:
       - first_needed_unit
       - label
+    ProfilePrerequisites:
+      type: object
+      description: |-
+        What a course says it requires, and what its material assumes without
+        teaching it, which is helpful background rather than a requirement
+      properties:
+        course_states:
+          allOf:
+          - $ref: '#/components/schemas/ProfilePrerequisitesCourseStatesEnum'
+          readOnly: true
+          description: |-
+            listed: the course lists prerequisites; none: it says it has none; not_stated: it doesn't say
+
+            * `listed` - listed
+            * `none` - none
+            * `not_stated` - not_stated
+        stated:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileStatedPrerequisite'
+          readOnly: true
+          description: What the course states it requires or recommends
+        assumed_by_material:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProfileAssumedPrerequisite'
+          readOnly: true
+          description: What the course's material uses without teaching it first
+      required:
+      - assumed_by_material
+      - course_states
+      - stated
+    ProfilePrerequisitesCourseStatesEnum:
+      enum:
+      - listed
+      - none
+      - not_stated
+      type: string
+      description: |-
+        * `listed` - listed
+        * `none` - none
+        * `not_stated` - not_stated
+      x-enum-descriptions:
+      - listed
+      - none
+      - not_stated
     ProfileStatedPrerequisite:
       type: object
       description: A prerequisite the course's own materials state
@@ -16848,10 +16831,6 @@ components:
         url:
           type: string
           readOnly: true
-        summary:
-          type: string
-          readOnly: true
-          nullable: true
         concepts:
           type: array
           items:
@@ -16861,7 +16840,6 @@ components:
       required:
       - concepts
       - id
-      - summary
       - title
       - url
     Program:

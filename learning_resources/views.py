@@ -87,7 +87,6 @@ from learning_resources.permissions import (
     is_learning_path_editor,
 )
 from learning_resources.serializers import (
-    COURSE_PROFILE_STATUSES,
     ContentFileSerializer,
     CourseProfileSerializer,
     CourseResourceSerializer,
@@ -1236,8 +1235,7 @@ class UnitViewSet(viewsets.ReadOnlyModelViewSet):
     list=extend_schema(
         summary="List",
         description="Get the profiles of learning resources, filtered by"
-        " readable id and platform. Only profiles that are ready, or stale"
-        " because a rebuild failed, are listed.",
+        " readable id and platform. Only ready profiles are listed.",
     ),
 )
 class CourseProfileViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -1253,9 +1251,9 @@ class CourseProfileViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     filterset_class = CourseProfileFilter
 
     def get_queryset(self):
-        """Ready and stale profiles, newest first, with their claims in order"""
+        """Ready profiles, newest first, with their claims in order"""
         return (
-            RunProfile.objects.filter(status__in=COURSE_PROFILE_STATUSES)
+            RunProfile.objects.filter(status=RunProfile.Status.READY)
             .select_related("run__learning_resource")
             .prefetch_related(
                 Prefetch(

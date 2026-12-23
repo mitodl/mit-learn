@@ -155,51 +155,40 @@ def test_course_profile(staff_client):
     assert data["readable_id"] == resource.readable_id
     assert data["platform"] == resource.platform_id
     assert data["run_readable_id"] == profile.run.run_id
-    assert data["status"] == RunProfile.Status.READY
+    assert "status" not in data
     assert data["summary"] == "About motion."
     assert data["audience"] == ["Engineers."]
-    assert data["concepts"] == [
-        {
-            "label": "Newton's laws",
-            "description": "The three laws of motion.",
-            "units": ["U01", "U02"],
-        }
-    ]
+    assert data["concepts"] == ["Newton's laws"]
     assert data["skills"] == ["Draw a free-body diagram."]
-    assert data["inferred_preparation"] == [
-        {
-            "label": "Derivatives",
-            "first_needed_unit": "U01",
-        }
-    ]
     # coverage limitations are left out
     assert "limitations" not in data
-    # the context's own audience and description are left to the run claims
-    assert data["stated_objectives"] == ["Solve mechanics problems."]
-    # left out, as the course doesn't say it has no prerequisites
-    assert "no_prerequisites" not in data
-    assert data["stated_prerequisites"] == [
-        {
-            "label": "Calculus",
-            "statement": "Students should have taken single-variable calculus.",
-            "kind": "prerequisite",
-            "course_ref": "18.01",
-        }
-    ]
-    # in course order; a unit without a summary has none
+    # the context's own audience and description are left to the run claims,
+    # and its stated objectives too: the run's skills keep them
+    assert "stated_objectives" not in data
+    assert data["prerequisites"] == {
+        "course_states": "listed",
+        "stated": [
+            {
+                "label": "Calculus",
+                "statement": "Students should have taken single-variable calculus.",
+                "kind": "prerequisite",
+                "course_ref": "18.01",
+            }
+        ],
+        "assumed_by_material": [{"label": "Derivatives", "first_needed_unit": "U01"}],
+    }
+    # in course order, without their summaries
     assert data["units"] == [
         {
             "id": "U01",
             "title": "Kinematics",
             "url": first.url,
-            "summary": "Motion in one dimension.",
             "concepts": ["Velocity", "Acceleration"],
         },
         {
             "id": "U02",
             "title": "Forces",
             "url": second.url,
-            "summary": None,
             "concepts": ["Force"],
         },
     ]
@@ -225,34 +214,62 @@ def test_course_profile_sparse_claims(staff_client):
     data = staff_client.get(URL).data["results"][0]
 
     assert data["summary"] is None
-    assert data["concepts"][0]["units"] == []
-    assert data["inferred_preparation"] == [
+    assert data["concepts"] == ["Force"]
+    prerequisites = data["prerequisites"]
+    assert prerequisites["assumed_by_material"] == [
         {"label": "Algebra", "first_needed_unit": None}
     ]
-    assert data["stated_prerequisites"][0]["kind"] == "recommended"
-    assert data["stated_prerequisites"][0]["course_ref"] is None
+    assert prerequisites["stated"][0]["kind"] == "recommended"
+    assert prerequisites["stated"][0]["course_ref"] is None
     assert data["units"] == []
 
 
-def test_course_profile_no_prerequisites(staff_client):
+@pytest.mark.parametrize(
+    ("states_none", "stated", "course_states"),
+    [
+        (True, False, "none"),
+        (False, False, "not_stated"),
+        # a course that lists prerequisites as well lists them
+        (True, True, "listed"),
+    ],
+)
+def test_course_profile_prerequisites_course_states(
+    staff_client, states_none, stated, course_states
+):
     """
-    A course's statement that it has no prerequisites is listed apart from
-    its stated prerequisites
+    The profile says whether the course lists prerequisites, says it has
+    none or doesn't say, and keeps what its material assumes apart
     """
     profile = RunProfileFactory.create()
-    _claim(
-        profile,
-        "ctx:prereq:0",
-        Kind.NO_PREREQUISITES,
-        "There are no prerequisites for this course.",
-        label="None",
-        data={"kind": "explicitly_none"},
+    if states_none:
+        _claim(
+            profile,
+            "ctx:prereq:0",
+            Kind.NO_PREREQUISITES,
+            "There are no prerequisites for this course.",
+            label="None",
+            data={"kind": "explicitly_none"},
+        )
+    if stated:
+        _claim(
+            profile,
+            "ctx:prereq:1",
+            Kind.PREREQUISITE,
+            "Some calculus helps.",
+            label="Calculus",
+            data={"kind": "recommended"},
+        )
+    _claim(profile, "run:prerequisite:0", Kind.PREREQUISITE, "", label="Algebra")
+
+    prerequisites = staff_client.get(URL).data["results"][0]["prerequisites"]
+
+    assert prerequisites["course_states"] == course_states
+    assert [item["label"] for item in prerequisites["stated"]] == (
+        ["Calculus"] if stated else []
     )
-
-    data = staff_client.get(URL).data["results"][0]
-
-    assert data["stated_prerequisites"] == []
-    assert data["no_prerequisites"] == ["There are no prerequisites for this course."]
+    assert prerequisites["assumed_by_material"] == [
+        {"label": "Algebra", "first_needed_unit": None}
+    ]
 
 
 def test_course_profile_deleted_unit(staff_client):
@@ -269,13 +286,13 @@ def test_course_profile_deleted_unit(staff_client):
     ("status", "listed"),
     [
         (RunProfile.Status.READY, True),
-        (RunProfile.Status.STALE, True),
+        (RunProfile.Status.STALE, False),
         (RunProfile.Status.BUILDING, False),
         (RunProfile.Status.FAILED, False),
     ],
 )
 def test_course_profiles_by_status(staff_client, status, listed):
-    """Only profiles with complete claims are listed"""
+    """Only ready profiles are listed"""
     RunProfileFactory.create(status=status)
 
     resp = staff_client.get(URL)

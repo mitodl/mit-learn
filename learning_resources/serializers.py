@@ -16,7 +16,6 @@ from isodate import parse_duration
 from mitol.common.serializers import BaseSerializer
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
-from rest_framework.fields import SkipField
 
 from learning_resources import constants, models
 from learning_resources.constants import (
@@ -2321,32 +2320,15 @@ class FeaturedListSerializer(BaseSerializer):
 # and a claim that is one statement is just its text. Units are referred to by
 # their outline ids (U03), which the profile's units list.
 
-# the statuses of the profiles the course profiles API lists: those with
-# complete claims
-COURSE_PROFILE_STATUSES = [
-    models.RunProfile.Status.READY.value,
-    models.RunProfile.Status.STALE.value,
-]
+# what a course's own materials say about its prerequisites: it lists some,
+# says there are none, or doesn't say
+PREREQUISITES_COURSE_STATES = ["listed", "none", "not_stated"]
 
 
-class ProfileConceptSerializer(serializers.Serializer):
-    """One of the main concepts of a course, with the units that cover it"""
-
-    label = serializers.CharField(read_only=True)
-    description = serializers.CharField(read_only=True)
-    units = serializers.ListField(
-        child=serializers.CharField(),
-        source="data.unit_ids",
-        default=list,
-        read_only=True,
-        help_text="Outline ids of the units that cover it, e.g. U03",
-    )
-
-
-class ProfilePreparationSerializer(serializers.Serializer):
+class ProfileAssumedPrerequisiteSerializer(serializers.Serializer):
     """
-    Knowledge or a skill the course assumes without teaching it first,
-    inferred from how its material uses it
+    Knowledge or a skill the course's material uses without teaching it
+    first, whether or not the course states it as a prerequisite
     """
 
     label = serializers.CharField(read_only=True)
@@ -2387,7 +2369,6 @@ class ProfileUnitSerializer(serializers.Serializer):
     id = serializers.CharField(read_only=True, help_text="Outline id, e.g. U03")
     title = serializers.CharField(read_only=True)
     url = serializers.CharField(read_only=True)
-    summary = serializers.CharField(allow_null=True, read_only=True)
     concepts = serializers.ListField(
         child=serializers.CharField(),
         read_only=True,
@@ -2395,32 +2376,34 @@ class ProfileUnitSerializer(serializers.Serializer):
     )
 
 
-class ProfileNoPrerequisitesField(serializers.ListField):
+class ProfilePrerequisitesSerializer(serializers.Serializer):
     """
-    A profile's statements that the course has no prerequisites, left out of
-    the profile when there are none. It isn't read-only only so that the
-    schema marks it optional: the course profiles API has no writes.
+    What a course says it requires, and what its material assumes without
+    teaching it, which is helpful background rather than a requirement
     """
 
-    def __init__(self, **kwargs):
-        super().__init__(child=serializers.CharField(), required=False, **kwargs)
-
-    def get_attribute(self, instance):
-        statements = [
-            claim.description
-            for claim in instance.ordered_claims
-            if claim.level == models.ProfileClaim.Level.CONTEXT
-            and claim.kind == models.ProfileClaim.Kind.NO_PREREQUISITES
-        ]
-        if not statements:
-            raise SkipField
-        return statements
+    course_states = serializers.ChoiceField(
+        choices=PREREQUISITES_COURSE_STATES,
+        read_only=True,
+        help_text="listed: the course lists prerequisites; none: it says it has"
+        " none; not_stated: it doesn't say",
+    )
+    stated = ProfileStatedPrerequisiteSerializer(
+        many=True,
+        read_only=True,
+        help_text="What the course states it requires or recommends",
+    )
+    assumed_by_material = ProfileAssumedPrerequisiteSerializer(
+        many=True,
+        read_only=True,
+        help_text="What the course's material uses without teaching it first",
+    )
 
 
 class CourseProfileSerializer(BaseSerializer):
     """
-    The profile of a course's best run: its course-level claims, the
-    objectives and prerequisites its materials state, and its outline
+    The profile of a course's best run: its course-level claims, what it
+    requires and assumes, and its outline
     """
 
     # Expects the run selected with its resource, and the claims prefetched
@@ -2436,23 +2419,11 @@ class CourseProfileSerializer(BaseSerializer):
         source="run.learning_resource.platform_id", allow_null=True, read_only=True
     )
     run_readable_id = serializers.CharField(source="run.run_id", read_only=True)
-    status = serializers.ChoiceField(
-        choices=COURSE_PROFILE_STATUSES,
-        read_only=True,
-        help_text="stale: a rebuild failed, so the profile keeps its last claims",
-    )
     summary = serializers.SerializerMethodField()
     audience = serializers.SerializerMethodField()
     concepts = serializers.SerializerMethodField()
     skills = serializers.SerializerMethodField()
-    inferred_preparation = serializers.SerializerMethodField()
-    stated_objectives = serializers.SerializerMethodField()
-    stated_prerequisites = serializers.SerializerMethodField()
-    no_prerequisites = ProfileNoPrerequisitesField(
-        help_text="The course's statements that it has no prerequisites; left"
-        " out when there are none. With no stated prerequisites either, its"
-        " materials don't say."
-    )
+    prerequisites = serializers.SerializerMethodField()
     units = serializers.SerializerMethodField()
 
     @staticmethod
@@ -2483,50 +2454,55 @@ class CourseProfileSerializer(BaseSerializer):
             self._run_claims(instance, models.ProfileClaim.Kind.AUDIENCE)
         )
 
-    @extend_schema_field(ProfileConceptSerializer(many=True))
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_concepts(self, instance):
-        return ProfileConceptSerializer(
-            self._run_claims(instance, models.ProfileClaim.Kind.CONCEPT), many=True
-        ).data
+        """Return the names of the course's main concepts"""
+        return [
+            claim.label
+            for claim in self._run_claims(instance, models.ProfileClaim.Kind.CONCEPT)
+        ]
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_skills(self, instance):
         return self._texts(self._run_claims(instance, models.ProfileClaim.Kind.SKILL))
 
-    @extend_schema_field(ProfilePreparationSerializer(many=True))
-    def get_inferred_preparation(self, instance):
-        return ProfilePreparationSerializer(
-            self._run_claims(instance, models.ProfileClaim.Kind.PREREQUISITE),
-            many=True,
-        ).data
-
-    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
-    def get_stated_objectives(self, instance):
-        # a stated objective is a skill at the context level
-        return self._texts(
-            self._claims(
-                instance,
-                models.ProfileClaim.Level.CONTEXT,
-                models.ProfileClaim.Kind.SKILL,
-            )
+    @extend_schema_field(ProfilePrerequisitesSerializer)
+    def get_prerequisites(self, instance):
+        """
+        Return what the course says it requires, and what its material
+        assumes. A course that lists prerequisites and also says it has none
+        lists them: they may be recommendations.
+        """
+        stated = self._claims(
+            instance,
+            models.ProfileClaim.Level.CONTEXT,
+            models.ProfileClaim.Kind.PREREQUISITE,
         )
-
-    @extend_schema_field(ProfileStatedPrerequisiteSerializer(many=True))
-    def get_stated_prerequisites(self, instance):
-        return ProfileStatedPrerequisiteSerializer(
-            self._claims(
-                instance,
-                models.ProfileClaim.Level.CONTEXT,
-                models.ProfileClaim.Kind.PREREQUISITE,
-            ),
-            many=True,
+        if stated:
+            course_states = "listed"
+        elif self._claims(
+            instance,
+            models.ProfileClaim.Level.CONTEXT,
+            models.ProfileClaim.Kind.NO_PREREQUISITES,
+        ):
+            course_states = "none"
+        else:
+            course_states = "not_stated"
+        return ProfilePrerequisitesSerializer(
+            {
+                "course_states": course_states,
+                "stated": stated,
+                "assumed_by_material": self._run_claims(
+                    instance, models.ProfileClaim.Kind.PREREQUISITE
+                ),
+            }
         ).data
 
     @extend_schema_field(ProfileUnitSerializer(many=True))
     def get_units(self, instance):
         """
-        Return the units with claims, in course order, each with its summary
-        and the names of its concepts.
+        Return the units with claims, in course order, each with the names of
+        its concepts.
 
         A unit's claims have ids starting with its outline id (U03:c2), and
         units skipped by the profile build, which have no claims, aren't
@@ -2542,13 +2518,10 @@ class CourseProfileSerializer(BaseSerializer):
                     "id": claim.display_id.partition(":")[0],
                     "title": claim.unit.title,
                     "url": claim.unit.url,
-                    "summary": None,
                     "concepts": [],
                 },
             )
-            if claim.kind == models.ProfileClaim.Kind.SUMMARY:
-                unit["summary"] = claim.description
-            elif (
+            if (
                 claim.kind == models.ProfileClaim.Kind.CONCEPT
                 and claim.label not in unit["concepts"]
             ):
@@ -2561,16 +2534,12 @@ class CourseProfileSerializer(BaseSerializer):
             "readable_id",
             "platform",
             "run_readable_id",
-            "status",
             "updated_on",
             "summary",
             "audience",
             "concepts",
             "skills",
-            "inferred_preparation",
-            "stated_objectives",
-            "stated_prerequisites",
-            "no_prerequisites",
+            "prerequisites",
             "units",
         ]
         read_only_fields = fields
