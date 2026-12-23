@@ -57,7 +57,7 @@ dependencies = [
     # hit (BerriAI/litellm#42195), fixed in 1.112. Bumping to 1.112+ waits on opik
     # (through ol-llm) allowing it; opik caps litellm below 1.106. After the bump,
     # delete the workaround in learning_resources/litellm_models.py.
-    "litellm==1.101.0",
+    "litellm==1.101.3",
     "llama-index>=0.14.0,<0.15",
     "llama-index-llms-openai>=0.7.10,<0.8",
     "lxml>=6.0.0,<7",
