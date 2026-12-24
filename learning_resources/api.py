@@ -31,7 +31,14 @@ FEATURED_LISTS_CACHE_PREFIX = "featured_lists"
 # The pages that show a featured list. A page that starts showing one adds
 # its path here, so an editor's change reaches it without waiting out its
 # cache.
-FEATURED_LIST_PAGE_PATHS = ["/"]
+FEATURED_LIST_PAGE_PATHS = [
+    # The Explore, Learn and Earn cards.
+    "/",
+    # Featured, Watch, Listen and Read prefetch their slots into the page.
+    "/explore",
+    # Featured Courses and Recommended Path prefetch their slots into the page.
+    "/learn",
+]
 
 
 def _update_view_counts_batch(resource_ids: list[int]) -> int:

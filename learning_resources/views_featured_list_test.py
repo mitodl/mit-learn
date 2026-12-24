@@ -16,7 +16,16 @@ from learning_resources.utils import (
 
 pytestmark = pytest.mark.django_db
 
-SEEDED_SLUGS = {"explore", "learn", "earn", "explore-read", "learn-recommended-path"}
+SEEDED_SLUGS = {
+    "explore",
+    "learn",
+    "earn",
+    "explore-featured",
+    "explore-watch",
+    "explore-listen",
+    "explore-read",
+    "learn-recommended-path",
+}
 
 
 def path_with_items(*, published_items=3, unpublished_items=0, **kwargs):
@@ -52,6 +61,12 @@ def test_migration_seeds_the_slots():
     assert all(slot.description for slot in slots)
 
 
+def test_explore_slot_no_longer_claims_the_explore_page():
+    """The Explore page's Featured row has its own slot now"""
+    explore = models.FeaturedList.objects.get(slug="explore")
+    assert explore.description == "The home page's Explore card."
+
+
 def test_list_by_slug(client):
     """Lists come back with their published items, in order"""
     learn_path, learn_items = path_with_items(published_items=3, unpublished_items=1)
@@ -81,6 +96,32 @@ def test_list_by_slug(client):
     }
     assert len(results["learn"]["resource_ids"]) == 3
     assert results["earn"]["resource_ids"] == by_position(earn_items)
+
+
+def test_list_explore_slots(client):
+    """The Explore page's request for its four slots gets each filled one, in order"""
+    explore_slugs = [
+        "explore-featured",
+        "explore-watch",
+        "explore-listen",
+        "explore-read",
+    ]
+    filled = {}
+    for slug in explore_slugs[:3]:
+        path, items = path_with_items(published_items=2, unpublished_items=1)
+        fill_slot(slug, path)
+        filled[slug] = [
+            item.child_id
+            for item in sorted(items, key=lambda item: item.position)
+            if item.child.published
+        ]
+
+    resp = client.get(reverse("lr:v1:featured_lists_api-list"), {"slug": explore_slugs})
+
+    assert resp.status_code == 200
+    results = {slot["slug"]: slot["resource_ids"] for slot in resp.json()["results"]}
+    # explore-read has no path, so it is left out.
+    assert results == filled
 
 
 def test_unpublished_path_still_serves_its_published_items(client):
@@ -162,7 +203,9 @@ def test_path_edit_clears_featured_list_caches(
         )
 
     assert resp.status_code == 200
-    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_lists"], ["/", "/explore", "/learn"]
+    )
 
 
 def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
@@ -184,7 +227,8 @@ def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
 
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
-        ["featured_resources", "featured_lists"], [channel.channel_url, "/", "/"]
+        ["featured_resources", "featured_lists"],
+        [channel.channel_url, "/", "/", "/explore", "/learn"],
     )
 
 
@@ -205,7 +249,9 @@ def test_path_item_add_clears_featured_list_caches(
         )
 
     assert resp.status_code == 201
-    mock_featured_clear.assert_called_once_with(["featured_lists"], ["/"])
+    mock_featured_clear.assert_called_once_with(
+        ["featured_lists"], ["/", "/explore", "/learn"]
+    )
 
 
 def test_edit_of_unslotted_path_clears_nothing(
