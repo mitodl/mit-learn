@@ -98,6 +98,32 @@ def test_list_by_slug(client):
     assert results["earn"]["resource_ids"] == by_position(earn_items)
 
 
+def test_list_explore_slots(client):
+    """The Explore page's request for its four slots gets each filled one, in order"""
+    explore_slugs = [
+        "explore-featured",
+        "explore-watch",
+        "explore-listen",
+        "explore-read",
+    ]
+    filled = {}
+    for slug in explore_slugs[:3]:
+        path, items = path_with_items(published_items=2, unpublished_items=1)
+        fill_slot(slug, path)
+        filled[slug] = [
+            item.child_id
+            for item in sorted(items, key=lambda item: item.position)
+            if item.child.published
+        ]
+
+    resp = client.get(reverse("lr:v1:featured_lists_api-list"), {"slug": explore_slugs})
+
+    assert resp.status_code == 200
+    results = {slot["slug"]: slot["resource_ids"] for slot in resp.json()["results"]}
+    # explore-read has no path, so it is left out.
+    assert results == filled
+
+
 def test_unpublished_path_still_serves_its_published_items(client):
     """Staff keep these paths unpublished; only their items must be published"""
     path, items = path_with_items(published_items=2, unpublished_items=1)
