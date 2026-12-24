@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getCacheSMaxageSeconds } from "@/common/config"
+import { CSP_HEADER, contentSecurityPolicy, routeGroup } from "@/common/csp"
 
 /**
  * Matches paths ending in a known static-asset extension (e.g. .js, .css,
@@ -130,8 +131,8 @@ export function mitxonlineSurrogateKey(pathname: string): string | null {
 }
 
 /**
- * Next.js proxy (formerly "middleware"): sets the Cache-Control header at
- * request time so the CDN TTL is read from the Kubernetes environment rather
+ * Next.js proxy (formerly "middleware"): sets the Cache-Control header and the
+ * CSP at request time so both are read from the Kubernetes environment rather
  * than baked into the Docker image at build time.
  *
  * next.config.js `headers()` runs at build time and cannot read env vars that
@@ -145,8 +146,44 @@ export function mitxonlineSurrogateKey(pathname: string): string | null {
  * way in Oct 2025 ("isn't a valid image ... received null").
  */
 export function proxy(request: NextRequest) {
-  if (!isPageRoute(request.nextUrl.pathname)) {
-    return NextResponse.next()
+  const { pathname } = request.nextUrl
+  const response = NextResponse.next()
+
+  // Set on every response except Next.js internals and /healthcheck, BEFORE
+  // either early return below, because a CSP belongs on every page document
+  // and an omission is invisible: a page that sends no policy reports no
+  // violations.
+  //
+  // Deliberately NOT gated on isPageRoute(). That test excludes paths ending
+  // in an asset-like extension, which is right for caching and wrong here:
+  // /video/embed/abc.js renders the embed not-found document and
+  // /games/arithmix/<x>.js matches the game's catch-all page. Browsers ignore
+  // a CSP on non-document responses, so a static file carrying one costs
+  // nothing.
+  //
+  // The uncached-page branch below returns early too. /program_letter/ is why
+  // the CSP must precede it: that page carries the learner's name, so it is
+  // exactly the page that should not be missing frame-ancestors once chunk 4b
+  // enforces.
+  //
+  // The (site) and (embed) route groups get independently tuned policies — see
+  // common/csp.ts and RFC 0007 D8.
+  //
+  // routeGroup() normalises the /static rewrite prefix; the Surrogate-Key call
+  // below does not, so /static/courses/<id> gets html-pages without its
+  // per-item mitxonline tag and is not individually purgeable. That predates
+  // this and is left alone deliberately: normalising here would change which
+  // Surrogate-Key Fastly sees, which is a caching change wearing a CSP
+  // change's clothes.
+  if (!pathname.startsWith("/_next/") && pathname !== "/healthcheck") {
+    response.headers.set(
+      CSP_HEADER,
+      contentSecurityPolicy(routeGroup(pathname)),
+    )
+  }
+
+  if (!isPageRoute(pathname)) {
+    return response
   }
 
   if (
@@ -154,14 +191,12 @@ export function proxy(request: NextRequest) {
       request.nextUrl.pathname.startsWith(prefix),
     )
   ) {
-    const response = NextResponse.next()
     response.headers.set("Cache-Control", "private, no-store")
     return response
   }
 
   const cacheControl = `s-maxage=${getCacheSMaxageSeconds()}, stale-if-error=86400, stale-while-revalidate=86400`
 
-  const response = NextResponse.next()
   response.headers.set("Cache-Control", cacheControl)
 
   // All page routes share the html-pages tag so Fastly can purge them on
@@ -184,7 +219,8 @@ export const config = {
     /*
      * Run on all paths except Next.js internals (_next/static, _next/image)
      * which are handled before proxy by the Next.js router. Static file
-     * requests that slip through are filtered by isPageRoute() above.
+     * requests that slip through still get the CSP, which browsers ignore on
+     * non-documents, and are kept out of the cache headers by isPageRoute().
      */
     "/((?!_next/).*)",
   ],
