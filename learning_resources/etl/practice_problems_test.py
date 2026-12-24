@@ -5,9 +5,12 @@ import json
 import pytest
 
 from learning_resources.etl.practice_problems import (
+    ParsedProblem,
+    ProblemPart,
     clean_display_markdown,
     parse_structured_problems,
     read_structure_header,
+    without_repeats,
 )
 
 
@@ -203,3 +206,72 @@ def test_clean_display_markdown_region_without_image():
         "</details>\n<!-- /region -->\n\n\n\nAfter."
     )
     assert clean_display_markdown(markdown) == "Before.\n\nBoxed text.\n\nAfter."
+
+
+STATEMENT = (
+    "A satellite of mass $m$ moves in a circular orbit of radius $r$ around a"
+    " planet. Find its speed and the period of its orbit."
+)
+
+
+@pytest.mark.parametrize(
+    ("problem", "other", "repeats"),
+    [
+        # differences of formatting, case and figure
+        (
+            {"statement": f"**{STATEMENT.upper()}** ![a](https://x.org/a.png)"},
+            {"statement": STATEMENT},
+            True,
+        ),
+        # one question of a longer problem
+        (
+            {"statement": STATEMENT},
+            {
+                "statement": "Planets and moons attract each other.",
+                "parts": [ProblemPart("a", "Sketch it."), ProblemPart("b", STATEMENT)],
+            },
+            True,
+        ),
+        # its text is in the other's shared context
+        ({"statement": STATEMENT}, {"statement": "Do it.", "context": STATEMENT}, True),
+        # it adds an introduction, unlike the other's context
+        (
+            {"statement": f"Gravity acts between any two bodies in space. {STATEMENT}"},
+            {
+                "statement": STATEMENT,
+                "context": "Use the table of the planets' masses.",
+            },
+            True,
+        ),
+        (
+            {"statement": STATEMENT},
+            {
+                "statement": "Two blocks hang from a rope over a massless pulley."
+                " Find the acceleration of each block."
+            },
+            False,
+        ),
+        # too short to compare by share
+        ({"statement": "Find the speed."}, {"statement": STATEMENT}, False),
+        ({"statement": "Find the speed."}, {"statement": "Find the speed!"}, True),
+        # only a figure: nothing to compare
+        ({"statement": ""}, {"statement": ""}, False),
+    ],
+)
+def test_without_repeats(problem, other, repeats):
+    """Problems that repeat another are left out"""
+
+    def parsed(fields):
+        return ParsedProblem(
+            **{
+                "node_id": "n",
+                "number": "1",
+                "title": "",
+                "friendly_title": "",
+                **fields,
+            }
+        )
+
+    problems = [parsed(problem)]
+    assert without_repeats(problems, [parsed(other)]) == ([] if repeats else problems)
+    assert without_repeats(problems, []) == problems

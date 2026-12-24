@@ -10,6 +10,9 @@ from learning_resources.factories import LearningResourcePlatformFactory
 def etl_settings(settings):
     """Global ETL test settings"""
     settings.SKIP_TIKA = False
+    # no decision model server: practice problems load unassessed
+    settings.OL_LLM_SYSTEMONE_BASE_URL = ""
+    settings.OL_LLM_AZURE_DECISION_ENDPOINT = ""
     return settings
 
 

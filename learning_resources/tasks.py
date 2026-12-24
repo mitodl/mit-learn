@@ -36,6 +36,7 @@ from learning_resources.etl import (
     ovs,
     pipelines,
     podcast,
+    problem_assessment,
     shadow,
     warehouse_content_files,
     warehouse_guards,
@@ -92,6 +93,7 @@ from learning_resources.models import (
     ContentFile,
     LearningResource,
     LearningResourceRun,
+    PracticeProblem,
     Unit,
     VideoChannel,
 )
@@ -499,6 +501,46 @@ def get_ocw_courses(
         skip_content_files=skip_content_files,
         ocr_pdfs=ocr_pdfs,
     )
+
+
+@app.task(acks_late=True)
+def tag_practice_problem_concepts(practice_problem_ids: list[int]) -> int:
+    """
+    Tag practice problems with the concepts they practice, and reindex them.
+
+    A problem that fails is logged and skipped: it is queued again the next
+    time it is loaded.
+
+    Args:
+        practice_problem_ids (list of int): the PracticeProblem ids
+
+    Returns:
+        int: how many problems were tagged
+    """
+    tagged = 0
+    for problem in PracticeProblem.objects.filter(
+        id__in=practice_problem_ids, learning_resource__published=True
+    ).select_related("learning_resource", "content_file__run__learning_resource"):
+        run = problem.content_file.run if problem.content_file else None
+        if not run:
+            continue
+        course_title = run.learning_resource.title
+        checksum = problem_assessment.concepts_checksum(problem, course_title)
+        if problem.concepts_checksum == checksum:
+            # tagged since it was queued
+            continue
+        try:
+            concepts = problem_assessment.extract_concepts(problem, course_title)
+        except Exception:
+            log.exception("Could not tag concepts of practice problem %s", problem.id)
+            continue
+        problem.concepts = concepts
+        problem.concepts_checksum = checksum
+        # only its own fields: the problem may have been loaded again meanwhile
+        problem.save(update_fields=["concepts", "concepts_checksum", "updated_on"])
+        loaders.update_index(problem.learning_resource, newly_created=False)
+        tagged += 1
+    return tagged
 
 
 @app.task(bind=True, acks_late=True)

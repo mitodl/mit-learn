@@ -84,6 +84,7 @@ from learning_resources.etl.practice_problems_test import (
     _node,
     structured_markdown,
 )
+from learning_resources.etl.problem_assessment import concepts_checksum
 from learning_resources.etl.utils import get_s3_prefix_for_source
 from learning_resources.etl.xpro import _parse_datetime
 from learning_resources.factories import (
@@ -5009,6 +5010,66 @@ def test_load_learning_materials_practice_problems_reloaded(mocker, settings):
     assert LearningResource.objects.get(id=ids["1"]).published is False
 
 
+@pytest.fixture
+def mock_assess(mocker):
+    """Judge problem 2 unlikely to stand on its own, and problem 1 likely to"""
+
+    def assess(problem, _course_title):
+        problem.challenge_level = "foundational"
+        problem.standalone_probability = 0.1 if problem.number == "2" else 0.9
+
+    return mocker.patch(
+        "learning_resources.etl.loaders.assess_problem", side_effect=assess
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("mock_assess")
+def test_load_learning_materials_practice_problems_quality(
+    mocker, settings, django_capture_on_commit_callbacks
+):
+    """Problems unlikely to stand on their own are stored but not published"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    settings.PRACTICE_PROBLEM_MIN_STANDALONE_PROBABILITY = 0
+    run, content_file = _practice_problem_setup()
+    mock_index = mocker.patch("learning_resources.etl.loaders.update_index")
+    mock_tag = mocker.patch("learning_resources.tasks.tag_practice_problem_concepts")
+
+    # no threshold: the answers are only recorded
+    with django_capture_on_commit_callbacks(execute=True):
+        loaders.load_learning_materials(run, [content_file.id])
+    good = PracticeProblem.objects.get(number="1")
+    bad = PracticeProblem.objects.get(number="2")
+    assert good.challenge_level == "foundational"
+    assert bad.standalone_probability == 0.1
+    assert bad.learning_resource.published is True
+    mock_tag.delay.assert_called_once_with([good.id, bad.id])
+
+    # with one, a problem already published is unpublished
+    settings.PRACTICE_PROBLEM_MIN_STANDALONE_PROBABILITY = 0.5
+    mock_tag.reset_mock()
+    mock_index.reset_mock()
+    with django_capture_on_commit_callbacks(execute=True):
+        loaders.load_learning_materials(run, [content_file.id])
+    bad = PracticeProblem.objects.get(id=bad.id)
+    good = PracticeProblem.objects.get(id=good.id)
+    assert bad.learning_resource.published is False
+    assert good.learning_resource.published is True
+    assert list(run.learning_resource.children.values_list("child_id", flat=True)) == [
+        good.learning_resource_id
+    ]
+    mock_index.assert_any_call(bad.learning_resource, False)  # noqa: FBT003
+    mock_tag.delay.assert_called_once_with([good.id])
+
+    # concepts are not read again while the problem is the same
+    good.concepts_checksum = concepts_checksum(good, run.learning_resource.title)
+    good.save()
+    mock_tag.reset_mock()
+    with django_capture_on_commit_callbacks(execute=True):
+        loaders.load_learning_materials(run, [content_file.id])
+    mock_tag.delay.assert_not_called()
+
+
 @pytest.mark.django_db
 def test_load_learning_materials_practice_problems_topics(
     mocker, settings, no_decision_model_topics
@@ -5125,6 +5186,63 @@ def test_load_learning_materials_problems_with_solutions(mocker, settings):
     problems = PracticeProblem.objects.filter(content_file=content_file)
     assert sorted(p.number for p in problems) == ["1", "2"]
     assert all(p.learning_resource.published for p in problems)
+
+
+ORBIT = (
+    "A satellite of mass $m$ moves in a circular orbit of radius $r$ around a"
+    " planet. Find its speed and the period of its orbit."
+)
+PULLEY = (
+    "Two blocks hang from a rope over a massless pulley without friction. Find the"
+    " acceleration of each block after they are released from rest."
+)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("solution_tag", ["Problem Set Solutions", "Exam Solutions"])
+def test_load_learning_materials_answer_key_repeats(mocker, settings, solution_tag):
+    """An answer key adds only the problems its course's question files lack"""
+    settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS = True
+    mocker.patch("learning_resources.etl.loaders.update_index")
+    markdown = structured_markdown().replace("A car moves at speed $v_0$.", ORBIT)
+    run, question_file = _practice_problem_setup(markdown)
+    answer_key = ContentFileFactory.create(
+        run=run,
+        content_tags=[
+            LearningResourceContentTagFactory.create(name="Problem Sets"),
+            LearningResourceContentTagFactory.create(name=solution_tag),
+        ],
+        content_type=CONTENT_TYPE_FILE,
+        file_extension=".pdf",
+        image_src=None,
+        content=markdown.replace("Compute $\\int_0^1 x\\,dx$.", PULLEY),
+    )
+
+    def published_numbers():
+        return sorted(
+            PracticeProblem.objects.filter(
+                content_file=answer_key, learning_resource__published=True
+            ).values_list("number", flat=True)
+        )
+
+    # while the question file has no problems, the key's are all there is
+    ContentFile.objects.filter(id=question_file.id).update(content="not converted")
+    loaders.load_learning_materials(run, [question_file.id, answer_key.id])
+    assert published_numbers() == ["1", "2"]
+
+    ContentFile.objects.filter(id=question_file.id).update(content=markdown)
+    loaders.load_learning_materials(run, [question_file.id, answer_key.id])
+    assert published_numbers() == ["2"]
+    assert (
+        question_file.practice_problems.filter(
+            learning_resource__published=True
+        ).count()
+        == 2
+    )
+
+    # a question file that failed to load this time still has its problems
+    loaders.load_learning_materials(run, [answer_key.id])
+    assert published_numbers() == ["2"]
 
 
 @pytest.mark.django_db

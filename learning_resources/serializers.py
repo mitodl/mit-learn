@@ -31,6 +31,7 @@ from learning_resources.constants import (
     LearningResourceType,
     LevelType,
     Pace,
+    PracticeProblemChallengeLevel,
 )
 from learning_resources.utils import (
     BLANK_SLUG_PATH_SEGMENT,
@@ -639,6 +640,12 @@ class PracticeProblemSerializer(serializers.ModelSerializer):
     """Serializer for the PracticeProblem model; its solution is not shown"""
 
     parts = PracticeProblemPartSerializer(many=True, read_only=True)
+    challenge_level = serializers.ChoiceField(
+        choices=PracticeProblemChallengeLevel.as_tuple(),
+        read_only=True,
+        allow_blank=True,
+        help_text="Its challenge level; blank if it was not judged",
+    )
     source = serializers.SerializerMethodField()
 
     @extend_schema_field(PracticeProblemSourceSerializer)
@@ -668,6 +675,8 @@ class PracticeProblemSerializer(serializers.ModelSerializer):
             "pages",
             "topics",
             "points",
+            "challenge_level",
+            "concepts",
             "source",
         )
         read_only_fields = fields
