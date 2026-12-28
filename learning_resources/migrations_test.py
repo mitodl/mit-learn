@@ -1,4 +1,4 @@
-"""Tests for the Explore page slots added in 0151_explore_featured_lists"""
+"""Tests for the Explore page slot migrations (0151 and 0152)"""
 
 import importlib
 
@@ -99,3 +99,42 @@ def test_reverse_then_forward_restores_the_slots():
     assert {slot.slug: slot.description for slot in slots} == migration.SLOTS
     explore = models.FeaturedList.objects.get(slug="explore")
     assert explore.description == migration.EXPLORE_DESCRIPTION_AFTER
+
+
+watch_migration = importlib.import_module(
+    "learning_resources.migrations.0152_explore_watch_shorts_description"
+)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (watch_migration.DESCRIPTION_BEFORE, watch_migration.DESCRIPTION_AFTER),
+        ("Written by an editor.", "Written by an editor."),
+    ],
+)
+def test_update_watch_description(before, after):
+    """Only 0151's text for explore-watch gains the shorts player"""
+    models.FeaturedList.objects.filter(slug="explore-watch").update(description=before)
+
+    watch_migration.update_description(apps, None)
+
+    slot = models.FeaturedList.objects.get(slug="explore-watch")
+    assert slot.description == after
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (watch_migration.DESCRIPTION_AFTER, watch_migration.DESCRIPTION_BEFORE),
+        ("Written by an editor.", "Written by an editor."),
+    ],
+)
+def test_restore_watch_description(before, after):
+    """The reverse restores 0151's text, unless an editor rewrote it"""
+    models.FeaturedList.objects.filter(slug="explore-watch").update(description=before)
+
+    watch_migration.restore_description(apps, None)
+
+    slot = models.FeaturedList.objects.get(slug="explore-watch")
+    assert slot.description == after
