@@ -42,14 +42,14 @@ jobs:
           } > comment_body.md
       - name: Find existing comment
         id: find_comment
-        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4
+        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           issue-number: ${{ github.event.pull_request.number }}
           body-includes: "## OpenAPI Changes"
       - name: Post changes as comment
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5
+        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
         # Even if no changes, make sure to update old comment if it was found.
         if: steps.oasdif_changelog.outputs.summary || steps.find_comment.outputs.comment-id
         with:
