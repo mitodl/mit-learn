@@ -192,7 +192,9 @@ def _fetch_rows(conn, query, params, batch_size):
         cur.close()
 
 
-def iter_rows(conn, view_name, *, since=None, where=None, batch_size=1000):
+def iter_rows(  # noqa: PLR0913
+    conn, view_name, *, columns=(), since=None, where=None, batch_size=1000
+):
     """Iterate over rows in a warehouse view as column-keyed dicts.
 
     The connection's default cursor reads the whole result into memory at
@@ -207,6 +209,8 @@ def iter_rows(conn, view_name, *, since=None, where=None, batch_size=1000):
             name also works if the connection's default database supplies
             the catalog. Must contain only alphanumeric characters,
             underscores, and dots.
+        columns (Sequence[str]): The columns to read, every column when empty.
+            Each is quoted, so a reserved word such as ``key`` reads.
         since (datetime | None): If given, only rows whose ``last_modified``
             column is greater than this timestamp are returned — every
             ``integrations__learn__*`` view exposes ``last_modified`` per the
@@ -220,10 +224,15 @@ def iter_rows(conn, view_name, *, since=None, where=None, batch_size=1000):
         dict: One row, keyed by column name.
 
     Raises:
-        ValueError: If *view_name* or a column in *where* contains characters
-            that could allow SQL injection.
+        ValueError: If *view_name*, a column, or a column in *where* contains
+            characters that could allow SQL injection.
     """
     _check_view_name(view_name)
+    for column in columns:
+        if not _SAFE_NAME_PART.match(column):
+            msg = f"Unsafe column name: {column!r}"
+            raise ValueError(msg)
+    selected = ", ".join(f"`{column}`" for column in columns) or "*"
     conditions, params = _equal_conditions(where)
     if since is not None:
         # `since` is produced by our own watermark tracking, never user
@@ -235,7 +244,7 @@ def iter_rows(conn, view_name, *, since=None, where=None, batch_size=1000):
         watermark = since.strftime(_WATERMARK_SQL_FORMAT)[:-3]
         conditions.append(f"last_modified > '{watermark}'")
 
-    query = f"SELECT * FROM {view_name}"  # noqa: S608
+    query = f"SELECT {selected} FROM {view_name}"  # noqa: S608
     if conditions:
         query += f" WHERE {' AND '.join(conditions)}"
     yield from _fetch_rows(conn, query, params, batch_size)
