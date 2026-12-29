@@ -3,10 +3,13 @@ learning_resources permissions tests
 """
 
 import pytest
-from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.models import AnonymousUser, Group
 from django.http import Http404
 
-from learning_resources.constants import PrivacyLevel
+from learning_resources.constants import (
+    GROUP_CONTENT_FILE_CONTENT_VIEWERS,
+    PrivacyLevel,
+)
 from learning_resources.factories import (
     LearningPathFactory,
     UserListFactory,
@@ -17,6 +20,7 @@ from learning_resources.permissions import (
     HasLearningPathPermissions,
     HasUserListItemPermissions,
     HasUserListPermissions,
+    IsAdminOrContentFileContentViewer,
     is_learning_path_editor,
 )
 from learning_resources.utils import update_editor_group
@@ -213,3 +217,33 @@ def test_userlistitems_object_permissions(
     assert HasUserListItemPermissions().has_object_permission(
         request, view, userlist_item
     ) is (is_author or (is_safe and privacy_level == PrivacyLevel.unlisted.value))
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("kind", "allowed"),
+    [
+        ("anonymous", False),
+        ("learner", False),
+        ("viewer", True),
+        ("staff", True),
+        ("superuser", True),
+    ],
+)
+def test_is_admin_or_content_file_content_viewer(mocker, kind, allowed):
+    """Only staff and content file viewers may see what content files say"""
+    if kind == "anonymous":
+        user = AnonymousUser()
+    else:
+        user = UserFactory.create(
+            is_staff=kind == "staff", is_superuser=kind == "superuser"
+        )
+    if kind == "viewer":
+        group, _ = Group.objects.get_or_create(name=GROUP_CONTENT_FILE_CONTENT_VIEWERS)
+        user.groups.add(group)
+    request = mocker.MagicMock(user=user)
+
+    assert (
+        IsAdminOrContentFileContentViewer().has_permission(request, mocker.MagicMock())
+        is allowed
+    )

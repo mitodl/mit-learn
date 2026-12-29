@@ -19,7 +19,7 @@ from drf_spectacular.utils import (
     inline_serializer,
 )
 from grpc._channel import _InactiveRpcError
-from rest_framework import serializers, views, viewsets
+from rest_framework import mixins, serializers, views, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.filters import OrderingFilter
@@ -53,6 +53,7 @@ from learning_resources.etl.podcast import generate_aggregate_podcast_rss
 from learning_resources.exceptions import WebhookException
 from learning_resources.filters import (
     ContentFileFilter,
+    CourseProfileFilter,
     FeaturedListFilter,
     LearningResourceFilter,
     TopicFilter,
@@ -71,6 +72,8 @@ from learning_resources.models import (
     LearningResourceRun,
     LearningResourceSchool,
     LearningResourceTopic,
+    ProfileClaim,
+    RunProfile,
     TutorProblemFile,
     Unit,
     UnitContentFile,
@@ -85,6 +88,7 @@ from learning_resources.permissions import (
 )
 from learning_resources.serializers import (
     ContentFileSerializer,
+    CourseProfileSerializer,
     CourseResourceSerializer,
     CredentialMetadataRequestSerializer,
     CredentialMetadataSerializer,
@@ -1225,6 +1229,41 @@ class UnitViewSet(viewsets.ReadOnlyModelViewSet):
                 )
             )
         return queryset
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="List",
+        description="Get the profiles of learning resources, filtered by"
+        " readable id and platform. Only ready profiles are listed.",
+    ),
+)
+class CourseProfileViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """
+    Course profiles: what a course's best run teaches and assumes, for the
+    syllabus bot. Limited to staff and content file viewers, as content file
+    search is, since the profile quotes and summarizes content files.
+    """
+
+    serializer_class = CourseProfileSerializer
+    permission_classes = (permissions.IsAdminOrContentFileContentViewer,)
+    filter_backends = [MultipleOptionsFilterBackend]
+    filterset_class = CourseProfileFilter
+
+    def get_queryset(self):
+        """Ready profiles, newest first, with their claims in order"""
+        return (
+            RunProfile.objects.filter(status=RunProfile.Status.READY)
+            .select_related("run__learning_resource")
+            .prefetch_related(
+                Prefetch(
+                    "claims",
+                    queryset=ProfileClaim.objects.select_related("unit").order_by("id"),
+                    to_attr="ordered_claims",
+                )
+            )
+            .order_by("-updated_on", "-id")
+        )
 
 
 @extend_schema_view(

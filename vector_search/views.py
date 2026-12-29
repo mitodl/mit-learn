@@ -10,11 +10,10 @@ from django.utils.decorators import method_decorator
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from qdrant_client import models
 from rest_framework.decorators import action
-from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from authentication.decorators import blocked_ip_exempt
-from learning_resources.constants import GROUP_CONTENT_FILE_CONTENT_VIEWERS
+from learning_resources.permissions import IsAdminOrContentFileContentViewer
 from main.utils import cache_page_for_anonymous_users, db_sync_to_async
 from main.views import AsyncAPIView
 from vector_search.constants import (
@@ -947,15 +946,6 @@ class ContentFilesVectorSearchView(QdrantView):
     """
     Vector Search for content
     """
-
-    class IsAdminOrContentFileContentViewer(BasePermission):
-        def has_permission(self, request, view):  # noqa: ARG002
-            user = request.user
-            if not user or not user.is_authenticated:
-                return False
-            if user.is_staff or user.is_superuser:
-                return True
-            return user.groups.filter(name=GROUP_CONTENT_FILE_CONTENT_VIEWERS).exists()
 
     permission_classes = (IsAdminOrContentFileContentViewer,)
 

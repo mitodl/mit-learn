@@ -32,7 +32,10 @@ from learning_resources.profiles.claims import (
     get_or_create_extraction,
     load_extractor,
 )
-from learning_resources.profiles.schemas import RunExtraction
+from learning_resources.profiles.schemas import (
+    NO_PREREQUISITES_STATEMENT,
+    RunExtraction,
+)
 from learning_resources.profiles.unit_claims import (
     CLAIM_PREFIXES,
 )
@@ -54,8 +57,6 @@ CLAIM_KINDS = {
 }
 # a coverage limitation may cite this when no claim fits
 CONTEXT_NOTES_ID = "ctx:notes"
-# the kind of a context prerequisite statement that says there are none
-NO_PREREQUISITES_STATEMENT = "explicitly_none"
 
 
 @dataclass(frozen=True)

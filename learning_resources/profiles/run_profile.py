@@ -58,10 +58,10 @@ from learning_resources.models import (
 from learning_resources.profiles.run_claims import (
     CLAIM_KINDS,
     CONTEXT_NOTES_ID,
-    NO_PREREQUISITES_STATEMENT,
     ContextClaim,
     context_claims,
 )
+from learning_resources.profiles.schemas import NO_PREREQUISITES_STATEMENT
 from learning_resources.profiles.sources import read_text_checksum, unit_source_files
 from main.utils import checksum_for_content
 

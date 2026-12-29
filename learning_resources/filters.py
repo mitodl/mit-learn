@@ -26,6 +26,7 @@ from learning_resources.models import (
     ContentFile,
     FeaturedList,
     LearningResource,
+    RunProfile,
     Unit,
     UnitContentFile,
 )
@@ -321,4 +322,24 @@ class FeaturedListFilter(FilterSet):
 
     class Meta:
         model = FeaturedList
+        fields = []
+
+
+class CourseProfileFilter(FilterSet):
+    """Course profile filter"""
+
+    readable_id = CharInFilter(
+        label="The readable id of the learning resource the profile is of",
+        field_name="run__learning_resource__readable_id",
+    )
+
+    platform = MultipleChoiceFilter(
+        label="The platform of the learning resource the profile is of",
+        field_name="run__learning_resource__platform",
+        lookup_expr="exact",
+        choices=([(platform.name, platform.value) for platform in PlatformType]),
+    )
+
+    class Meta:
+        model = RunProfile
         fields = []
