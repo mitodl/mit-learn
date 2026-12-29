@@ -532,6 +532,31 @@ def canvas_course_folder(key: str) -> str:
     )
 
 
+def latest_canvas_archives(archives, course_folders=None) -> dict:
+    """
+    Pick each course folder's newest .imscc archive from an S3 listing. Of two
+    archives modified at the same time, the one listed later wins.
+
+    Args:
+        archives (iterable): S3 object summaries with key and last_modified
+        course_folders (list of str or None): if set, only these folders
+
+    Returns:
+        dict: course folder -> its newest archive's object summary
+    """
+    latest = {}
+    for archive in archives:
+        course_folder = canvas_course_folder(archive.key)
+        if not archive.key.endswith("imscc") or (
+            course_folders and course_folder not in course_folders
+        ):
+            continue
+        current = latest.get(course_folder)
+        if current is None or archive.last_modified >= current.last_modified:
+            latest[course_folder] = archive
+    return latest
+
+
 def _url_config_key(item):
     """
     Get the key to look up an item from the url_config dictionary
