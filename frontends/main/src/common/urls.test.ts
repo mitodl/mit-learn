@@ -13,6 +13,7 @@ import {
   canonicalResourceDrawerUrl,
   carrySearchParams,
   resourceDrawerSearch,
+  safeNextUrl,
 } from "./urls"
 
 const MITOL_API_BASE_URL = process.env.NEXT_PUBLIC_MITOL_API_BASE_URL
@@ -66,6 +67,50 @@ test.each([
     expect(auth({ next: loginNext, signupNext })).toBe(expected)
   },
 )
+
+test("auth keeps every value of a repeated search param", () => {
+  const searchParams = new URLSearchParams("topic=Math&topic=Physics&q=waves")
+  const url = new URL(auth({ next: { pathname: "/search", searchParams } }))
+  const next = new URL(url.searchParams.get("next")!)
+  expect(next.search).toBe("?topic=Math&topic=Physics&q=waves")
+})
+
+test.each([
+  { skipOnboarding: true, expected: "1" },
+  { skipOnboarding: false, expected: null },
+  { skipOnboarding: undefined, expected: null },
+])(
+  "auth sets skip_onboarding only when asked ($skipOnboarding)",
+  ({ skipOnboarding, expected }) => {
+    const next = { pathname: "/", searchParams: null }
+    const url = new URL(auth({ next, skipOnboarding }))
+    expect(url.searchParams.get("skip_onboarding")).toBe(expected)
+  },
+)
+
+const ORIGIN = process.env.NEXT_PUBLIC_ORIGIN
+test.each([
+  { next: `${ORIGIN}/search?q=a#b`, expected: `${ORIGIN}/search?q=a#b` },
+  { next: "/search?q=a", expected: `${ORIGIN}/search?q=a` },
+  { next: "https://ocw.mit.edu/a/", expected: "https://ocw.mit.edu/a/" },
+  {
+    next: "https://live-qa.ocw.mit.edu/a/",
+    expected: "https://live-qa.ocw.mit.edu/a/",
+  },
+  { next: null, expected: null },
+  { next: "", expected: null },
+  { next: "https://evil.example.com/", expected: null },
+  { next: "//evil.example.com/", expected: null },
+  { next: "/\\evil.example.com/", expected: null },
+  { next: "https://evilocw.mit.edu/", expected: null },
+  { next: "https://ocw.mit.edu.example.com/", expected: null },
+  { next: "https://ocw.mit.edu@example.com/", expected: null },
+  { next: "http://ocw.mit.edu/", expected: null },
+  { next: "javascript:alert(1)", expected: null },
+  { next: "https://", expected: null },
+])("safeNextUrl($next) is $expected", ({ next, expected }) => {
+  expect(safeNextUrl(next)).toBe(expected)
+})
 
 test.each([
   {

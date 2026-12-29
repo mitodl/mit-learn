@@ -383,6 +383,10 @@ export type LoginUrlOpts = {
    * URL to redirect to after signup, overriding `next` for signup if provided.
    */
   signupNext?: UrlDescriptor
+  /**
+   * Send a new user straight to their destination instead of to onboarding.
+   */
+  skipOnboarding?: boolean
 }
 
 const stringifyUrlDescriptor = (val: UrlDescriptor) => {
@@ -393,7 +397,7 @@ const stringifyUrlDescriptor = (val: UrlDescriptor) => {
   const url = new URL(requiredEnv("NEXT_PUBLIC_ORIGIN"))
   url.pathname = val.pathname
   if (val.searchParams) {
-    val.searchParams.forEach((v, k) => url.searchParams.set(k, v))
+    val.searchParams.forEach((v, k) => url.searchParams.append(k, v))
   }
   return url.toString()
 }
@@ -407,14 +411,41 @@ const stringifyUrlDescriptor = (val: UrlDescriptor) => {
  *    for values to skip them if desired.
  */
 export const auth = (opts: LoginUrlOpts) => {
-  const { next: loginNext, signupNext } = opts
+  const { next: loginNext, signupNext, skipOnboarding } = opts
 
   const url = new URL(LOGIN)
   url.searchParams.set("next", stringifyUrlDescriptor(loginNext))
   if (signupNext) {
     url.searchParams.set("signup_next", stringifyUrlDescriptor(signupNext))
   }
+  if (skipOnboarding) {
+    url.searchParams.set("skip_onboarding", "1")
+  }
   return url.toString()
+}
+
+const isOcwUrl = ({ protocol, hostname }: URL) =>
+  protocol === "https:" &&
+  (hostname === "ocw.mit.edu" || hostname.endsWith(".ocw.mit.edu"))
+
+/**
+ * Returns a `?next=` value as an absolute URL if we may send the user there,
+ * or null.
+ *
+ * Anyone can write a link with a `next`, so only Learn itself and OCW, whose
+ * users log in through Learn, are allowed.
+ */
+export const safeNextUrl = (next: string | null): string | null => {
+  if (!next) return null
+  const origin = requiredEnv("NEXT_PUBLIC_ORIGIN")
+  let url: URL
+  try {
+    url = new URL(next, origin)
+  } catch {
+    return null
+  }
+  const isAllowed = url.origin === new URL(origin).origin || isOcwUrl(url)
+  return isAllowed ? url.toString() : null
 }
 
 /**

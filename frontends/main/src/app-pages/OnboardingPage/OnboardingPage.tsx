@@ -20,7 +20,7 @@ import { Button, ButtonLoadingIcon, VisuallyHidden } from "@mitodl/smoot-design"
 
 import { RiArrowRightLine, RiArrowLeftLine } from "@remixicon/react"
 import { useProfileMeMutation, useProfileMeQuery } from "api/hooks/profile"
-import { DASHBOARD_HOME } from "@/common/urls"
+import { DASHBOARD_HOME, safeNextUrl } from "@/common/urls"
 
 import { useFormik } from "formik"
 import { useLearningResourceTopics } from "api/hooks/learningResources"
@@ -157,7 +157,7 @@ const OnboardingPage: React.FC = () => {
   const [activeStep, setActiveStep] = React.useState<number>(0)
   const router = useRouter()
   const searchParams = useAppSearchParams()
-  const nextUrl = searchParams.get("next")
+  const nextUrl = safeNextUrl(searchParams.get("next"))
 
   const formik = useFormik({
     enableReinitialize: true,
@@ -179,11 +179,7 @@ const OnboardingPage: React.FC = () => {
       if (activeStep < NUM_STEPS - 1) {
         setActiveStep((prevActiveStep) => prevActiveStep + 1)
       } else {
-        if (nextUrl) {
-          router.push(nextUrl)
-        } else {
-          router.push(DASHBOARD_HOME)
-        }
+        router.push(nextUrl ?? DASHBOARD_HOME)
       }
     },
     validateOnChange: false,
