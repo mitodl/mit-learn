@@ -8,7 +8,6 @@ from keycloak.exceptions import KeycloakError
 from mitol.keycloak import api as keycloak_api
 from requests.exceptions import RequestException
 
-from authentication.hooks import get_plugin_manager
 from profiles import api as profile_api
 
 User = get_user_model()
@@ -88,15 +87,3 @@ def is_sso_user(user) -> bool:
     user.is_sso_user = is_sso
     user.save(update_fields=["is_sso_user", "updated_on"])
     return is_sso
-
-
-def user_created_actions(*, user, details, **kwargs):
-    """
-    Trigger plugins when a user is created
-    """
-    if kwargs.get("is_new"):
-        pm = get_plugin_manager()
-        hook = pm.hook
-        hook.user_created(user=user, user_data={"profile": details})
-    else:
-        profile_api.ensure_profile(user=user, profile_data=details)

@@ -1,7 +1,6 @@
 """Project conftest"""
 
 # pylint: disable=wildcard-import, unused-wildcard-import
-from types import SimpleNamespace
 
 import pytest
 from django.core import mail
@@ -48,8 +47,11 @@ def _use_dummy_redis_cache_backend(settings):
 
 
 @pytest.fixture(autouse=True)
-def mock_apsisix_auth(mocker):
-    """Mock the Apisix header login/logout functions."""
-    mock_login = mocker.patch("main.middleware.apisix_user.login")
-    mock_logout = mocker.patch("main.middleware.apisix_user.logout")
-    return SimpleNamespace(login=mock_login, logout=mock_logout)
+def _disable_gateway_middleware(settings):
+    """
+    Let client.force_login() sessions through without an X-Userinfo header.
+
+    ApisixUserMiddleware otherwise ends a session whose request has no header.
+    authentication/gateway_test.py turns it back on.
+    """
+    settings.MITOL_APIGATEWAY_DISABLE_MIDDLEWARE = True

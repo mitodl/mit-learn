@@ -67,9 +67,9 @@ class Command(BaseCommand):
     without one.
 
     mitol-django-scim releases before global_id was stamped on create left the
-    Keycloak subject only in scim_external_id. The APISIX middleware links such
-    a row when its user logs in, but most never have, so they stay invisible to
-    anything that looks users up by global_id.
+    Keycloak subject only in scim_external_id. Nothing links such a row when its
+    user logs in: the gateway looks users up by global_id, and creating a second
+    account fails on the username they share, so the user can't log in.
 
     Rows whose external id is already another row's global_id, or is shared
     with another unlinked row, are skipped and listed. Those are duplicate

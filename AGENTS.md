@@ -277,7 +277,7 @@ MIT Learn uses **Keycloak** for authentication with **APISIX** as an API gateway
 
 1. User authenticates via Keycloak (OAuth2/OIDC)
 2. APISIX validates tokens and adds user info headers
-3. Django middleware (`main.middleware.apisix_user`) creates/updates Django user from headers
+3. Django middleware (`mitol.apigateway`, from mitol-django-apigateway) creates/updates Django user from headers
 
 See `README-keycloak.md` for full setup.
 

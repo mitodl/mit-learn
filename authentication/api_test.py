@@ -60,22 +60,6 @@ def test_create_user_errors(mocker, mock_method):
     assert Profile.objects.count() == 0
 
 
-@pytest.mark.parametrize("is_new", [True, False])
-def test_user_created_actions(mocker, is_new):
-    """
-    Tests that user_created_actions creates a favorites list for new users only
-    """
-    user = UserFactory.create()
-    kwargs = {
-        "user": user,
-        "is_new": is_new,
-        "details": {},
-    }
-
-    api.user_created_actions(**kwargs)
-    assert user.user_lists.count() == (1 if is_new else 0)
-
-
 @pytest.fixture
 def mock_keycloak_admin(mocker):
     """Mock the Keycloak admin client used for federated identity lookups"""

@@ -7,12 +7,12 @@ from base64 import urlsafe_b64encode
 from urllib.parse import urlparse, urlunparse
 
 from django.conf import settings
-from django.contrib.auth import logout
 from django.shortcuts import redirect
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme, urlencode
-from django.views import View
+from django.utils.http import urlencode
 from django.views.generic.base import RedirectView
+from mitol.apigateway.api import decode_x_header
+from mitol.apigateway.views import ApiGatewayLoginView, get_redirect_url
 
 from authentication.api import is_sso_user
 from authentication.constants import (
@@ -25,122 +25,61 @@ from authentication.constants import (
     AccountActionStatus,
     parse_account_action,
 )
-from main.middleware.apisix_user import ApisixUserMiddleware, decode_apisix_headers
 from profiles.tasks import send_welcome_email
 
 log = logging.getLogger(__name__)
 
 
-def get_redirect_url(request, param_names):
+class CustomLoginView(ApiGatewayLoginView):
     """
-    Get the redirect URL from the request.
+    Redirect the user to the appropriate url after login.
 
-    Args:
-        request: Django request object
-        param_names: Names of the GET parameter or cookie to look for the redirect URL;
-            first match will be used.
-
-    Returns:
-        str: Redirect URL
+    A first login goes through onboarding, unless the learner is skipping it or
+    belongs to an organization. The account is reported as new either way: by
+    the onboarding page, or by the destination when onboarding isn't shown.
     """
-    for param_name in param_names:
-        next_url = request.GET.get(param_name)
-        if next_url and url_has_allowed_host_and_scheme(
-            next_url, allowed_hosts=settings.ALLOWED_REDIRECT_HOSTS
+
+    def get(self, request, *args, **kwargs):
+        """Redirect the user, ending the gateway session of one Learn refused"""
+        if not request.user.is_authenticated and request.META.get(
+            settings.MITOL_APIGATEWAY_USERINFO_HEADER_NAME
         ):
-            return next_url
+            # The gateway has a session, but Learn won't log that user in (e.g.
+            # they're inactive). A restricted page in next would send them back
+            # here without end, so log them out and drop next.
+            return redirect(settings.MITOL_APIGATEWAY_LOGOUT_URL)
+        return super().get(request, *args, **kwargs)
 
-    return "/app"
+    def is_first_login(self, request):
+        """Return True if the user has never logged in to Learn"""
+        return not request.user.profile.has_logged_in
 
+    def should_skip_onboarding(self, request):
+        """Organization members skip onboarding, as does ?skip_onboarding=1"""
+        userinfo = decode_x_header(request) or {}
+        return bool(userinfo.get("organization")) or super().should_skip_onboarding(
+            request
+        )
 
-class CustomLogoutView(View):
-    """
-    Log out the user from django
-    """
-
-    def get(
+    def get_onboarding_redirect_url(
         self,
-        request,
-        *args,  # noqa: ARG002
-        **kwargs,  # noqa: ARG002
+        request,  # noqa: ARG002
+        onboarding_url,
+        next_url,
     ):
-        """
-        GET endpoint reached after logging a user out from Keycloak
-        """
-        user = getattr(request, "user", None)
-        user_redirect_url = get_redirect_url(request, ["next"])
-        if user and user.is_authenticated:
-            logout(request)
-        if request.META.get(ApisixUserMiddleware.header):
-            # Still logged in via Apisix/Keycloak, so log out there as well
-            return redirect(settings.OIDC_LOGOUT_URL)
-        else:
-            return redirect(user_redirect_url)
+        """Return the onboarding URL with next and the new-account marker"""
+        return with_query_params(onboarding_url, {"next": next_url, "is_new_user": "1"})
 
+    def get_first_login_redirect_url(self, request, next_url):  # noqa: ARG002
+        """Return next with the new-account marker"""
+        return with_query_params(next_url, {"is_new_user": "1"})
 
-class CustomLoginView(View):
-    """
-    Redirect the user to the appropriate url after login
-    """
-
-    header = "HTTP_X_USERINFO"
-
-    def get(
-        self,
-        request,
-        *args,  # noqa: ARG002
-        **kwargs,  # noqa: ARG002
-    ):
-        """
-        GET endpoint for logging a user in.
-        """
-        if request.user.is_anonymous and request.path != settings.LOGIN_URL:
-            # The gateway always requires authentication on LOGIN_URL, but not
-            # on every variant of it (the local APISIX config passes /login/
-            # through unauthenticated). Send the user through the gateway's
-            # login path rather than on to `next` without logging them in.
-            # LOGIN_URL itself is excluded because sending an anonymous user
-            # there again would only loop back here.
-            query = request.GET.urlencode()
-            return redirect(
-                f"{settings.LOGIN_URL}?{query}" if query else settings.LOGIN_URL
-            )
-
-        redirect_url = get_redirect_url(request, ["next"])
-        signup_redirect_url = get_redirect_url(request, ["signup_next", "next"])
-        should_skip_onboarding = request.GET.get("skip_onboarding", "0") != "0"
-        if not request.user.is_anonymous:
-            profile = request.user.profile
-
-            apisix_header = decode_apisix_headers(request, self.header)
-
-            # Check if user belongs to any organizations
-            user_organizations = (
-                apisix_header.get("organizations", {}) if apisix_header else {}
-            )
-
-            if user_organizations:
-                should_skip_onboarding = True
-
-            if not profile.has_logged_in:
-                if should_skip_onboarding:
-                    # Onboarding normally reports the new account; tell the
-                    # destination page instead.
-                    redirect_url = with_query_params(
-                        signup_redirect_url, {"is_new_user": "1"}
-                    )
-                else:
-                    params = urlencode(
-                        {"next": signup_redirect_url, "is_new_user": "1"}
-                    )
-                    redirect_url = f"{settings.MITOL_NEW_USER_LOGIN_URL}?{params}"
-                    profile.save()
-
-                send_welcome_email.delay(request.user.id)
-                profile.has_logged_in = True
-                profile.save()
-
-        return redirect(redirect_url)
+    def handle_first_login(self, request):
+        """Send the welcome email and record the login"""
+        send_welcome_email.delay(request.user.id)
+        profile = request.user.profile
+        profile.has_logged_in = True
+        profile.save()
 
 
 def get_account_action_redirect_url(request):
@@ -149,13 +88,10 @@ def get_account_action_redirect_url(request):
 
     Defaults to the dashboard settings page, where the action was started from.
     """
-    next_url = request.GET.get("next")
-    if next_url and url_has_allowed_host_and_scheme(
-        next_url, allowed_hosts=settings.ALLOWED_REDIRECT_HOSTS
-    ):
-        return next_url
-
-    return f"{settings.APP_BASE_URL.removesuffix('/')}{ACCOUNT_SETTINGS_PATH}"
+    return get_redirect_url(
+        request,
+        default=f"{settings.APP_BASE_URL.removesuffix('/')}{ACCOUNT_SETTINGS_PATH}",
+    )
 
 
 def with_query_params(url, params):

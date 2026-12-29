@@ -7,137 +7,12 @@ from unittest.mock import MagicMock
 from urllib.parse import parse_qs, quote, urljoin, urlparse
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from django.urls import Resolver404, resolve, reverse
 from django.utils.http import urlencode
 
-from authentication.views import CustomLoginView, get_redirect_url
-
-
-@pytest.mark.parametrize(
-    ("param_names", "expected_redirect"),
-    [
-        (["exists-a"], "/url-a"),
-        (["exists-b"], "/url-b"),
-        (["exists-a", "exists-b"], "/url-a"),
-        (["exists-b", "exists-a"], "/url-b"),
-        (["not-exists-x", "exists-a"], "/url-a"),
-        (["not-exists-x", "not-exists-y"], "/app"),
-        # With disallowed hosts in the params
-        (["disallowed-1"], "/app"),
-        (["not-exists-x", "disallowed-1"], "/app"),
-        (["disallowed-1", "exists-a"], "/url-a"),
-        (["allowed-2"], "https://good.com/url-2"),
-    ],
-)
-def test_get_redirect_url(mocker, param_names, expected_redirect, settings):
-    """Next url should be respected if host is allowed"""
-    GET = {
-        "exists-a": "/url-a",
-        "exists-b": "/url-b",
-        "exists-c": "/url-c",
-        "disallowed-a": "https://malicious.com/url-1",
-        "allowed-2": "https://good.com/url-2",
-    }
-    settings.ALLOWED_REDIRECT_HOSTS = ["good.com"]
-
-    mock_request = mocker.MagicMock(GET=GET)
-    assert get_redirect_url(mock_request, param_names) == expected_redirect
-
-
-@pytest.mark.parametrize(
-    "test_params",
-    [
-        # has_apisix_header, next_url
-        (True, "/search"),
-        (True, None),
-        (False, "/search"),
-        (False, None),
-    ],
-)
-def test_logout(mocker, client, user, test_params, settings):
-    """User should be properly redirected and logged out"""
-    has_apisix_header, next_url = test_params
-    header_str = b64encode(
-        json.dumps(
-            {
-                "username": user.username,
-                "email": user.email,
-                "global_id": user.global_id,
-            }
-        ).encode()
-    )
-    mock_logout = mocker.patch("authentication.views.logout")
-    client.force_login(user)
-    response = client.get(
-        f"/logout/?next={next_url or ''}",
-        follow=False,
-        HTTP_X_USERINFO=header_str if has_apisix_header else None,
-    )
-    if has_apisix_header:
-        assert response.url == settings.OIDC_LOGOUT_URL
-    else:
-        assert response.url == (next_url if next_url else "/app")
-    mock_logout.assert_called_once()
-
-
-@pytest.mark.parametrize("test_params", [(True, False)])
-def test_next_logout(mocker, client, user, test_params, settings):
-    """Test logout redirect cache assignment"""
-    is_authenticated, has_next = test_params
-    next_url = "https://ocw.mit.edu"
-    mock_request = mocker.MagicMock(
-        GET={"next": next_url if has_next else None},
-    )
-    if is_authenticated:
-        client.force_login(user)
-        mock_request.user = user
-        mock_request.META = {
-            "HTTP_X_USERINFO": b64encode(
-                json.dumps(
-                    {
-                        "username": user.username,
-                        "email": user.email,
-                        "global_id": user.global_id,
-                    }
-                ).encode()
-            ),
-        }
-    url_params = f"?next={next_url}" if has_next else ""
-    resp = client.get(
-        f"/logout/{url_params}",
-        request=mock_request,
-        follow=False,
-        HTTP_X_USERINFO=b64encode(
-            json.dumps(
-                {
-                    "username": user.username,
-                    "email": user.email,
-                    "global_id": user.global_id,
-                }
-            ).encode()
-        ),
-    )
-    assert resp.status_code == 302
-    if is_authenticated:
-        # APISIX header is present, so user should be logged out there
-        assert resp.url == settings.OIDC_LOGOUT_URL
-    else:
-        assert resp.url.endswith(next_url if has_next else "/app")
-
-
-@pytest.mark.parametrize("is_authenticated", [True, False])
-@pytest.mark.parametrize("has_next", [True, False])
-def test_custom_logout_view(mocker, client, user, is_authenticated, has_next, settings):  # noqa: PLR0913
-    """Test logout redirect"""
-    settings.ALLOWED_REDIRECT_HOSTS = ["ocw.mit.edu"]
-    next_url = "https://ocw.mit.edu" if has_next else ""
-    mock_request = mocker.MagicMock(user=user, META={})
-    if is_authenticated:
-        mock_request.user = user
-        client.force_login(user)
-    resp = client.get(f"/logout/?next={next_url}", request=mock_request)
-    assert resp.url == (next_url if has_next else "/app")
+from authentication.views import CustomLoginView
 
 
 @pytest.mark.parametrize(
@@ -164,8 +39,8 @@ def test_custom_logout_view(mocker, client, user, is_authenticated, has_next, se
         ("1", False),  # explicit skip_onboarding=1 means skip onboarding
     ],
 )
-def test_custom_login_view_authenticated_user_needs_onboarding(
-    mocker, req_data, expected_redirect, skip_onboarding, expect_onboarding
+def test_custom_login_view_authenticated_user_needs_onboarding(  # noqa: PLR0913
+    mocker, settings, req_data, expected_redirect, skip_onboarding, expect_onboarding
 ):
     """Test CustomLoginView for an authenticated user with incomplete onboarding"""
     factory = RequestFactory()
@@ -173,12 +48,9 @@ def test_custom_login_view_authenticated_user_needs_onboarding(
         req_data["skip_onboarding"] = skip_onboarding
     request = factory.get(reverse("login"), req_data)
 
-    request.user = MagicMock(is_anonymous=False)
+    request.user = MagicMock(is_authenticated=True)
     request.user.profile = MagicMock(has_logged_in=False)
-    mocker.patch(
-        "authentication.views.settings.MITOL_NEW_USER_LOGIN_URL", "/onboarding"
-    )
-    mocker.patch("authentication.views.decode_apisix_headers", return_value={})
+    settings.MITOL_APIGATEWAY_NEW_USER_LOGIN_URL = "/onboarding"
     mock_send_welcome_email = mocker.patch(
         "authentication.views.send_welcome_email.delay"
     )
@@ -205,7 +77,7 @@ def test_custom_login_view_authenticated_user_who_has_logged_in_before(mocker):
         reverse("login"),
         {"next": "/should-be-redirect?foo", "signup_next": "/irrelevant"},
     )
-    request.user = MagicMock(is_anonymous=False)
+    request.user = MagicMock(is_authenticated=True)
     request.user.profile = MagicMock(has_logged_in=True)
     mock_send_welcome_email = mocker.patch(
         "authentication.views.send_welcome_email.delay"
@@ -218,7 +90,7 @@ def test_custom_login_view_authenticated_user_who_has_logged_in_before(mocker):
     mock_send_welcome_email.assert_not_called()
 
 
-def test_custom_login_view_anonymous_user(mocker):
+def test_custom_login_view_anonymous_user():
     """
     An anonymous user on the gateway's login path is sent on to next, since
     going back through the gateway would land them here again
@@ -227,7 +99,7 @@ def test_custom_login_view_anonymous_user(mocker):
     request = factory.get(
         reverse("login"), {"next": "/some-url", "signup_next": "/irrelevant"}
     )
-    request.user = MagicMock(is_anonymous=True)
+    request.user = AnonymousUser()
 
     response = CustomLoginView().get(request)
 
@@ -292,7 +164,7 @@ def test_custom_login_view_first_time_login_sets_has_logged_in(mocker):
     mock_profile.has_logged_in = False
 
     mock_user = MagicMock()
-    mock_user.is_anonymous = False
+    mock_user.is_authenticated = True
     mock_user.id = 123
     mock_user.profile = mock_profile
 
@@ -384,8 +256,8 @@ def test_login_org_user_redirect(
     assert response.url in [expected_redirect, expected_full_redirect]
 
     # Verify that org users are never sent to onboarding
-    # (onboarding URL would contain settings.MITOL_NEW_USER_LOGIN_URL)
-    assert settings.MITOL_NEW_USER_LOGIN_URL not in response.url
+    # (onboarding URL would contain settings.MITOL_APIGATEWAY_NEW_USER_LOGIN_URL)
+    assert settings.MITOL_APIGATEWAY_NEW_USER_LOGIN_URL not in response.url
 
     user.profile.refresh_from_db()
     assert user.profile.has_logged_in is True
