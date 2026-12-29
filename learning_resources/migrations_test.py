@@ -1,4 +1,4 @@
-"""Tests for the Explore page slot migrations (0151 and 0152)"""
+"""Tests for the Explore page slot migrations (0151, 0152 and 0153)"""
 
 import importlib
 
@@ -138,3 +138,52 @@ def test_restore_watch_description(before, after):
 
     slot = models.FeaturedList.objects.get(slug="explore-watch")
     assert slot.description == after
+
+
+time_migration = importlib.import_module(
+    "learning_resources.migrations.0153_explore_time_slots"
+)
+TIME_SLUGS = set(time_migration.SLOTS)
+
+
+def test_create_time_slots_keeps_an_existing_slot():
+    """A time slot that already exists keeps its path and description"""
+    path = factories.LearningPathFactory.create().learning_resource
+    models.FeaturedList.objects.filter(slug="explore-time-hour").update(
+        learning_path=path, description="Picked by an editor."
+    )
+
+    time_migration.create_slots(apps, None)
+
+    slot = models.FeaturedList.objects.get(slug="explore-time-hour")
+    assert slot.learning_path == path
+    assert slot.description == "Picked by an editor."
+
+
+def test_create_time_slots_recreates_missing_slots():
+    """Missing time slots come back empty, with the migration's descriptions"""
+    models.FeaturedList.objects.filter(slug__in=TIME_SLUGS).delete()
+
+    time_migration.create_slots(apps, None)
+
+    slots = models.FeaturedList.objects.filter(slug__in=TIME_SLUGS)
+    assert {slot.slug: slot.description for slot in slots} == time_migration.SLOTS
+    assert all(slot.learning_path is None for slot in slots)
+
+
+def test_remove_time_slots_keeps_filled_slots():
+    """The reverse deletes only the time slots no editor has filled"""
+    path = factories.LearningPathFactory.create().learning_resource
+    models.FeaturedList.objects.filter(slug="explore-time-weekend").update(
+        learning_path=path
+    )
+
+    time_migration.remove_slots(apps, None)
+
+    remaining = set(
+        models.FeaturedList.objects.filter(slug__in=TIME_SLUGS).values_list(
+            "slug", flat=True
+        )
+    )
+    assert remaining == {"explore-time-weekend"}
+    assert models.FeaturedList.objects.filter(slug="explore-watch").exists()

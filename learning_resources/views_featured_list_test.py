@@ -25,6 +25,10 @@ SEEDED_SLUGS = {
     "explore-listen",
     "explore-read",
     "learn-recommended-path",
+    "explore-time-2-minutes",
+    "explore-time-20-minutes",
+    "explore-time-hour",
+    "explore-time-weekend",
 }
 
 
