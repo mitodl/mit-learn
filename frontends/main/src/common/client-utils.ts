@@ -1,6 +1,7 @@
 import { env } from "@/env"
 import { ChannelCounts } from "api/v0"
 import { auth } from "./urls"
+import type { LoginUrlOpts } from "./urls"
 import { redirect, usePathname } from "next/navigation"
 import { useAppSearchParams } from "./useAppSearchParams"
 
@@ -71,7 +72,9 @@ const useAuthToCurrent = () => {
 /**
  * Redirect user to auth. After auth, users come back to current page.
  */
-const redirectAuthToCurrent = (): never => {
+const redirectAuthToCurrent = ({
+  skipOnboarding,
+}: Pick<LoginUrlOpts, "skipOnboarding"> = {}): never => {
   redirect(
     /**
      * Calculating the ?next=<current-url> via window.location is appropriate
@@ -82,6 +85,7 @@ const redirectAuthToCurrent = (): never => {
         pathname: window.location.pathname,
         searchParams: new URLSearchParams(window.location.search),
       },
+      skipOnboarding,
     }),
   )
 }

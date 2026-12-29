@@ -1,6 +1,7 @@
 import React from "react"
 import { merge, times } from "lodash"
 import mockRouter from "next-router-mock"
+import { DASHBOARD_HOME } from "@/common/urls"
 import {
   renderWithProviders,
   screen,
@@ -174,6 +175,15 @@ describe("OnboardingPage", () => {
     await user.click(finishButton)
 
     expect(mockRouter.asPath).toEqual("/search?resource=184")
+  })
+
+  test("Goes to the dashboard if next is on another site", async () => {
+    const nextUrl = encodeURIComponent("https://evil.example.com/login")
+    const url = `${process.env.NEXT_PUBLIC_ORIGIN}/onboarding?next=${nextUrl}`
+    await setupAndProgressToStep(STEPS_DATA.length - 1, url)
+    await user.click(await findFinishButton())
+
+    expect(mockRouter.asPath).toEqual(DASHBOARD_HOME)
   })
 
   describe("PostHog tracking", () => {

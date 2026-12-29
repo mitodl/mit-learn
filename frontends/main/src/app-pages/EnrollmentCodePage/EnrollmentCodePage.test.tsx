@@ -13,6 +13,8 @@ import {
 } from "@/common/mitxonline"
 import * as commonUrls from "@/common/urls"
 import { Permission } from "api/hooks/user"
+import { MAX_REDIRECTS } from "@/common/useRedirectToAuth"
+import { redirect } from "next/navigation"
 import EnrollmentCodePage from "./EnrollmentCodePage"
 
 // Mock next-nprogress-bar for App Router
@@ -26,10 +28,11 @@ jest.mock("next-nprogress-bar", () => ({
 describe("EnrollmentCodePage", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    sessionStorage.clear()
     mockPush.mockClear()
   })
 
-  test("Redirects to login when not authenticated", async () => {
+  test("Redirects to login when not authenticated, until that loops", async () => {
     setMockResponse.get(urls.userMe.get(), {
       [Permission.Authenticated]: false,
     })
@@ -41,24 +44,27 @@ describe("EnrollmentCodePage", () => {
       code: 403,
     })
 
-    renderWithProviders(<EnrollmentCodePage code="test-code" />, {
-      url: commonUrls.B2B_ATTACH_VIEW,
+    const url = commonUrls.b2bAttachView("test-code")
+    const loginUrl = commonUrls.auth({
+      next: { pathname: url, searchParams: new URLSearchParams() },
+      skipOnboarding: true,
     })
+    // Each render is a page load that comes back from login still anonymous.
+    for (let i = 1; i <= MAX_REDIRECTS; i++) {
+      const { view } = renderWithProviders(
+        <EnrollmentCodePage code="test-code" />,
+        { url },
+      )
+      await waitFor(() => {
+        expect(jest.mocked(redirect)).toHaveBeenCalledTimes(i)
+      })
+      expect(jest.mocked(redirect)).toHaveBeenLastCalledWith(loginUrl)
+      view.unmount()
+    }
 
-    await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledOnce()
-    })
-
-    const url = new URL(mockPush.mock.calls[0][0])
-    url.searchParams.sort()
-    const expectedParams = new URLSearchParams({
-      skip_onboarding: "1",
-      next: `http://test.learn.odl.local:8062${commonUrls.b2bAttachView("test-code")}`,
-    })
-    expectedParams.sort()
-    expect([...url.searchParams.entries()]).toEqual([
-      ...expectedParams.entries(),
-    ])
+    renderWithProviders(<EnrollmentCodePage code="test-code" />, { url })
+    await screen.findByRole("heading", { name: /couldn't log you in/ })
+    expect(jest.mocked(redirect)).toHaveBeenCalledTimes(MAX_REDIRECTS)
   })
 
   test("Shows validating message when logged in", async () => {

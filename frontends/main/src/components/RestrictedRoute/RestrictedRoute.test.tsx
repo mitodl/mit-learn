@@ -10,8 +10,15 @@ import { Permission } from "api/hooks/user"
 import { allowConsoleErrors } from "ol-test-utilities"
 import { setMockResponse, urls, factories } from "api/test-utils"
 import { ForbiddenError } from "@/common/errors"
+import { redirect } from "next/navigation"
+import * as routes from "@/common/urls"
+import { MAX_REDIRECTS } from "@/common/useRedirectToAuth"
 
 const makeUser = factories.user.user
+
+beforeEach(() => {
+  sessionStorage.clear()
+})
 
 test("Renders children if permission check satisfied", async () => {
   const errors: unknown[] = []
@@ -49,3 +56,31 @@ test.each(
     expect(error).toEqual(new ForbiddenError("Not allowed."))
   },
 )
+
+test("Sends anonymous users to log in, then shows an error if that loops", async () => {
+  setMockResponse.get(urls.userMe.get(), { is_authenticated: false })
+  const route = (
+    <RestrictedRoute requires={Permission.Authenticated}>
+      Secret
+    </RestrictedRoute>
+  )
+
+  // Each render is a page load that comes back from login still anonymous.
+  for (let i = 1; i <= MAX_REDIRECTS; i++) {
+    const { view } = renderWithProviders(route, { url: "/dashboard" })
+    await waitFor(() => {
+      expect(jest.mocked(redirect)).toHaveBeenCalledTimes(i)
+    })
+    expect(jest.mocked(redirect)).toHaveBeenLastCalledWith(
+      routes.auth({
+        next: { pathname: "/dashboard", searchParams: new URLSearchParams() },
+      }),
+    )
+    view.unmount()
+  }
+
+  renderWithProviders(route, { url: "/dashboard" })
+  await screen.findByRole("heading", { name: /couldn't log you in/ })
+  expect(jest.mocked(redirect)).toHaveBeenCalledTimes(MAX_REDIRECTS)
+  expect(screen.queryByText("Secret")).not.toBeInTheDocument()
+})

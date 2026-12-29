@@ -643,6 +643,51 @@ describe("ContractAdminPage", () => {
     })
   })
 
+  test("Keeps the typed emails if assigning seats is refused", async () => {
+    const { org, contract } = makeOrgWithContract()
+    setMockResponse.get(managerOrgsUrl, {
+      count: 1,
+      next: null,
+      previous: null,
+      results: [org],
+    })
+    const detailUrl = managerContractDetailUrl(org.id, contract.id)
+    const codesUrl = urls.contracts.managerContractCodes(org.id, contract.id, {
+      page: 1,
+      page_size: 25,
+    })
+    setMockResponse.get(detailUrl, makeContractDetail(contract))
+    setMockResponse.get(
+      codesUrl,
+      factories.contracts.paginatedContractCodes([]),
+    )
+
+    renderWithProviders(
+      <ContractAdminPage orgSlug={org.slug} contractSlug={contract.slug} />,
+    )
+    const textarea = await screen.findByPlaceholderText(
+      /enter employee emails/i,
+    )
+    await user.click(textarea)
+    await user.paste("alice@example.com")
+
+    // The session has expired, so everything is refused from here on.
+    setMockResponse.get(detailUrl, null, { code: 401 })
+    setMockResponse.get(codesUrl, null, { code: 401 })
+    setMockResponse.post(
+      urls.contracts.managerContractBulkAssign(org.id, contract.id),
+      null,
+      { code: 401 },
+    )
+    await user.click(screen.getByRole("button", { name: "Assign Seats" }))
+    await user.click(screen.getByRole("button", { name: /send 1 invitation/i }))
+    await screen.findByRole("alert")
+
+    expect(screen.getByPlaceholderText(/enter employee emails/i)).toHaveValue(
+      "alice@example.com",
+    )
+  })
+
   describe("header stat counts refresh after mutations", () => {
     test("bulk-assigning seats updates Unassigned and Pending counts", async () => {
       const { org, contract } = makeOrgWithContract()

@@ -1,8 +1,9 @@
-import React, { useEffect } from "react"
-import ErrorPageTemplate from "./ErrorPageTemplate"
+import React from "react"
+import ErrorPageTemplate from "@/components/ErrorPageTemplate/ErrorPageTemplate"
+import LoginFailedPage from "@/components/LoginFailedPage/LoginFailedPage"
 import { userQueries } from "api/hooks/user"
 import { useQuery } from "@tanstack/react-query"
-import { redirectAuthToCurrent } from "@/common/client-utils"
+import { useRedirectToAuth } from "@/common/useRedirectToAuth"
 
 const ForbiddenPage: React.FC = () => {
   const user = useQuery({
@@ -10,19 +11,17 @@ const ForbiddenPage: React.FC = () => {
     staleTime: 0, // Force refetch on mount
   })
 
-  const shouldRedirect =
-    user.isFetchedAfterMount && !user.data?.is_authenticated
+  const isAuthenticated = user.isFetchedAfterMount
+    ? !!user.data?.is_authenticated
+    : undefined
+  const loginFailed = useRedirectToAuth({ isAuthenticated })
 
-  useEffect(() => {
-    if (shouldRedirect) {
-      redirectAuthToCurrent()
-    }
-  }, [shouldRedirect])
+  if (loginFailed) return <LoginFailedPage />
 
   return (
     <ErrorPageTemplate
       // Continue to show loading state while redirecting
-      loading={!user.isFetchedAfterMount || shouldRedirect}
+      loading={!isAuthenticated}
       title="You do not have permission to access this resource."
     />
   )

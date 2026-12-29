@@ -50,7 +50,7 @@ import type { B2bManagerOrganizationsContractsCodesListStatusEnum } from "@mitod
 import type { AxiosError } from "axios"
 import { matchOrganizationBySlug } from "@/common/utils"
 import ContractManagerNav from "@/components/ContractManagerNav/ContractManagerNav"
-import { ErrorContent } from "../ErrorPage/ErrorPageTemplate"
+import { ErrorContent } from "@/components/ErrorPageTemplate/ErrorPageTemplate"
 import graduateLogo from "@/public/images/dashboard/graduate.png"
 
 const Page = styled(Container)(({ theme }) => ({

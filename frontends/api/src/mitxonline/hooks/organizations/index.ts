@@ -12,6 +12,14 @@ import {
 import { managerOrganizationQueries, managerOrganizationKeys } from "./queries"
 import { mitxUserQueries } from "../user"
 import type { MutationHookOptions } from "../../../mutations/mutationMeta"
+import { isForbiddenResponse } from "../../../common/errors"
+
+/*
+ * The seat mutations below refetch even when they fail, since a failure can
+ * mean the list is out of date (e.g. a code was already redeemed). They skip it
+ * when refused: nothing changed, and a refused refetch would replace the page,
+ * along with any emails typed into the assign form.
+ */
 
 const useB2BAttachMutation = (
   opts: B2bApiB2bAttachCreateRequest,
@@ -56,7 +64,8 @@ const useBulkAssignSeats = ({ meta }: MutationHookOptions = {}) => {
       opts: B2bApiB2bManagerOrganizationsContractsCodesBulkAssignCreateRequest,
     ) => b2bApi.b2bManagerOrganizationsContractsCodesBulkAssignCreate(opts),
     meta,
-    onSettled: (_data, _err, vars) => {
+    onSettled: (_data, err, vars) => {
+      if (isForbiddenResponse(err)) return
       queryClient.invalidateQueries({
         queryKey: managerOrganizationKeys.contractCodesForContract(
           vars.id,
@@ -83,7 +92,8 @@ const useRemindCode = ({ meta }: MutationHookOptions = {}) => {
       opts: B2bApiB2bManagerOrganizationsContractsCodesRemindCreateRequest,
     ) => b2bApi.b2bManagerOrganizationsContractsCodesRemindCreate(opts),
     meta,
-    onSettled: (_data, _err, vars) => {
+    onSettled: (_data, err, vars) => {
+      if (isForbiddenResponse(err)) return
       queryClient.invalidateQueries({
         queryKey: managerOrganizationKeys.contractCodesForContract(
           vars.id,
@@ -102,7 +112,8 @@ const useRevokeCode = ({ meta }: MutationHookOptions = {}) => {
       opts: B2bApiB2bManagerOrganizationsContractsCodesRevokeDestroyRequest,
     ) => b2bApi.b2bManagerOrganizationsContractsCodesRevokeDestroy(opts),
     meta,
-    onSettled: (_data, _err, vars) => {
+    onSettled: (_data, err, vars) => {
+      if (isForbiddenResponse(err)) return
       queryClient.invalidateQueries({
         queryKey: managerOrganizationKeys.contractCodesForContract(
           vars.id,
@@ -133,7 +144,8 @@ const useReassignCode = ({ meta }: MutationHookOptions = {}) => {
       opts: B2bApiB2bManagerOrganizationsContractsCodesReassignUpdateRequest,
     ) => b2bApi.b2bManagerOrganizationsContractsCodesReassignUpdate(opts),
     meta,
-    onSettled: (_data, _err, vars) => {
+    onSettled: (_data, err, vars) => {
+      if (isForbiddenResponse(err)) return
       queryClient.invalidateQueries({
         queryKey: managerOrganizationKeys.contractCodesForContract(
           vars.id,
