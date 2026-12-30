@@ -270,6 +270,71 @@ describe("useHomeDashboardData", () => {
     ).toHaveLength(1)
   })
 
+  test.each([
+    { inContract: true, expected: [] },
+    { inContract: false, expected: [321] },
+  ])(
+    "shows a program completed through a contract only after leaving it (in contract: $inContract)",
+    async ({ inContract, expected }) => {
+      const contract = mitxonline.factories.contracts.contract({
+        id: 7,
+        programs: [],
+      })
+      const mitxOnlineUser = mitxonline.factories.user.user({
+        b2b_organizations: inContract
+          ? [
+              mitxonline.factories.organizations.organization({
+                contracts: [contract],
+              }),
+            ]
+          : [],
+      })
+      setMockResponse.get(mitxonline.urls.userMe.get(), mitxOnlineUser)
+
+      const reqTree =
+        new mitxonline.factories.requirements.RequirementTreeBuilder()
+      reqTree.addOperator({ operator: "all_of" }).addCourse({ course: 11 })
+      const program = mitxonline.factories.programs.program({
+        id: 321,
+        display_mode: null,
+        courses: [11],
+        req_tree: reqTree.serialize(),
+      })
+      setMockResponse.get(mitxonline.urls.enrollment.enrollmentsListV3(), [
+        mitxonline.factories.enrollment.courseEnrollment({
+          b2b_contract_id: contract.id,
+          run: { course: { id: 11 } },
+          grades: [mitxonline.factories.enrollment.grade({ passed: true })],
+        }),
+      ])
+      setMockResponse.get(
+        mitxonline.urls.programEnrollments.enrollmentsListV3(),
+        [
+          mitxonline.factories.enrollment.programEnrollmentV3({
+            program: { id: program.id },
+            enrollment_mode: "audit",
+          }),
+        ],
+      )
+      setMockResponse.get(
+        mitxonline.urls.programs.programsList({
+          id: [program.id],
+          page_size: 1,
+        }),
+        { count: 1, next: null, previous: null, results: [program] },
+      )
+
+      const { result } = renderUseHomeDashboardData()
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      expect(
+        result.current.cards.flatMap((c) =>
+          c.type === "program-enrollment" ? [c.data.program.id] : [],
+        ),
+      ).toEqual(expected)
+    },
+  )
+
   test("exposes program-as-course lookups (courseProgramsById, moduleCoursesByProgramId)", async () => {
     const mitxOnlineUser = mitxonline.factories.user.user()
     setMockResponse.get(mitxonline.urls.userMe.get(), mitxOnlineUser)

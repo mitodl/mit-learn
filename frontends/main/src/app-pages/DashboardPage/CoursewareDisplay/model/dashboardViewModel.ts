@@ -31,6 +31,7 @@ import type { RunTimeState } from "../courseDateUtils"
 import {
   getBestRun,
   getIdsFromReqTree,
+  isPaidProgramEnrollmentMode,
   parseProgramRequirementSections,
   parseTrackedProgramRequirements,
 } from "@/common/mitxonline"
@@ -561,6 +562,63 @@ const getTopLevelProgramEnrollments = (
   return programEnrollments.filter(
     (enrollment) => !childIds.has(enrollment.program.id),
   )
+}
+
+/**
+ * Drops program enrollments the learner completed entirely through contracts
+ * they are still in. The contract dashboard already shows that work, so a home
+ * card would repeat it. Once they leave the contract it is no longer in
+ * `contracts`, and the card (with its certificate) appears here.
+ *
+ * A program the learner paid for, or has a course enrollment in outside those
+ * contracts, always keeps its card.
+ */
+const excludeProgramsCompletedInContracts = (
+  programEnrollments: V3UserProgramEnrollment[],
+  programs: V2ProgramDetail[],
+  courseRunEnrollments: CourseRunEnrollmentV3[],
+  contracts: ContractPage[],
+) => {
+  const contractIds = new Set(contracts.map((contract) => contract.id))
+  const programsById = new Map(programs.map((p) => [p.id, p]))
+  const programEnrollmentsById =
+    groupProgramEnrollmentsByProgramId(programEnrollments)
+  const enrollmentsByCourseId =
+    groupCourseRunEnrollmentsByCourseId(courseRunEnrollments)
+
+  return programEnrollments.filter((programEnrollment) => {
+    const program = programsById.get(programEnrollment.program.id)
+    if (!program) return true
+    if (isPaidProgramEnrollmentMode(programEnrollment.enrollment_mode)) {
+      return true
+    }
+
+    const requiredPrograms = getIdsFromReqTree(
+      program.req_tree,
+    ).programIds.flatMap((id) => programsById.get(id) ?? [])
+    const courseIds = new Set(
+      [program, ...requiredPrograms].flatMap((p) => p.courses),
+    )
+    const enrollments = [...courseIds].flatMap(
+      (id) => enrollmentsByCourseId[id] ?? [],
+    )
+    const onlyInContracts =
+      enrollments.length > 0 &&
+      enrollments.every(
+        ({ b2b_contract_id: id }) =>
+          typeof id === "number" && contractIds.has(id),
+      )
+    if (!onlyInContracts) return true
+    if (programEnrollment.certificate) return false
+
+    const { completed, total } = getRequirementsProgress(
+      program.req_tree,
+      enrollmentsByCourseId,
+      programEnrollmentsById,
+      programsById,
+    )
+    return total === 0 || completed < total
+  })
 }
 
 /**
@@ -1809,6 +1867,7 @@ export {
   isNonContractEnrollment,
   enrollmentCourseIsInPrograms,
   getNonContractProgramEnrollments,
+  excludeProgramsCompletedInContracts,
   getTopLevelProgramEnrollments,
   getModuleCourseIdsFromPrograms,
   groupModuleCoursesByProgramId,

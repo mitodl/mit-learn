@@ -13,6 +13,7 @@ import {
   type DashboardResource,
   bucketAndSortHomeEnrollments,
   enrollmentCourseIsInPrograms,
+  excludeProgramsCompletedInContracts,
   getModuleCourseIdsFromPrograms,
   getNonContractProgramEnrollments,
   getTopLevelProgramEnrollments,
@@ -98,7 +99,12 @@ const useHomeDashboardData = (): HomeDashboardData => {
 
   const programEnrollmentsToRender = enrolledPrograms
     ? getTopLevelProgramEnrollments(
-        nonContractProgramEnrollments,
+        excludeProgramsCompletedInContracts(
+          nonContractProgramEnrollments,
+          enrolledProgramsResults,
+          enrolledCourses ?? [],
+          contracts ?? [],
+        ),
         enrolledProgramsResults,
       )
     : []

@@ -19,6 +19,7 @@ import {
   getCollectionFirstCoursesInDisplayOrder,
   getCourseDetailsLink,
   getModuleCourseIdsFromPrograms,
+  excludeProgramsCompletedInContracts,
   getNonContractProgramEnrollments,
   getProgramCoursesInContractOrder,
   getProgramDetailsLink,
@@ -557,6 +558,161 @@ describe("dashboardViewModel", () => {
       expect(
         getNonContractProgramEnrollments([inContract, standalone], contracts),
       ).toEqual([standalone])
+    })
+  })
+
+  describe("excludeProgramsCompletedInContracts", () => {
+    const contract = factories.contracts.contract({ id: 7 })
+    const passed = [factories.enrollment.grade({ passed: true })]
+    const courseEnrollment = (
+      courseId: number,
+      overrides: { b2b_contract_id: number | null; grades?: typeof passed },
+    ) =>
+      factories.enrollment.courseEnrollment({
+        run: { course: { id: courseId } },
+        grades: passed,
+        ...overrides,
+      })
+
+    const setup = ({
+      certificate = null,
+      enrollmentMode = "audit",
+    }: {
+      certificate?: { uuid: string; link: string } | null
+      enrollmentMode?: "audit" | "upgrade"
+    } = {}) => {
+      const reqTree = new factories.requirements.RequirementTreeBuilder()
+      const required = reqTree.addOperator({ operator: "all_of" })
+      required.addCourse({ course: 11 })
+      required.addCourse({ course: 12 })
+      const program = factories.programs.program({
+        id: 1,
+        courses: [11, 12],
+        req_tree: reqTree.serialize(),
+      })
+      const programEnrollment = factories.enrollment.programEnrollmentV3({
+        program: { id: program.id },
+        enrollment_mode: enrollmentMode,
+        certificate,
+      })
+      return { program, programEnrollment }
+    }
+
+    test.each([
+      { label: "with no certificate", certificate: null },
+      {
+        label: "with a certificate",
+        certificate: { uuid: "abc", link: "/certificate/program/abc/" },
+      },
+    ])(
+      "drops a program completed only through a current contract, $label",
+      ({ certificate }) => {
+        const { program, programEnrollment } = setup({ certificate })
+        const courseEnrollments = [11, 12].map((id) =>
+          courseEnrollment(id, { b2b_contract_id: contract.id }),
+        )
+        expect(
+          excludeProgramsCompletedInContracts(
+            [programEnrollment],
+            [program],
+            courseEnrollments,
+            [contract],
+          ),
+        ).toEqual([])
+      },
+    )
+
+    test.each([
+      {
+        label: "the learner left the contract",
+        contracts: [],
+        enrollmentMode: "audit" as const,
+        second: { b2b_contract_id: 7, grades: passed },
+      },
+      {
+        label: "one course was taken outside the contract",
+        contracts: [contract],
+        enrollmentMode: "audit" as const,
+        second: { b2b_contract_id: null, grades: passed },
+      },
+      {
+        label: "the learner paid for the program",
+        contracts: [contract],
+        enrollmentMode: "upgrade" as const,
+        second: { b2b_contract_id: 7, grades: passed },
+      },
+      {
+        label: "the program isn't completed",
+        contracts: [contract],
+        enrollmentMode: "audit" as const,
+        second: { b2b_contract_id: 7, grades: [] },
+      },
+    ])(
+      "keeps a program when $label",
+      ({ contracts, enrollmentMode, second }) => {
+        const { program, programEnrollment } = setup({ enrollmentMode })
+        expect(
+          excludeProgramsCompletedInContracts(
+            [programEnrollment],
+            [program],
+            [
+              courseEnrollment(11, { b2b_contract_id: contract.id }),
+              courseEnrollment(12, second),
+            ],
+            contracts,
+          ),
+        ).toEqual([programEnrollment])
+      },
+    )
+
+    test("keeps a program with no course enrollments", () => {
+      const { program, programEnrollment } = setup()
+      expect(
+        excludeProgramsCompletedInContracts(
+          [programEnrollment],
+          [program],
+          [],
+          [contract],
+        ),
+      ).toEqual([programEnrollment])
+    })
+
+    test("counts the courses of required programs", () => {
+      const { program: child, programEnrollment: childEnrollment } = setup({
+        certificate: { uuid: "abc", link: "/certificate/program/abc/" },
+      })
+      const reqTree = new factories.requirements.RequirementTreeBuilder()
+      reqTree
+        .addOperator({ operator: "all_of" })
+        .addProgram({ program: child.id })
+      const parent = factories.programs.program({
+        id: 2,
+        courses: [],
+        req_tree: reqTree.serialize(),
+      })
+      const parentEnrollment = factories.enrollment.programEnrollmentV3({
+        program: { id: parent.id },
+        enrollment_mode: "audit",
+        certificate: null,
+      })
+      const inContract = [11, 12].map((id) =>
+        courseEnrollment(id, { b2b_contract_id: contract.id }),
+      )
+      const exclude = (enrollments: typeof inContract) =>
+        excludeProgramsCompletedInContracts(
+          [parentEnrollment, childEnrollment],
+          [parent, child],
+          enrollments,
+          [contract],
+        )
+
+      expect(exclude(inContract)).toEqual([])
+      expect(
+        exclude([
+          inContract[0],
+          courseEnrollment(12, { b2b_contract_id: null }),
+        ]),
+      ).toEqual([parentEnrollment, childEnrollment])
     })
   })
 
