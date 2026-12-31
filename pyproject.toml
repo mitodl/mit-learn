@@ -120,7 +120,7 @@ dependencies = [
     # Type1 fonts; without it pypdf logs a warning for each one.
     "pypdf[fonts]>=7.2,<8",
     "pypdfium2>=5.0.0,<6",
-    "pyarrow>=24,<25",
+    "pyarrow>=26,<27",
     "django-zeal>=2.0.4,<3",
     "pdf2image>=1.17.0,<2",
     "opendataloader-pdf>=2.5.0,<3",
