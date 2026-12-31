@@ -36,7 +36,7 @@ jobs:
 
     services:
       db:
-        image: postgres:15@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
+        image: postgres:15@sha256:5d4ebd8c2a83b1322d09de54bbc5cf9aa452dad0437209204f6410603599b538
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -98,7 +98,7 @@ jobs:
       # Label used to access the service container
       db:
         # Docker Hub image
-        image: postgres:15@sha256:dc4093953f104054d485ef4829eb20b7e72d7aec8851de75408333d4002f9dcd
+        image: postgres:15@sha256:5d4ebd8c2a83b1322d09de54bbc5cf9aa452dad0437209204f6410603599b538
         # Set health checks to wait until postgres has started
         options: >-
           --health-cmd pg_isready
