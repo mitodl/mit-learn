@@ -11,6 +11,7 @@ from learning_resources.constants import (
     LevelType,
     OfferedBy,
     PlatformType,
+    PracticeProblemChallengeLevel,
 )
 from learning_resources.serializers import LearningResourceSerializer
 from learning_resources.utils import filter_valid_edx_module_ids
@@ -95,6 +96,20 @@ class LearningResourcesSearchFiltersSerializer(serializers.Serializer):
         required=False,
         child=serializers.CharField(),
         help_text="The resource category for the resource",
+    )
+    challenge_level_choices = PracticeProblemChallengeLevel.as_tuple()
+    challenge_level = serializers.ListField(
+        required=False,
+        child=serializers.ChoiceField(choices=challenge_level_choices),
+        help_text=(
+            f"The challenge level of the practice problem \
+            \n\n{build_choice_description_list(challenge_level_choices)}"
+        ),
+    )
+    concept = serializers.ListField(
+        required=False,
+        child=serializers.CharField(),
+        help_text="The name of a concept the practice problem practices",
     )
     free = ArrayWrappedBoolean(
         required=False,

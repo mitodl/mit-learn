@@ -4885,3 +4885,42 @@ def test_rebuild_resource_profiles(mocker):
     assert tasks.rebuild_resource_profiles([1, 2]) == 2
     assert task.si.call_args_list == [mocker.call(1), mocker.call(2)]
     group.return_value.apply_async.assert_called_once()
+
+
+def test_tag_practice_problem_concepts(mocker):
+    """Problems are tagged and reindexed; one that fails doesn't stop the rest"""
+    good, failing, current, unpublished = factories.PracticeProblemFactory.create_batch(
+        4
+    )
+    course_title = current.content_file.run.learning_resource.title
+    current.concepts_checksum = tasks.problem_assessment.concepts_checksum(
+        current, course_title
+    )
+    current.save()
+    unpublished.learning_resource.published = False
+    unpublished.learning_resource.save()
+
+    def extract(problem, _course_title):
+        if problem.id == failing.id:
+            raise ValueError
+        return ["Kinematics"]
+
+    mock_extract = mocker.patch(
+        "learning_resources.tasks.problem_assessment.extract_concepts",
+        side_effect=extract,
+    )
+    mock_index = mocker.patch("learning_resources.tasks.loaders.update_index")
+
+    tagged = tasks.tag_practice_problem_concepts(
+        [good.id, failing.id, current.id, unpublished.id]
+    )
+
+    assert tagged == 1
+    assert mock_extract.call_count == 2
+    good.refresh_from_db()
+    failing.refresh_from_db()
+    assert good.concepts == ["Kinematics"]
+    assert good.concepts_checksum
+    assert failing.concepts == []
+    assert failing.concepts_checksum == ""
+    mock_index.assert_called_once_with(good.learning_resource, newly_created=False)

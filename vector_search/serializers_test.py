@@ -29,6 +29,18 @@ def test_filter_serializer_accepts_resource_category():
     ]
 
 
+def test_filter_serializer_accepts_practice_problem_tags():
+    """Practice problems can be filtered by challenge level and concept"""
+    data = {"challenge_level": ["stretch"], "concept": ["Kinematics"]}
+    s = LearningResourcesSearchFiltersSerializer(data=data)
+    assert s.is_valid(), s.errors
+    assert s.validated_data["challenge_level"] == ["stretch"]
+    assert s.validated_data["concept"] == ["Kinematics"]
+    assert not LearningResourcesSearchFiltersSerializer(
+        data={"challenge_level": ["impossible"]}
+    ).is_valid()
+
+
 def test_filter_serializer_rejects_invalid_resource_type():
     s = LearningResourcesSearchFiltersSerializer(data={"resource_type": ["not_a_type"]})
     assert not s.is_valid()

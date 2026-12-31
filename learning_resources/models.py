@@ -2142,6 +2142,47 @@ class PracticeProblem(LearningResourceDetailModel):
     pages = ArrayField(models.PositiveIntegerField(), default=list, blank=True)
     topics = ArrayField(models.CharField(max_length=256), default=list, blank=True)
     points = models.CharField(max_length=64, blank=True, default="")
+    challenge_level = models.CharField(
+        max_length=32,
+        choices=constants.PracticeProblemChallengeLevel.as_tuple(),
+        blank=True,
+        default="",
+        help_text="Its challenge level, as judged by a decision model",
+    )
+    standalone_probability = models.FloatField(
+        null=True,
+        blank=True,
+        help_text=(
+            "How likely it is that the problem can be attempted from its own "
+            "text, as judged by a decision model; null if it was not judged"
+        ),
+    )
+    figure_cut_off_probability = models.FloatField(
+        null=True,
+        blank=True,
+        help_text=(
+            "How likely it is that a figure's text or drawing is cut off; "
+            "null if it has no figures or they were not judged"
+        ),
+    )
+    assessment_checksum = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="Checksum of what the decision model last judged",
+    )
+    concepts = ArrayField(
+        models.CharField(max_length=256),
+        default=list,
+        blank=True,
+        help_text="The concepts it practices, as named by a language model",
+    )
+    concepts_checksum = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        help_text="Checksum of the text its concepts were read from",
+    )
 
     def __str__(self):
         return f"Practice problem: {self.id} - {self.learning_resource.readable_id}"

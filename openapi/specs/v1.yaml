@@ -2808,6 +2808,31 @@ paths:
           Credential\n* `professional` - Professional Certificate\n* `completion`
           - Certificate of Completion\n* `none` - No Certificate"
       - in: query
+        name: challenge_level
+        schema:
+          type: array
+          items:
+            enum:
+            - foundational
+            - intermediate
+            - stretch
+            type: string
+            description: |-
+              * `foundational` - Foundational
+              * `intermediate` - Intermediate
+              * `stretch` - Stretch
+        description: "The challenge level of the practice problem             \n\n*
+          `foundational` - Foundational\n* `intermediate` - Intermediate\n* `stretch`
+          - Stretch"
+      - in: query
+        name: concept
+        schema:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        description: The name of a concept the practice problem practices
+      - in: query
         name: course_feature
         schema:
           type: array
@@ -3178,6 +3203,31 @@ paths:
         description: "The type of certificate             \n\n* `micromasters` - MicroMasters
           Credential\n* `professional` - Professional Certificate\n* `completion`
           - Certificate of Completion\n* `none` - No Certificate"
+      - in: query
+        name: challenge_level
+        schema:
+          type: array
+          items:
+            enum:
+            - foundational
+            - intermediate
+            - stretch
+            type: string
+            description: |-
+              * `foundational` - Foundational
+              * `intermediate` - Intermediate
+              * `stretch` - Stretch
+        description: "The challenge level of the practice problem             \n\n*
+          `foundational` - Foundational\n* `intermediate` - Intermediate\n* `stretch`
+          - Stretch"
+      - in: query
+        name: concept
+        schema:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        description: The name of a concept the practice problem practices
       - in: query
         name: course_feature
         schema:
@@ -10525,6 +10575,9 @@ components:
       x-enum-descriptions:
       - Dated
       - Anytime
+    BlankEnum:
+      enum:
+      - ''
     CaptionUrl:
       type: object
       description: Serializer for caption URL entries
@@ -10575,6 +10628,20 @@ components:
       - Professional Certificate
       - Certificate of Completion
       - No Certificate
+    ChallengeLevelEnum:
+      enum:
+      - foundational
+      - intermediate
+      - stretch
+      type: string
+      description: |-
+        * `foundational` - Foundational
+        * `intermediate` - Intermediate
+        * `stretch` - Stretch
+      x-enum-descriptions:
+      - Foundational
+      - Intermediate
+      - Stretch
     ContentFile:
       type: object
       description: Serializer class for course run ContentFiles
@@ -16469,11 +16536,31 @@ components:
         points:
           type: string
           readOnly: true
+        challenge_level:
+          readOnly: true
+          description: |-
+            Its challenge level; blank if it was not judged
+
+            * `foundational` - Foundational
+            * `intermediate` - Intermediate
+            * `stretch` - Stretch
+          oneOf:
+          - $ref: '#/components/schemas/ChallengeLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        concepts:
+          type: array
+          items:
+            type: string
+            maxLength: 256
+          readOnly: true
+          description: The concepts it practices, as named by a language model
         source:
           allOf:
           - $ref: '#/components/schemas/PracticeProblemSource'
           readOnly: true
       required:
+      - challenge_level
+      - concepts
       - context
       - document_title
       - number

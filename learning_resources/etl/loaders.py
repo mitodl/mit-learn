@@ -46,7 +46,14 @@ from learning_resources.etl.ownership import (
 )
 from learning_resources.etl.practice_problems import (
     ParsedDocument,
+    ParsedProblem,
     parse_structured_problems,
+    without_repeats,
+)
+from learning_resources.etl.problem_assessment import (
+    assess_problem,
+    concepts_checksum,
+    rejection_reason,
 )
 from learning_resources.etl.utils import (
     enough_youtube_matches,
@@ -1394,6 +1401,44 @@ def load_course_units(
 PRACTICE_PROBLEM_DESCRIPTION_CHARS = 1000
 
 
+# OCW's tags for files of solutions
+SOLUTION_TAGS = frozenset(
+    {"Exam Solutions", "Exams Solutions", "Problem Set Solutions"}
+)
+
+
+def _question_file_problems(
+    course_run: LearningResourceRun, problem_tags: frozenset[str]
+) -> list[ParsedProblem]:
+    """
+    Return the problems of a run's problem sets and exams, leaving out files that
+    also hold solutions
+
+    Args:
+        course_run (LearningResourceRun): the run
+        problem_tags (frozenset of str): the tags of files with problems
+    """
+    contents = (
+        course_run.content_files.visible()
+        .filter(
+            file_extension__iexact=".pdf",
+            content_tags__name__in=problem_tags,
+        )
+        .exclude(content_type=CONTENT_TYPE_PAGE)
+        .exclude(
+            id__in=course_run.content_files.filter(
+                content_tags__name__in=SOLUTION_TAGS
+            ).values("id")
+        )
+        .distinct()
+        .values_list("content", flat=True)
+    )
+    documents = [parse_structured_problems(content) for content in contents]
+    return [
+        problem for document in documents if document for problem in document.problems
+    ]
+
+
 def load_learning_materials(
     course_run: LearningResourceRun,
     content_file_ids: list[int],
@@ -1407,9 +1452,9 @@ def load_learning_materials(
     becomes none.
     """
     # solutions files restate the problems of their problem set or exam, which
-    # are read from that file instead. A file also tagged as the problem set
-    # holds both, and its problems are read from it.
-    solution_tags = frozenset({"Exams Solutions", "Problem Set Solutions"})
+    # solutions files restate the problems of their problem set or exam, which
+    # are read from that file instead. A file also tagged as the problem set may
+    # hold both, so the problems that no other file has are read from it.
     material_ids = []
     if settings.CREATE_HIDDEN_OCW_LEARNING_MATERIALS:
         promoted_ocw_file_types = set(OCW_COURSE_CONTENT_CATEGORY_MAPPING.keys())
@@ -1427,20 +1472,22 @@ def load_learning_materials(
         .select_related("direct_learning_resource")
         .prefetch_related("content_tags")
     )
+    question_problems = _question_file_problems(course_run, practice_problem_tags)
 
     for content_file in content_files:
-        learning_material_tags = {
-            tag.name for tag in content_file.content_tags.all()
-        } & promoted_ocw_file_types
+        tag_names = {tag.name for tag in content_file.content_tags.all()}
+        learning_material_tags = tag_names & promoted_ocw_file_types
         problem_tags = learning_material_tags & practice_problem_tags
         whole_file_tags = learning_material_tags - practice_problem_tags
         problems = (
             parse_structured_problems(content_file.content)
-            if problem_tags - solution_tags
+            if problem_tags - SOLUTION_TAGS
             and content_file.content_type != CONTENT_TYPE_PAGE
             and (content_file.file_extension or "").lower() == ".pdf"
             else None
         )
+        if problems and tag_names & SOLUTION_TAGS:
+            problems.problems = without_repeats(problems.problems, question_problems)
         if problems and problems.problems:
             material_ids.extend(
                 load_practice_problems(course_run, content_file, problem_tags, problems)
@@ -1483,6 +1530,62 @@ def _practice_problem_description(statement: str, parts: list[str]) -> str:
     return text[:PRACTICE_PROBLEM_DESCRIPTION_CHARS].rsplit(" ", 1)[0] + "…"
 
 
+def _assessed_practice_problem(
+    problem: ParsedProblem,
+    document: ParsedDocument,
+    content_file: ContentFile,
+    lookup: dict,
+    course_title: str,
+) -> PracticeProblem:
+    """
+    Return a parsed problem's new or existing PracticeProblem, updated and
+    assessed but not saved
+
+    Args:
+        problem (ParsedProblem): the problem
+        document (ParsedDocument): the document it is from
+        content_file (ContentFile): the document's file
+        lookup (dict): the fields that identify the problem's learning resource
+        course_title (str): the title of the course it is from
+    """
+    practice_problem = (
+        PracticeProblem.objects.filter(
+            **{f"learning_resource__{key}": value for key, value in lookup.items()}
+        ).first()
+        or PracticeProblem()
+    )
+    practice_problem.content_file = content_file
+    practice_problem.node_id = problem.node_id
+    practice_problem.number = problem.number
+    practice_problem.document_title = (document.title or content_file.title or "")[:256]
+    practice_problem.statement = problem.statement
+    practice_problem.context = problem.context
+    practice_problem.parts = [
+        {"label": part.label, "body": part.body} for part in problem.parts
+    ]
+    practice_problem.solution = problem.solution
+    practice_problem.pages = problem.pages
+    practice_problem.topics = [topic[:256] for topic in problem.topics]
+    practice_problem.points = problem.points[:64]
+    assess_problem(practice_problem, course_title)
+    return practice_problem
+
+
+def _queue_concept_tagging(
+    practice_problems: list[PracticeProblem], course_title: str
+) -> None:
+    """Queue the problems whose concepts are out of date to be tagged"""
+    untagged_ids = [
+        problem.id
+        for problem in practice_problems
+        if problem.concepts_checksum != concepts_checksum(problem, course_title)
+    ]
+    if untagged_ids:
+        from learning_resources.tasks import tag_practice_problem_concepts
+
+        transaction.on_commit(lambda: tag_practice_problem_concepts.delay(untagged_ids))
+
+
 def load_practice_problems(
     course_run: LearningResourceRun,
     content_file: ContentFile,
@@ -1493,11 +1596,15 @@ def load_practice_problems(
     Create or update a "Practice & Assignment" learning material for each
     problem read from a content file's structured markdown
 
+    A problem judged unlikely to stand on its own, or to have a cut-off figure,
+    is stored unpublished with the answers, so it isn't asked about again.
+
     Returns:
-        list[int]: the ids of the problems' learning resources
+        list[int]: the ids of the published problems' learning resources
     """
     run_resource = course_run.learning_resource
     resource_ids = []
+    published_problems = []
     used_ids = set()
     for problem in document.problems:
         # problems are identified by their printed number (and, when numbering
@@ -1512,46 +1619,45 @@ def load_practice_problems(
         title = problem.display_title
         if not problem.friendly_title and content_file.title:
             title = f"{content_file.title}: {title}"
-        parts = [{"label": part.label, "body": part.body} for part in problem.parts]
         url = content_file.url
         if url and problem.pages:
             url = f"{url}#page={problem.pages[0]}"
 
+        lookup = {
+            "readable_id": f"{course_run.run_id}-{content_file.key}#{suffix}",
+            "platform": run_resource.platform,
+            "resource_type": LearningResourceType.document.name,
+        }
+        # assessed before the transaction, which a model call would hold open
+        practice_problem = _assessed_practice_problem(
+            problem, document, content_file, lookup, run_resource.title
+        )
+        rejected = rejection_reason(practice_problem)
+        published = rejected is None
+        if rejected:
+            log.info(
+                "Not publishing practice problem %s: %s",
+                lookup["readable_id"],
+                rejected,
+            )
+
         with transaction.atomic():
             learning_resource, created = LearningResource.objects.update_or_create(
-                readable_id=f"{course_run.run_id}-{content_file.key}#{suffix}",
-                platform=run_resource.platform,
-                resource_type=LearningResourceType.document.name,
+                **lookup,
                 defaults={
                     "title": title[:256],
                     "description": _practice_problem_description(
-                        problem.statement, [part["body"] for part in parts]
+                        problem.statement, [part.body for part in problem.parts]
                     ),
                     "url": url,
                     "etl_source": run_resource.etl_source,
                     "offered_by": run_resource.offered_by,
-                    "published": True,
+                    "published": published,
                     "resource_category": OCW_CONTENT_CATEGORY_PRACTICE_AND_ASSIGNMENT,
                 },
             )
-            PracticeProblem.objects.update_or_create(
-                learning_resource=learning_resource,
-                defaults={
-                    "content_file": content_file,
-                    "node_id": problem.node_id,
-                    "number": problem.number,
-                    "document_title": (document.title or content_file.title or "")[
-                        :256
-                    ],
-                    "statement": problem.statement,
-                    "context": problem.context,
-                    "parts": parts,
-                    "solution": problem.solution,
-                    "pages": problem.pages,
-                    "topics": [topic[:256] for topic in problem.topics],
-                    "points": problem.points[:64],
-                },
-            )
+            practice_problem.learning_resource = learning_resource
+            practice_problem.save()
             load_content_tags(
                 learning_resource, learning_material_tags, is_content_file=False
             )
@@ -1562,7 +1668,11 @@ def load_practice_problems(
             continue
 
         update_index(learning_resource, created)
-        resource_ids.append(learning_resource.id)
+        if published:
+            resource_ids.append(learning_resource.id)
+            published_problems.append(practice_problem)
+
+    _queue_concept_tagging(published_problems, run_resource.title)
 
     # the file is shown as its problems, not as a whole
     if content_file.direct_learning_resource_id:

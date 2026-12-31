@@ -23,6 +23,16 @@ VALIDATED = "validated"
 PROBLEM_ROLE = "problem"
 PART_ROLE = "part"
 SOLUTION_ROLE = "solution"
+# Two problems are the same if this share of the shorter one's phrases are in the
+# other. Of 81 problems read from the answer keys of two OCW courses, all repeated
+# one of the course's question files, with a share of at least 0.73.
+MIN_SHARED_PHRASES = 0.7
+# words in a phrase
+PHRASE_WORDS = 3
+# with fewer phrases than this, a text is too short for its share to mean much
+MIN_PHRASES = 8
+LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")
+WORD = re.compile(r"[a-z0-9]+")
 # document kinds whose problems are not learner tasks
 NON_PROBLEM_KINDS = {"solutions", "student_work", "cover_only", "bibliography"}
 
@@ -274,3 +284,51 @@ def parse_structured_problems(markdown: str | None) -> ParsedDocument | None:
     return ParsedDocument(
         kind=kind, title=str(header.get("title") or ""), problems=problems
     )
+
+
+def _phrases(*texts: str) -> set[tuple[str, ...]]:
+    """Return the runs of PHRASE_WORDS words in the texts, without formatting"""
+    text = DISPLAY_IMAGE.sub(" ", " ".join(texts))
+    words = WORD.findall(LATEX_COMMAND.sub(" ", text).lower())
+    return set(zip(*(words[start:] for start in range(PHRASE_WORDS)), strict=False))
+
+
+def _same_problem(first: set, second: set) -> bool:
+    """Whether two problems' phrases are of the same problem, or one is in the other"""
+    shorter = min(len(first), len(second))
+    if shorter < MIN_PHRASES:
+        return bool(first) and first == second
+    return len(first & second) / shorter >= MIN_SHARED_PHRASES
+
+
+def without_repeats(
+    problems: list[ParsedProblem], others: list[ParsedProblem]
+) -> list[ParsedProblem]:
+    """
+    Return the problems that don't repeat one of the others, such as those only
+    an answer key has. The wording may differ a little, and a problem may be one
+    question of a longer one.
+
+    Args:
+        problems (list of ParsedProblem): the problems to choose from
+        others (list of ParsedProblem): the problems they may repeat
+
+    Returns:
+        list of ParsedProblem: the problems that are not in others
+    """
+    known = []
+    for other in others:
+        task = [other.statement, *(part.body for part in other.parts)]
+        # with its context too, which the repeat may print in the problem
+        known += [_phrases(*task), _phrases(other.context, *task)]
+    return [
+        problem
+        for problem in problems
+        if not any(
+            _same_problem(
+                _phrases(problem.statement, *(part.body for part in problem.parts)),
+                phrases,
+            )
+            for phrases in known
+        )
+    ]
