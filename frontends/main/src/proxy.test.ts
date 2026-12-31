@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server"
 import { isPageRoute, mitxonlineSurrogateKey, proxy } from "./proxy"
+import { CSP_HEADER, contentSecurityPolicy } from "@/common/csp"
 
 describe("isPageRoute", () => {
   test.each([
@@ -221,6 +222,111 @@ describe("proxy", () => {
     // Headers.set() throws on characters above U+00FF, such as an en dash.
     const response = proxy(makeRequest("/c/topic/%E2%80%93"))
     expect(response.headers.get("Surrogate-Key")).toBe("html-pages")
+  })
+
+  describe("Content-Security-Policy", () => {
+    test.each([
+      ["/", "site"],
+      ["/search", "site"],
+      ["/video/123", "site"],
+      ["/video/embed/123", "embed"],
+      ["/podcast/embed/137277", "embed"],
+    ] as const)("serves the %s policy on %s", (pathname, group) => {
+      const response = proxy(makeRequest(pathname))
+      expect(response.headers.get(CSP_HEADER)).toBe(
+        contentSecurityPolicy(group),
+      )
+    })
+
+    /**
+     * /program_letter/ returns early from proxy() to send `private, no-store`,
+     * and before the CSP was hoisted above that branch it returned without a
+     * policy at all. The failure is invisible in both directions: a page that
+     * sends no policy reports no violations during the soak, and at enforce it
+     * is the one page carrying a learner's name with no frame-ancestors.
+     */
+    test("uncached page routes still get a policy", () => {
+      const response = proxy(makeRequest("/program_letter/abc123"))
+      expect(response.headers.get(CSP_HEADER)).toBe(
+        contentSecurityPolicy("site"),
+      )
+      // ...without disturbing the no-store that branch exists to send.
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store")
+      expect(response.headers.get("Surrogate-Key")).toBeNull()
+    })
+
+    test("leaves Next.js internals and the healthcheck alone", () => {
+      for (const pathname of ["/healthcheck", "/_next/static/chunk.js"]) {
+        expect(proxy(makeRequest(pathname)).headers.get(CSP_HEADER)).toBeNull()
+      }
+    })
+
+    /**
+     * isPageRoute() treats an asset-like suffix as a static file, which is
+     * right for caching but would leave these documents without a policy:
+     * /video/embed/abc.js renders the embed not-found page and
+     * /games/arithmix/<x>.js matches the game's catch-all page. A page that
+     * sends no policy reports no violations, so the gap would be invisible.
+     */
+    test.each([
+      ["/video/embed/abc.js", "embed"],
+      ["/games/arithmix/example.js", "site"],
+    ] as const)(
+      "serves a policy on %s despite its asset-like suffix",
+      (pathname, group) => {
+        const response = proxy(makeRequest(pathname))
+        expect(response.headers.get(CSP_HEADER)).toBe(
+          contentSecurityPolicy(group),
+        )
+        // Caching is still decided by isPageRoute(), unchanged.
+        expect(response.headers.get("Cache-Control")).toBeNull()
+        expect(response.headers.get("Surrogate-Key")).toBeNull()
+      },
+    )
+
+    test("does not disturb Cache-Control or Surrogate-Key on embed routes", () => {
+      const response = proxy(makeRequest("/video/embed/123"))
+      expect(response.headers.get("Surrogate-Key")).toBe(
+        "html-pages path:/video/embed/123",
+      )
+      expect(response.headers.get("Cache-Control")).toBe(
+        `s-maxage=${S_MAXAGE_SECONDS}, stale-if-error=86400, stale-while-revalidate=86400`,
+      )
+    })
+
+    /**
+     * Cache safety, asserted rather than watched on a metric afterwards.
+     * learn.mit.edu HTML is cached per-URL at Fastly, so a policy that varied
+     * by request header would need a Vary and would wreck the hit ratio the
+     * whole design exists to protect. The branch keys on pathname only.
+     */
+    test("is byte-identical for the same path regardless of request headers", () => {
+      const withHeaders = (headers: Record<string, string>) =>
+        proxy(
+          new NextRequest(new URL("/search", "https://learn.mit.edu"), {
+            headers,
+          }),
+        ).headers.get(CSP_HEADER)
+
+      const baseline = withHeaders({})
+      expect(baseline).not.toBeNull()
+      const variants: Record<string, string>[] = [
+        { Referer: "https://example.com/" },
+        { Cookie: "sessionid=abc123" },
+        { "Sec-Fetch-Dest": "iframe" },
+        // The three above are the obvious ones. These are the headers a CDN
+        // is most likely to be keyed on, so they are the ones whose influence
+        // would actually cost a hit ratio.
+        { Host: "qa.learn.mit.edu" },
+        { "X-Forwarded-Host": "qa.learn.mit.edu" },
+        { "X-Forwarded-Proto": "http" },
+        { "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" },
+        { "Accept-Language": "fr-FR" },
+      ]
+      for (const headers of variants) {
+        expect(withHeaders(headers)).toBe(baseline)
+      }
+    })
   })
 
   /**
