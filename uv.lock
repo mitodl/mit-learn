@@ -2481,7 +2481,7 @@ wheels = [
 
 [[package]]
 name = "mit-learn"
-version = "2026.12.22.1"
+version = "2027.1.1.1"
 source = { virtual = "." }
 default-groups = "all"
 dependencies = [

@@ -38,7 +38,7 @@ from main.settings_course_etl import *  # noqa: F403
 from main.settings_pluggy import *  # noqa: F403
 from openapi.settings_spectacular import open_spectacular_settings
 
-VERSION = "2026.12.22.1"
+VERSION = "2027.1.1.1"
 
 log = logging.getLogger()
 
