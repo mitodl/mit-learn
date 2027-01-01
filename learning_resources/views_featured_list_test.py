@@ -29,6 +29,7 @@ SEEDED_SLUGS = {
     "explore-time-20-minutes",
     "explore-time-hour",
     "explore-time-weekend",
+    "earn-price-comparison",
 }
 
 
@@ -69,6 +70,29 @@ def test_explore_slot_no_longer_claims_the_explore_page():
     """The Explore page's Featured row has its own slot now"""
     explore = models.FeaturedList.objects.get(slug="explore")
     assert explore.description == "The home page's Explore card."
+
+
+def test_earn_slot_no_longer_claims_the_earn_page():
+    """The Earn page's price comparison has its own slot now"""
+    earn = models.FeaturedList.objects.get(slug="earn")
+    assert earn.description == "The home page's Earn card."
+
+
+def test_list_earn_price_comparison_slot(client):
+    """The Earn page's slot serves its path's published courses, in order"""
+    path, items = path_with_items(published_items=2, unpublished_items=1)
+    fill_slot("earn-price-comparison", path)
+
+    resp = client.get(
+        reverse("lr:v1:featured_lists_api-detail", args=["earn-price-comparison"])
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["resource_ids"] == [
+        item.child_id
+        for item in sorted(items, key=lambda item: item.position)
+        if item.child.published
+    ]
 
 
 def test_list_by_slug(client):
@@ -208,7 +232,7 @@ def test_path_edit_clears_featured_list_caches(
 
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
-        ["featured_lists"], ["/", "/explore", "/learn"]
+        ["featured_lists"], ["/", "/explore", "/learn", "/earn"]
     )
 
 
@@ -232,7 +256,7 @@ def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
         ["featured_resources", "featured_lists"],
-        [channel.channel_url, "/", "/", "/explore", "/learn"],
+        [channel.channel_url, "/", "/", "/explore", "/learn", "/earn"],
     )
 
 
@@ -254,7 +278,7 @@ def test_path_item_add_clears_featured_list_caches(
 
     assert resp.status_code == 201
     mock_featured_clear.assert_called_once_with(
-        ["featured_lists"], ["/", "/explore", "/learn"]
+        ["featured_lists"], ["/", "/explore", "/learn", "/earn"]
     )
 
 

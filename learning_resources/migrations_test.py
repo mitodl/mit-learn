@@ -1,4 +1,4 @@
-"""Tests for the Explore page slot migrations (0151, 0152 and 0153)"""
+"""Tests for the Explore and Earn page slot migrations (0151 to 0154)"""
 
 import importlib
 
@@ -187,3 +187,98 @@ def test_remove_time_slots_keeps_filled_slots():
     )
     assert remaining == {"explore-time-weekend"}
     assert models.FeaturedList.objects.filter(slug="explore-watch").exists()
+
+
+earn_migration = importlib.import_module(
+    "learning_resources.migrations.0154_earn_price_comparison_slot"
+)
+EARN_SLUGS = set(earn_migration.SLOTS)
+
+
+def test_create_earn_slot_keeps_an_existing_slot():
+    """The price comparison slot, if it exists, keeps its path and description"""
+    path = factories.LearningPathFactory.create().learning_resource
+    models.FeaturedList.objects.filter(slug="earn-price-comparison").update(
+        learning_path=path, description="Picked by an editor."
+    )
+
+    earn_migration.create_slots(apps, None)
+
+    slot = models.FeaturedList.objects.get(slug="earn-price-comparison")
+    assert slot.learning_path == path
+    assert slot.description == "Picked by an editor."
+
+
+def test_create_earn_slot_recreates_a_missing_slot():
+    """A missing price comparison slot comes back empty, with its description"""
+    models.FeaturedList.objects.filter(slug__in=EARN_SLUGS).delete()
+
+    earn_migration.create_slots(apps, None)
+
+    slots = models.FeaturedList.objects.filter(slug__in=EARN_SLUGS)
+    assert {slot.slug: slot.description for slot in slots} == earn_migration.SLOTS
+    assert all(slot.learning_path is None for slot in slots)
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (earn_migration.EARN_DESCRIPTION_BEFORE, earn_migration.EARN_DESCRIPTION_AFTER),
+        ("Written by an editor.", "Written by an editor."),
+    ],
+)
+def test_create_earn_slot_narrows_the_earn_description(before, after):
+    """Only 0147's text for the earn slot drops the Earn page"""
+    models.FeaturedList.objects.filter(slug="earn").update(description=before)
+
+    earn_migration.create_slots(apps, None)
+
+    assert models.FeaturedList.objects.get(slug="earn").description == after
+
+
+def test_remove_earn_slot_keeps_a_filled_slot():
+    """The reverse deletes the price comparison slot only if no editor filled it"""
+    path = factories.LearningPathFactory.create().learning_resource
+    models.FeaturedList.objects.filter(slug="earn-price-comparison").update(
+        learning_path=path
+    )
+
+    earn_migration.remove_slots(apps, None)
+
+    assert models.FeaturedList.objects.filter(slug="earn-price-comparison").exists()
+    # The earn slot is 0147's, not the reverse's to remove.
+    assert models.FeaturedList.objects.filter(slug="earn").exists()
+
+
+def test_remove_earn_slot_deletes_an_empty_slot():
+    """The reverse deletes the price comparison slot while it is empty"""
+    earn_migration.remove_slots(apps, None)
+
+    assert not models.FeaturedList.objects.filter(slug="earn-price-comparison").exists()
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (earn_migration.EARN_DESCRIPTION_AFTER, earn_migration.EARN_DESCRIPTION_BEFORE),
+        ("Written by an editor.", "Written by an editor."),
+    ],
+)
+def test_remove_earn_slot_restores_the_earn_description(before, after):
+    """The reverse restores 0147's text for the earn slot, unless an editor rewrote it"""
+    models.FeaturedList.objects.filter(slug="earn").update(description=before)
+
+    earn_migration.remove_slots(apps, None)
+
+    assert models.FeaturedList.objects.get(slug="earn").description == after
+
+
+def test_reverse_then_forward_restores_the_earn_slot():
+    """Unapplying and reapplying leaves the slots as the migration made them"""
+    earn_migration.remove_slots(apps, None)
+    earn_migration.create_slots(apps, None)
+
+    slots = models.FeaturedList.objects.filter(slug__in=EARN_SLUGS)
+    assert {slot.slug: slot.description for slot in slots} == earn_migration.SLOTS
+    earn = models.FeaturedList.objects.get(slug="earn")
+    assert earn.description == earn_migration.EARN_DESCRIPTION_AFTER
