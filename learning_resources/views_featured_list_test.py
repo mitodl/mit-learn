@@ -72,6 +72,29 @@ def test_explore_slot_no_longer_claims_the_explore_page():
     assert explore.description == "The home page's Explore card."
 
 
+def test_earn_slot_no_longer_claims_the_earn_page():
+    """The Earn page's price comparison has its own slot now"""
+    earn = models.FeaturedList.objects.get(slug="earn")
+    assert earn.description == "The home page's Earn card."
+
+
+def test_list_earn_price_comparison_slot(client):
+    """The Earn page's slot serves its path's published courses, in order"""
+    path, items = path_with_items(published_items=2, unpublished_items=1)
+    fill_slot("earn-price-comparison", path)
+
+    resp = client.get(
+        reverse("lr:v1:featured_lists_api-detail", args=["earn-price-comparison"])
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["resource_ids"] == [
+        item.child_id
+        for item in sorted(items, key=lambda item: item.position)
+        if item.child.published
+    ]
+
+
 def test_list_by_slug(client):
     """Lists come back with their published items, in order"""
     learn_path, learn_items = path_with_items(published_items=3, unpublished_items=1)
