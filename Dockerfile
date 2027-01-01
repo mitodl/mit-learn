@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # hadolint global ignore=SC2046,DL3002,DL3008,DL3025,DL3042,DL4006
 
-FROM mitodl/ol-python-base:3.12@sha256:445a63f0de59deff753356ff32386b1090ae57736629b0267028de074cbd5ade AS base
+FROM mitodl/ol-python-base:3.12@sha256:ebd8f1812fc600a948cc12300287d10216601f2dd6f13244b766076a1f842162 AS base
 LABEL maintainer="ODL DevOps <mitx-devops@mit.edu>"
 
 # App-specific apt extras; common-core packages are in mitodl/ol-python-base:3.12.
