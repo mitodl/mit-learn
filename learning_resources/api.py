@@ -38,6 +38,8 @@ FEATURED_LIST_PAGE_PATHS = [
     "/explore",
     # Featured Courses and Recommended Path prefetch their slots into the page.
     "/learn",
+    # "Why the price is different" prefetches its slot into the page.
+    "/earn",
 ]
 
 

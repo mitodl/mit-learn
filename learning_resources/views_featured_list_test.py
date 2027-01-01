@@ -29,6 +29,7 @@ SEEDED_SLUGS = {
     "explore-time-20-minutes",
     "explore-time-hour",
     "explore-time-weekend",
+    "earn-price-comparison",
 }
 
 
@@ -208,7 +209,7 @@ def test_path_edit_clears_featured_list_caches(
 
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
-        ["featured_lists"], ["/", "/explore", "/learn"]
+        ["featured_lists"], ["/", "/explore", "/learn", "/earn"]
     )
 
 
@@ -232,7 +233,7 @@ def test_path_featured_by_a_channel_and_a_slot_clears_both_at_once(
     assert resp.status_code == 200
     mock_featured_clear.assert_called_once_with(
         ["featured_resources", "featured_lists"],
-        [channel.channel_url, "/", "/", "/explore", "/learn"],
+        [channel.channel_url, "/", "/", "/explore", "/learn", "/earn"],
     )
 
 
@@ -254,7 +255,7 @@ def test_path_item_add_clears_featured_list_caches(
 
     assert resp.status_code == 201
     mock_featured_clear.assert_called_once_with(
-        ["featured_lists"], ["/", "/explore", "/learn"]
+        ["featured_lists"], ["/", "/explore", "/learn", "/earn"]
     )
 
 
