@@ -1065,15 +1065,15 @@ wheels = [
 
 [[package]]
 name = "drf-nested-routers"
-version = "0.95.3"
+version = "0.96.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
     { name = "djangorestframework" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/86/fa/82d61dd87bfbc94f9d33657e7c82f8fe3e029103d4be4b7536e4877ac544/drf_nested_routers-0.95.3.tar.gz", hash = "sha256:3d5ffad87b110c9d58ee0c688cf540a7fa4ccbf1080b2d318a5e2cf634322d96", size = 22398, upload-time = "2026-07-31T15:19:02.529Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/e3/088ddebd17ad53156a8b42c58041708e7728d0fd8ca9a73f2a43b4522d6c/drf_nested_routers-0.96.0.tar.gz", hash = "sha256:61ad8dccc2247a336696901d04d1097bdd07f591d48c3a9f078e99511c8db6ea", size = 22750, upload-time = "2026-11-19T16:59:44.658Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/12/33/c814bfd41d343045f4690c8f078601104fc75782c36913b2b7c9a7cec84c/drf_nested_routers-0.95.3-py3-none-any.whl", hash = "sha256:bb02f4fea712f7f0fc649fc1399718e458a06387fdb2fb161cc9aeaad314f4ef", size = 20990, upload-time = "2026-07-31T15:19:01.119Z" },
+    { url = "https://files.pythonhosted.org/packages/33/f5/cc146f8e1f43782733186fb1a3758f174d2c3de2986beea18cce83750ce1/drf_nested_routers-0.96.0-py3-none-any.whl", hash = "sha256:ef28fef2d84d875ba74649c2292b3e327e5ad1b2db5d3449f657df5111d8a6c9", size = 21044, upload-time = "2026-11-19T16:59:42.831Z" },
 ]
 
 [[package]]
@@ -2660,7 +2660,7 @@ requires-dist = [
     { name = "django-zeal", specifier = ">=2.0.4,<3" },
     { name = "djangorestframework", specifier = ">=3.14.0,<4" },
     { name = "drf-jwt", specifier = ">=1.19.2,<2" },
-    { name = "drf-nested-routers", specifier = ">=0.95.0,<0.96" },
+    { name = "drf-nested-routers", specifier = ">=0.96,<0.97" },
     { name = "drf-spectacular", specifier = ">=0.30,<0.31" },
     { name = "feedparser", specifier = ">=6.0.10,<7" },
     { name = "gensim", specifier = ">=4.4.0" },
