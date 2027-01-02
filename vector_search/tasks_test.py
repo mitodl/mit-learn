@@ -1297,6 +1297,64 @@ def test_embeddings_healthcheck_content_files_ignores_files_outside_its_batch(mo
     assert other_cf.id not in reported_file_ids
 
 
+def test_embeddings_healthcheck_content_files_point_ids_match_serializer(mocker):
+    """
+    The check builds its point ids without the serializer the embedding pipeline
+    uses, so they have to agree for every way a content file can be attached
+    """
+    run = LearningResourceRunFactory.create(published=True)
+    no_platform_run = LearningResourceRunFactory.create(
+        published=True, learning_resource__platform=None
+    )
+    content_files = [
+        ContentFileFactory.create(run=run, content="test"),
+        ContentFileFactory.create(run=no_platform_run, content="test"),
+        ContentFileFactory.create(
+            learning_resource=LearningResourceFactory.create(published=True),
+            content="test",
+        ),
+    ]
+    contentless = [
+        ContentFileFactory.create(run=run, content=content) for content in ("", None)
+    ]
+    mock_filter = mocker.patch(
+        "vector_search.tasks.filter_existing_qdrant_points_by_ids", return_value=[]
+    )
+
+    embeddings_healthcheck_content_files(
+        [cf.id for cf in [*content_files, *contentless]]
+    )
+
+    checked = [p for call in mock_filter.mock_calls for p in call.args[0]]
+    assert sorted(checked) == sorted(
+        vector_point_id(
+            vector_point_key(serialized, chunk_number=0, document_type="content_file")
+        )
+        for serialized in serialize_bulk_content_files([cf.id for cf in content_files])
+    )
+
+
+def test_embeddings_healthcheck_content_files_does_not_load_text(
+    mocker, django_assert_num_queries
+):
+    """
+    The check reads no content file text, and its query count doesn't grow with
+    the batch: loading full rows for every content file saturated the database
+    """
+    run = LearningResourceRunFactory.create(published=True)
+    content_files = ContentFileFactory.create_batch(3, run=run, content="test")
+    mocker.patch(
+        "vector_search.tasks.filter_existing_qdrant_points_by_ids", return_value=[]
+    )
+
+    with django_assert_num_queries(1) as captured:
+        embeddings_healthcheck_content_files([cf.id for cf in content_files])
+
+    selected = captured.captured_queries[0]["sql"].split(" FROM ")[0]
+    for field in ("content", "summary", "flashcards", "description"):
+        assert f'"{field}"' not in selected
+
+
 def test_embeddings_healthcheck_sentry_messages_are_count_free(mocker):
     """
     Sentry messages must not interpolate counts or ids, or the per-resource
