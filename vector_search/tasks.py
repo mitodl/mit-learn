@@ -817,7 +817,9 @@ def embeddings_healthcheck_content_files(content_file_ids, run_key=None):
     content_files = (
         ContentFile.objects.filter(id__in=content_file_ids)
         .exclude(Q(content="") | Q(content__isnull=True))
-        .select_related("run__learning_resource", "learning_resource")
+        .select_related(
+            "run__learning_resource", "learning_resource", "direct_learning_resource"
+        )
         .only(
             "key",
             "run__run_id",
@@ -825,10 +827,16 @@ def embeddings_healthcheck_content_files(content_file_ids, run_key=None):
             "run__learning_resource__platform_id",
             "learning_resource__readable_id",
             "learning_resource__platform_id",
+            "direct_learning_resource__readable_id",
+            "direct_learning_resource__platform_id",
         )
     )
     for cf in content_files:
-        resource = cf.run.learning_resource if cf.run else cf.learning_resource
+        resource = (
+            cf.run.learning_resource
+            if cf.run
+            else cf.learning_resource or cf.direct_learning_resource
+        )
         # mirrors the doc fields ContentFileSerializer emits, which the embedding
         # pipeline builds its point ids from
         point_id = vector_point_id(

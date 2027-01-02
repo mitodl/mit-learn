@@ -23,6 +23,7 @@ from learning_resources.factories import (
     ProgramFactory,
 )
 from learning_resources.models import ContentFile, LearningResource
+from learning_resources.serializers import ContentFileSerializer
 from learning_resources_search.constants import (
     CONTENT_FILE_TYPE,
     COURSE_TYPE,
@@ -1299,8 +1300,8 @@ def test_embeddings_healthcheck_content_files_ignores_files_outside_its_batch(mo
 
 def test_embeddings_healthcheck_content_files_point_ids_match_serializer(mocker):
     """
-    The check builds its point ids without the serializer the embedding pipeline
-    uses, so they have to agree for every way a content file can be attached
+    The check builds its point ids without ContentFileSerializer, so they have to
+    agree with its output for every way a content file can be attached
     """
     run = LearningResourceRunFactory.create(published=True)
     no_platform_run = LearningResourceRunFactory.create(
@@ -1311,6 +1312,11 @@ def test_embeddings_healthcheck_content_files_point_ids_match_serializer(mocker)
         ContentFileFactory.create(run=no_platform_run, content="test"),
         ContentFileFactory.create(
             learning_resource=LearningResourceFactory.create(published=True),
+            content="test",
+        ),
+        ContentFile.objects.create(
+            direct_learning_resource=LearningResourceFactory.create(published=True),
+            key="direct-only.pdf",
             content="test",
         ),
     ]
@@ -1328,9 +1334,13 @@ def test_embeddings_healthcheck_content_files_point_ids_match_serializer(mocker)
     checked = [p for call in mock_filter.mock_calls for p in call.args[0]]
     assert sorted(checked) == sorted(
         vector_point_id(
-            vector_point_key(serialized, chunk_number=0, document_type="content_file")
+            vector_point_key(
+                ContentFileSerializer(cf).data,
+                chunk_number=0,
+                document_type="content_file",
+            )
         )
-        for serialized in serialize_bulk_content_files([cf.id for cf in content_files])
+        for cf in content_files
     )
 
 
@@ -1342,7 +1352,18 @@ def test_embeddings_healthcheck_content_files_does_not_load_text(
     the batch: loading full rows for every content file saturated the database
     """
     run = LearningResourceRunFactory.create(published=True)
-    content_files = ContentFileFactory.create_batch(3, run=run, content="test")
+    content_files = [
+        *ContentFileFactory.create_batch(3, run=run, content="test"),
+        ContentFileFactory.create(
+            learning_resource=LearningResourceFactory.create(published=True),
+            content="test",
+        ),
+        ContentFile.objects.create(
+            direct_learning_resource=LearningResourceFactory.create(published=True),
+            key="direct-only.pdf",
+            content="test",
+        ),
+    ]
     mocker.patch(
         "vector_search.tasks.filter_existing_qdrant_points_by_ids", return_value=[]
     )
