@@ -19,9 +19,6 @@ from learning_resources.models import (
     LearningResource,
     LearningResourceRun,
 )
-from learning_resources.serializers import (
-    ContentFileSerializer,
-)
 from learning_resources_search.constants import (
     CONTENT_FILE_TYPE,
     COURSE_TYPE,
@@ -73,9 +70,7 @@ HEALTHCHECK_POINT_BATCH_SIZE = 200
 # task a full run costs one round trip per resource.
 HEALTHCHECK_RESOURCE_BATCH_SIZE = 200
 
-# content files per batched content-file check task. Lower than the resource batch:
-# each one is serialized with its chunked text, so this bounds the text a worker
-# holds at once
+# content files per batched content-file check task
 HEALTHCHECK_CONTENT_FILE_BATCH_SIZE = 100
 
 # TTL for the per-run Sentry alert counters; long enough to outlive a healthcheck
@@ -808,9 +803,9 @@ def embeddings_healthcheck_content_files(content_file_ids, run_key=None):
     Check a batch of content files for missing embeddings in Qdrant and report the
     findings to Sentry.
 
-    Batched over content files rather than over the resources that own them: the
-    batch size then bounds how much serialized text a worker holds at once,
-    regardless of how many content files any one resource has.
+    Loads only the columns the point id is built from. A full run covers every
+    embedded content file, so reading their text as well saturates the database's
+    disk.
 
     Read-only, so re-running after a worker is culled mid-check is safe.
     """
@@ -819,15 +814,44 @@ def embeddings_healthcheck_content_files(content_file_ids, run_key=None):
     content_file_point_ids = {}
     # All runs are embedded in Qdrant, not just best_run, so this batch is drawn from
     # content files directly rather than from any one run.
-    for cf in ContentFile.objects.for_serialization().filter(id__in=content_file_ids):
-        if cf and cf.content:
-            serialized_cf = ContentFileSerializer(cf).data
-            point_id = vector_point_id(
-                vector_point_key(
-                    serialized_cf, chunk_number=0, document_type="content_file"
-                )
+    content_files = (
+        ContentFile.objects.filter(id__in=content_file_ids)
+        .exclude(Q(content="") | Q(content__isnull=True))
+        .select_related(
+            "run__learning_resource", "learning_resource", "direct_learning_resource"
+        )
+        .only(
+            "key",
+            "run__run_id",
+            "run__learning_resource__readable_id",
+            "run__learning_resource__platform_id",
+            "learning_resource__readable_id",
+            "learning_resource__platform_id",
+            "direct_learning_resource__readable_id",
+            "direct_learning_resource__platform_id",
+        )
+    )
+    for cf in content_files:
+        resource = (
+            cf.run.learning_resource
+            if cf.run
+            else cf.learning_resource or cf.direct_learning_resource
+        )
+        # mirrors the doc fields ContentFileSerializer emits, which the embedding
+        # pipeline builds its point ids from
+        point_id = vector_point_id(
+            vector_point_key(
+                {
+                    "platform": {"code": resource.platform_id or ""},
+                    "resource_readable_id": resource.readable_id,
+                    "run_readable_id": cf.run.run_id if cf.run else "",
+                    "key": cf.key,
+                },
+                chunk_number=0,
+                document_type="content_file",
             )
-            content_file_point_ids[point_id] = cf.id
+        )
+        content_file_point_ids[point_id] = cf.id
     for batch in chunks(
         content_file_point_ids.keys(), chunk_size=HEALTHCHECK_POINT_BATCH_SIZE
     ):
