@@ -962,15 +962,16 @@ wheels = [
 
 [[package]]
 name = "django-scim2"
-version = "0.19.1"
+version = "0.24.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
+    { name = "pygments" },
     { name = "scim2-filter-parser" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/07/59/da3061607de7be41d7e5bf484acb13510d631f8fcfcecd9f5e02dc5bf4f1/django_scim2-0.19.1.tar.gz", hash = "sha256:8126111160e76a880f6699babc5259f0345c9316c8018ce5dcc3f7579ccb9e89", size = 26988, upload-time = "2023-05-18T01:13:04.017Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/89/49/9d968203a0fecbe18a5ecb72fb18540372f9732a57aecedb12e0cda949a1/django_scim2-0.24.0.tar.gz", hash = "sha256:827fc17df7ea44359d6d51a60cf8fbec5f61f5e300fc26995fa8d5b9a09ba06c", size = 26219, upload-time = "2026-11-09T19:15:29.075Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a3/24/ca2cab008049239585434f7451a42757d7d258bf741316fd16587e564b74/django_scim2-0.19.1-py3-none-any.whl", hash = "sha256:845eaa64e72e4ddfe2aa54d21865721f8c1d59ecd9c06e72341eeb03ed6ba94e", size = 32072, upload-time = "2023-05-18T01:13:01.751Z" },
+    { url = "https://files.pythonhosted.org/packages/05/64/26a40b6ac18978eeb2f8158dce977702e87b9fcca1981c6b8c542700799b/django_scim2-0.24.0-py3-none-any.whl", hash = "sha256:619fa07ca2cf49e663d1c3dd030c6a4922130b4472cab60a9b389e91a5855db6", size = 32211, upload-time = "2026-11-09T19:15:30.11Z" },
 ]
 
 [[package]]
@@ -2655,7 +2656,7 @@ requires-dist = [
     { name = "django-redis", specifier = ">=5.2.0,<7" },
     { name = "django-removals", specifier = ">=1.1.6,<2" },
     { name = "django-safedelete", specifier = ">=1.4.0,<2" },
-    { name = "django-scim2", specifier = ">=0.19.1,<0.20" },
+    { name = "django-scim2", specifier = ">=0.24,<0.25" },
     { name = "django-storages", specifier = ">=1.13.2,<2" },
     { name = "django-zeal", specifier = ">=2.0.4,<3" },
     { name = "djangorestframework", specifier = ">=3.14.0,<4" },
